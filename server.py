@@ -1112,7 +1112,9 @@ class Handler(BaseHTTPRequestHandler):
             if my_part and event['status'] in ('drawn','finished'):
                 mine=self.assignment_view(con,eid,my_part['id'])
             my_wishes=self.game_wishes(con,my_part['id']) if my_part else []
-            return 200,{'event':dict(event),'participants':participants,'exclusions':excluded,
+            detail=dict(event)
+            if detail['status']!='open': detail.pop('invite_key',None)
+            return 200,{'event':detail,'participants':participants,'exclusions':excluded,
                         'my_assignment':mine,'my_wishes':my_wishes,
                         'my_preferences':self.participant_preferences(con,my_part['id']) if my_part else {'wanted':'','unwanted':''},
                         'rich_enabled':self.santa_schema_ready(con)},None
@@ -1243,6 +1245,8 @@ class Handler(BaseHTTPRequestHandler):
                 'SELECT 1 FROM participants WHERE event_id=? AND user_id=?',
                 (row['id'],user['id'])).fetchone())
             eid=data.pop('id')
+            if used or data['status']!='open':
+                return 200,{'event':{'status':data['status']},'used':used,'already_joined':joined},None
             return 200,{'event':data,'event_id':eid,'used':used,'already_joined':joined},None
         match=re.fullmatch(r'/api/personal-invites/([A-Za-z0-9_-]{43})/join',path)
         if match and method=='POST':
@@ -1284,7 +1288,8 @@ class Handler(BaseHTTPRequestHandler):
             joined=bool(logged and con.execute(
                 'SELECT 1 FROM participants WHERE event_id=(SELECT id FROM santa_events WHERE invite_key=?) AND user_id=?',
                 (match.group(1),logged['id'])).fetchone())
-            return 200,{'event':dict(event),'already_joined':joined},None
+            detail=dict(event) if event['status']=='open' else {'status':event['status']}
+            return 200,{'event':detail,'already_joined':joined},None
         match=re.fullmatch(r'/api/invites/([A-Za-z0-9_\-]+)/join',path)
         if match and method=='POST':
             self.throttled('join',20)

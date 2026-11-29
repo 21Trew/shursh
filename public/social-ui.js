@@ -169,7 +169,7 @@ async function socialEditProfileModal(){
    field('Никнейм (@)','handle','Например, shurshfriend','text',p.handle||'',false,'maxlength="20" autocomplete="username"')+
    field('Город','city','Например, Санкт-Петербург','text',p.city||'',false,'maxlength="60"')+
    textArea('О себе','bio','Что любишь, чем увлекаешься и что тебя радует',p.bio||'')+
-   shurshCheckbox('discoverable','Показывать мой профиль в поиске',p.discoverable),
+   shurshCheckbox('discoverable','Показывать мой профиль в поиске',p.discoverable)+'<p class="note">Действующие ссылки-приглашения работают независимо от поиска. Их можно отозвать в разделе приглашений</p>',
   submitLabel:'Сохранить профиль',onSubmit:async form=>{
    const data=readForm(form);data.discoverable=form.elements.discoverable.checked;
    if(d.invites_enabled){data.show_last_name=form.elements.show_last_name.value==='true';data.show_patronymic=form.elements.show_patronymic.value==='true';}
