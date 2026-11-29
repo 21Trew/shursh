@@ -4,7 +4,8 @@
     "deploymentEnabled": {
       "perf/rate-limit-sql-batch-20261127": false,
       "feat/mobile-first-pwa-20261127": false,
-      "feat/personal-mobile-navigation-20261127": false
+      "feat/personal-mobile-navigation-20261127": false,
+      "perf/incremental-render-identity-20261129": false
     }
   },
   "framework": "flask",

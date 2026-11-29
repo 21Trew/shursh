@@ -121,14 +121,22 @@ function socialSessionsMarkup(data){
  return '<section class="panel profile-sessions"><div class="panel-heading-actions"><h2>Активные сеансы</h2><div class="btn-row"><button type="button" class="btn btn-soft btn-small" data-social-action="refresh-sessions">Обновить</button>'+
  (otherCount?'<button type="button" class="btn btn-soft btn-small" data-social-action="revoke-other-sessions">Завершить остальные</button>':'')+'</div></div>'+
  '<p class="note">Здесь можно завершить вход на других устройствах</p><div class="profile-session-list">'+
- data.sessions.map(s=>'<div class="profile-session-row"><div><strong>'+(s.current?'Текущий сеанс':'Другой сеанс')+'</strong><small>Вход: '+esc(new Date(s.created_at).toLocaleString('ru-RU'))+'</small><small>Действует до: '+esc(new Date(s.expires_at*1000).toLocaleString('ru-RU'))+'</small></div>'+
+ data.sessions.map(s=>'<div class="profile-session-row" data-render-key="session-'+attr(s.id)+'"><div><strong>'+(s.current?'Текущий сеанс':'Другой сеанс')+'</strong><small>Вход: '+esc(new Date(s.created_at).toLocaleString('ru-RU'))+'</small><small>Действует до: '+esc(new Date(s.expires_at*1000).toLocaleString('ru-RU'))+'</small></div>'+
  (s.current?'<span class="chip chip-green">Этот сеанс</span>':'<button type="button" class="btn btn-soft btn-small" data-social-action="revoke-session" data-session-id="'+attr(s.id)+'">Завершить</button>')+'</div>').join('')+'</div></section>';
+}
+function patchLiveProfile(markup){
+ const live=app.querySelector('#page-view > main.social-profile-page');
+ if(ownerPatchRoot||currentPath()!=='/profile'||!currentUser||live?.dataset.profileView!==String(currentUser.id)+':'+ownerSessionEpoch)return false;
+ const next=document.createElement('template');next.innerHTML=markup;
+ patchOwnerNode(live,next.content.firstElementChild);
+ renderedOwnerTab='/profile';syncHeaderAvatar();window.shurshNavigation?.sync();
+ return true;
 }
 async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
  if(!currentUser){loginModal();return;}
  const data=snapshot||await api('/api/profile/me');if(marker!==lastRenderToken)return;
  const p=data.profile;
- shell('<main class="container page social-page social-profile-page">'+
+ const markup='<main class="container page social-page social-profile-page" data-profile-view="'+attr(String(currentUser.id)+':'+ownerSessionEpoch)+'">'+
   '<div class="social-page-heading"><span class="section-label">Твоя визитная карточка</span><h1>Мой профиль</h1>'+
   '<p>Имя, никнейм и аватар видят другие. Почта остаётся приватной</p></div>'+
   '<section class="panel profile-main-card">'+socialIdentity(p,{editable:true,own:true})+
@@ -146,7 +154,9 @@ async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
   shurshCheckbox('notify_santa','Тайный Санта и приглашения',p.notify_santa)+
   shurshCheckbox('notify_gifts','Вишлисты и подарки',p.notify_gifts)+
   shurshCheckbox('notify_system','Системные сообщения',p.notify_system)+
-  '<button class="btn btn-peach btn-small" type="submit">Сохранить настройки</button></form></section></main>');
+  '<button class="btn btn-peach btn-small" type="submit">Сохранить настройки</button></form></section></main>';
+ if(patchLiveProfile(markup))return;
+ shell(markup);
  if(snapshot)return;
  document.getElementById('notification-settings-form')?.addEventListener('submit',async e=>{
   e.preventDefault();const form=e.currentTarget,button=form.querySelector('[type="submit"]');button.disabled=true;
@@ -193,7 +203,7 @@ async function socialEditAvatarModal(){
    const value=form.elements.avatar_emoji.value;
    const updated=await api('/api/profile/me',{method:'PATCH',body:{avatar_emoji:value}});
    currentUser.avatar_emoji=updated.profile.avatar_emoji;
-   document.querySelectorAll('.header-avatar').forEach(button=>button.textContent=currentUser.avatar_emoji);
+   syncHeaderAvatar();
    clearOwnerTabViews(['/profile']);
    if(currentPath()==='/profile')await socialOwnProfilePage();
    notice('Аватарка обновлена');
