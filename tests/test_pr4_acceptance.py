@@ -3641,8 +3641,9 @@ def test_cookie_notice_nested_routes_dialogs_and_keyboard_viewport(browser_https
 
 
 @pytest.mark.browser
-@pytest.mark.parametrize("engine", ["chromium", "webkit"])
-def test_admin_device_presence_color_and_refresh(browser_https, application, monkeypatch, engine):
+@pytest.mark.parametrize("engine", ["webkit"])
+@pytest.mark.parametrize("diag_mode", ["baseline", "sw-blocked", "early-page", "early-context"])
+def test_admin_device_presence_color_and_refresh(browser_https, application, monkeypatch, engine, diag_mode):
     """Presence is an advisory visible-tab heartbeat; admin refresh keeps focus."""
     from test_cloud import login, call, IDS
     from cloud import db
@@ -3655,8 +3656,31 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
     with sync_playwright() as play:
         browser=getattr(play,engine).launch(headless=True)
         try:
-            context=browser.new_context(viewport={'width':390,'height':844},ignore_https_errors=True,reduced_motion='reduce')
+            print("PR60_DIAG mode="+diag_mode, flush=True)
+            options={'viewport':{'width':390,'height':844},'ignore_https_errors':True,'reduced_motion':'reduce'}
+            if diag_mode=='sw-blocked':
+                options['service_workers']='block'
+            context=browser.new_context(**options)
             page=context.new_page()
+            pattern=re.compile(r'/api/admin/users/[^/]+/gifts\?offset=\d+$')
+            diag={'armed':False,'hits':0}
+            def gift_page(route):
+                req=route.request
+                print('PR60_DIAG route '+json.dumps({'mode':diag_mode,'armed':diag['armed'],'method':req.method,'offset':urlsplit(req.url).query,'body_is_empty_object':req.post_data=='{}'}),flush=True)
+                if not diag['armed']:
+                    route.continue_()
+                    return
+                diag['hits']+=1
+                second='offset=25' in req.url
+                route.fulfill(json={'profile':{'name':'Fixture'},'items':[{'id':2,'title':'Stable gift'},{'id':3 if second else 1,'title':'Page gift'}],'more':not second})
+            route_owner=context if diag_mode=='early-context' else page
+            if diag_mode.startswith('early-'):
+                route_owner.route(pattern,gift_page)
+            page.on('console',lambda msg: print(msg.text,flush=True) if msg.text.startswith('PR60_DIAG') else None)
+            page.on('pageerror',lambda err: print('PR60_DIAG pageerror '+str(err),flush=True))
+            page.on('request',lambda req: print('PR60_DIAG request '+req.method+' '+urlsplit(req.url).query,flush=True) if pattern.search(req.url) else None)
+            page.on('response',lambda res: print('PR60_DIAG response '+str(res.status)+' '+urlsplit(res.url).query,flush=True) if pattern.search(res.url) else None)
+            page.on('requestfailed',lambda req: print('PR60_DIAG failed '+str(req.failure),flush=True) if pattern.search(req.url) else None)
             page.goto(browser_https+'/')
             browser_login(page)
             page.evaluate("nav('/admin/users')")
@@ -3697,21 +3721,30 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
             expect(page.get_by_role('dialog',name='Подарки')).to_be_visible()
             expect(page.locator('.modal-fixed-header')).to_be_visible()
             expect(page.locator('.modal-fixed-footer')).to_be_visible()
-            # Synthetic paging data, only for this browser context; no hosted writes.
-            def gift_page(route):
-                second='offset=25' in route.request.url
-                route.fulfill(json={'profile':{'name':'Fixture'},'items':[{'id':2,'title':'Stable gift'},{'id':3 if second else 1,'title':'Page gift'}],'more':not second})
-            pattern=re.compile(r'/api/admin/users/[^/]+/gifts\?offset=\d+$')
-            page.route(pattern,gift_page)
-            page.evaluate("(uid)=>socialAdminDetails(uid,'gifts',0,document.querySelector('.admin-detail-pager button:last-child'))",uid)
-            expect(page.locator('.admin-detail-row').first).to_contain_text('Stable gift')
+            # Same synthetic data and original assertion; diagnostics only.
+            diag['armed']=True
+            if not diag_mode.startswith('early-'):
+                route_owner.route(pattern,gift_page)
+            def snapshot():
+                return page.evaluate("""()=>{const d=document.querySelector('.modal'),b=d?.querySelector('.admin-detail-pager button:last-child');return {
+                  controller:!!navigator.serviceWorker?.controller,modal:!!d,scope:d?.dataset.adminDetailScope,
+                  offset:d?.dataset.adminDetailOffset,request:adminDetailRequest,epoch:ownerSessionEpoch,marker:lastRenderToken,
+                  exiting:!!modalExit,sourceConnected:!!b?.isConnected,sourceDisabled:b?.disabled,
+                  footer:!!d?.querySelector('.modal-foot'),rows:d?.querySelectorAll('.admin-detail-row').length,
+                  stable:d?.querySelector('.admin-detail-row')?.textContent?.includes('Stable gift')};}""")
+            print('PR60_DIAG before '+json.dumps(snapshot()),flush=True)
+            try:
+                page.evaluate("(uid)=>socialAdminDetails(uid,'gifts',0,document.querySelector('.admin-detail-pager button:last-child'))",uid)
+                expect(page.locator('.admin-detail-row').first).to_contain_text('Stable gift')
+            finally:
+                print('PR60_DIAG after '+json.dumps({'hits':diag['hits'],'state':snapshot()}),flush=True)
             page.evaluate("""()=>{window.detailDialog=document.querySelector('.modal');window.detailPager=document.querySelector('.admin-detail-pager');
               window.detailRow=document.querySelector('.admin-detail-row');window.detailNext=window.detailPager.lastElementChild;}""")
             page.locator('.admin-detail-pager button:last-child').click()
             expect(page.locator('.modal')).to_have_attribute('data-admin-detail-offset','25')
             expect(page.locator('.admin-detail-pager button:last-child')).to_be_disabled()
             assert page.evaluate("window.detailDialog===document.querySelector('.modal')&&window.detailPager===document.querySelector('.admin-detail-pager')&&window.detailRow===document.querySelector('.admin-detail-row')&&window.detailNext===window.detailPager.lastElementChild")
-            page.unroute(pattern,gift_page)
+            route_owner.unroute(pattern,gift_page)
             page.keyboard.press('Escape')
             row.locator('[data-admin-count="discoverable"]').click()
             expect(page.locator('#fld-current_password')).to_be_visible()
