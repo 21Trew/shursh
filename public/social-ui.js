@@ -374,15 +374,14 @@ function adminCountCell(u,key,value){
 }
 let adminDetailRequest=0;
 async function socialAdminDetails(uid,category,offset=0,source=null){
- const marker=lastRenderToken,epoch=ownerSessionEpoch,request=++adminDetailRequest;
+ const marker=lastRenderToken,epoch=ownerSessionEpoch;
  const prior=modalRoot.querySelector('.modal'),scope=String(uid)+':'+category+':'+epoch;
  const paging=!!source?.closest('.admin-detail-pager');
- console.info('PR60_DIAG entry '+JSON.stringify({offset,request,paging,prior:!!prior,scopeMatch:prior?.dataset.adminDetailScope===scope,contains:!!prior?.contains(source),sourceConnected:!!source?.isConnected,modalExit:!!modalExit,controller:!!navigator.serviceWorker?.controller}));
- if(paging&&(!prior||prior.dataset.adminDetailScope!==scope||!prior.contains(source)||modalExit)){console.info('PR60_DIAG preguard rejected');return;}
+ if(paging&&(!prior||prior.dataset.adminDetailScope!==scope||!prior.contains(source)||modalExit))return;
  if(!Object.hasOwn(adminCategories,category))return;
+ const request=++adminDetailRequest;
  const data=await api('/api/admin/users/'+encodeURIComponent(uid)+'/'+category+'?offset='+offset,{method:'POST',body:{}});
- console.info('PR60_DIAG post '+JSON.stringify({offset,request,latest:adminDetailRequest,markerMatch:marker===lastRenderToken,epochMatch:epoch===ownerSessionEpoch,admin:!!currentUser?.is_admin,dialogMatch:modalRoot.querySelector('.modal')===prior,modalExit:!!modalExit,sourceConnected:!source||source.isConnected,items:data.items?.length,fixture:data.items?.[0]?.title==='Stable gift'}));
- if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||request!==adminDetailRequest||!currentUser?.is_admin||modalRoot.querySelector('.modal')!==prior||modalExit||(source&&!source.isConnected)){console.info('PR60_DIAG postguard rejected');return;}
+ if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||request!==adminDetailRequest||!currentUser?.is_admin||modalRoot.querySelector('.modal')!==prior||modalExit||(source&&!source.isConnected))return;
  const title=adminCategories[category],p=data.profile;
  if(category==='discoverable'){
   modal({title:'Видимость в поиске',subtitle:p.name,content:shurshCheckbox('discoverable','Показывать в поиске',p.discoverable)+field('Пароль администратора','current_password','Текущий пароль','password','',true,'autocomplete="current-password" maxlength="200"')+'<p class="note">Действие будет записано в журнал</p>',submitLabel:'Подтвердить',onSubmit:async form=>{
@@ -398,13 +397,12 @@ async function socialAdminDetails(uid,category,offset=0,source=null){
  const rows=list||'<p class="note">Пока нет записей</p>';
  if(paging){
   const body=prior.querySelector('.admin-detail-list'),foot=prior.querySelector('.modal-foot'),subtitle=prior.querySelector('.modal-subtitle');
-  console.info("PR60_DIAG regions "+JSON.stringify({body:!!body,foot:!!foot}));
   if(!body||!foot)return;
   if(subtitle&&subtitle.textContent!==p.name)subtitle.textContent=p.name;
   patchRenderedMarkup(body,rows);patchRenderedMarkup(foot,pager);
   if(prior.dataset.adminDetailOffset!==String(offset))prior.querySelector('.modal-scroll-area').scrollTop=0;
   setAttrIfChanged(prior,'data-admin-detail-offset',String(offset));
-  syncModalToastGeometry(prior);console.info("PR60_DIAG patched "+JSON.stringify({offset,rows:body.querySelectorAll(".admin-detail-row").length}));return;
+  syncModalToastGeometry(prior);return;
  }
  modal({title,subtitle:p.name,content:'<div class="admin-detail-list">'+rows+'</div>',footer:pager});
  const dialog=modalRoot.querySelector('.modal');

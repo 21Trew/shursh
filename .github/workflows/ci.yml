@@ -29,8 +29,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: WebKit targeted original test with four routing variants
+          fetch-depth: 3
+      - name: WebKit targeted original test and guard RED GREEN
         run: |
+          mkdir -p artifacts/pr60-diag
+          git show 5b676d5b1439ba673f3099045f420804dd69a646:public/social-ui.js > artifacts/pr60-diag/original-social-ui.js
           docker pull mcr.microsoft.com/playwright/python:v1.56.0-noble
           docker run --rm --init --network host --ipc=host \
             --user "$(id -u):$(id -g)" --env HOME=/tmp \

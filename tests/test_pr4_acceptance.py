@@ -3642,8 +3642,8 @@ def test_cookie_notice_nested_routes_dialogs_and_keyboard_viewport(browser_https
 
 @pytest.mark.browser
 @pytest.mark.parametrize("engine", ["webkit"])
-@pytest.mark.parametrize("diag_mode", ["baseline", "sw-blocked", "early-page", "early-context"])
-def test_admin_device_presence_color_and_refresh(browser_https, application, monkeypatch, engine, diag_mode):
+@pytest.mark.parametrize("diag_variant", ["race-red", "race-green"])
+def test_admin_device_presence_color_and_refresh(browser_https, application, monkeypatch, engine, diag_variant):
     """Presence is an advisory visible-tab heartbeat; admin refresh keeps focus."""
     from test_cloud import login, call, IDS
     from cloud import db
@@ -3656,32 +3656,16 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
     with sync_playwright() as play:
         browser=getattr(play,engine).launch(headless=True)
         try:
-            print("PR60_DIAG mode="+diag_mode, flush=True)
-            options={'viewport':{'width':390,'height':844},'ignore_https_errors':True,'reduced_motion':'reduce'}
-            if diag_mode=='sw-blocked':
-                options['service_workers']='block'
-            context=browser.new_context(**options)
+            # The mock-dependent test cannot use an active SW in WebKit 1.56.
+            context=browser.new_context(viewport={'width':390,'height':844},ignore_https_errors=True,reduced_motion='reduce',service_workers='block')
             page=context.new_page()
-            pattern=re.compile(r'/api/admin/users/[^/]+/gifts\?offset=\d+$')
-            diag={'armed':False,'hits':0}
-            def gift_page(route):
-                req=route.request
-                print('PR60_DIAG route '+json.dumps({'mode':diag_mode,'armed':diag['armed'],'method':req.method,'offset':urlsplit(req.url).query,'body_is_empty_object':req.post_data=='{}'}),flush=True)
-                if not diag['armed']:
-                    route.continue_()
-                    return
-                diag['hits']+=1
-                second='offset=25' in req.url
-                route.fulfill(json={'profile':{'name':'Fixture'},'items':[{'id':2,'title':'Stable gift'},{'id':3 if second else 1,'title':'Page gift'}],'more':not second})
-            route_owner=context if diag_mode=='early-context' else page
-            if diag_mode.startswith('early-'):
-                route_owner.route(pattern,gift_page)
-            page.on('console',lambda msg: print(msg.text,flush=True) if msg.text.startswith('PR60_DIAG') else None)
-            page.on('pageerror',lambda err: print('PR60_DIAG pageerror '+str(err),flush=True))
-            page.on('request',lambda req: print('PR60_DIAG request '+req.method+' '+urlsplit(req.url).query,flush=True) if pattern.search(req.url) else None)
-            page.on('response',lambda res: print('PR60_DIAG response '+str(res.status)+' '+urlsplit(res.url).query,flush=True) if pattern.search(res.url) else None)
-            page.on('requestfailed',lambda req: print('PR60_DIAG failed '+str(req.failure),flush=True) if pattern.search(req.url) else None)
+            if diag_variant=='race-red':
+                baseline=Path('artifacts/pr60-diag/original-social-ui.js').read_bytes()
+                page.route('**/social-ui.js',lambda route:route.fulfill(body=baseline,content_type='application/javascript'))
             page.goto(browser_https+'/')
+            assert page.evaluate("!navigator.serviceWorker?.controller")
+            assert page.evaluate("socialAdminDetails.toString().includes('epoch=ownerSessionEpoch,request=++adminDetailRequest')") == (diag_variant=='race-red')
+            print('PR60_RACE variant='+diag_variant,flush=True)
             browser_login(page)
             page.evaluate("nav('/admin/users')")
             expect(page.locator('main h1')).to_have_text('Пользователи')
@@ -3721,30 +3705,58 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
             expect(page.get_by_role('dialog',name='Подарки')).to_be_visible()
             expect(page.locator('.modal-fixed-header')).to_be_visible()
             expect(page.locator('.modal-fixed-footer')).to_be_visible()
-            # Same synthetic data and original assertion; diagnostics only.
-            diag['armed']=True
-            if not diag_mode.startswith('early-'):
-                route_owner.route(pattern,gift_page)
-            def snapshot():
-                return page.evaluate("""()=>{const d=document.querySelector('.modal'),b=d?.querySelector('.admin-detail-pager button:last-child');return {
-                  controller:!!navigator.serviceWorker?.controller,modal:!!d,scope:d?.dataset.adminDetailScope,
-                  offset:d?.dataset.adminDetailOffset,request:adminDetailRequest,epoch:ownerSessionEpoch,marker:lastRenderToken,
-                  exiting:!!modalExit,sourceConnected:!!b?.isConnected,sourceDisabled:b?.disabled,
-                  footer:!!d?.querySelector('.modal-foot'),rows:d?.querySelectorAll('.admin-detail-row').length,
-                  stable:d?.querySelector('.admin-detail-row')?.textContent?.includes('Stable gift')};}""")
-            print('PR60_DIAG before '+json.dumps(snapshot()),flush=True)
-            try:
-                page.evaluate("(uid)=>socialAdminDetails(uid,'gifts',0,document.querySelector('.admin-detail-pager button:last-child'))",uid)
-                expect(page.locator('.admin-detail-row').first).to_contain_text('Stable gift')
-            finally:
-                print('PR60_DIAG after '+json.dumps({'hits':diag['hits'],'state':snapshot()}),flush=True)
+            # Synthetic paging data, only for this browser context; no hosted writes.
+            gift_hits=[]
+            def gift_page(route):
+                assert route.request.method=='POST'
+                gift_hits.append(urlsplit(route.request.url).query)
+                second='offset=25' in route.request.url
+                route.fulfill(json={'profile':{'name':'Fixture'},'items':[{'id':2,'title':'Stable gift'},{'id':3 if second else 1,'title':'Page gift'}],'more':not second})
+            pattern=re.compile(r'/api/admin/users/[^/]+/gifts\?offset=\d+$')
+            page.route(pattern,gift_page)
+            page.evaluate("(uid)=>socialAdminDetails(uid,'gifts',0,document.querySelector('.admin-detail-pager button:last-child'))",uid)
+            expect(page.locator('.admin-detail-row').first).to_contain_text('Stable gift')
             page.evaluate("""()=>{window.detailDialog=document.querySelector('.modal');window.detailPager=document.querySelector('.admin-detail-pager');
               window.detailRow=document.querySelector('.admin-detail-row');window.detailNext=window.detailPager.lastElementChild;}""")
             page.locator('.admin-detail-pager button:last-child').click()
             expect(page.locator('.modal')).to_have_attribute('data-admin-detail-offset','25')
             expect(page.locator('.admin-detail-pager button:last-child')).to_be_disabled()
             assert page.evaluate("window.detailDialog===document.querySelector('.modal')&&window.detailPager===document.querySelector('.admin-detail-pager')&&window.detailRow===document.querySelector('.admin-detail-row')&&window.detailNext===window.detailPager.lastElementChild")
-            route_owner.unroute(pattern,gift_page)
+            # Both calls start in one JS task; the second is rejected before the
+            # first network response can be applied. No artificial timers.
+            for rejected in ('detached-pager','invalid-category'):
+                hits_before=len(gift_hits)
+                result=page.evaluate("""async ({uid,rejected})=>{
+                    const dialog=document.querySelector('.modal'),pager=dialog.querySelector('.admin-detail-pager');
+                    const stable=dialog.querySelector('.admin-detail-row'),previous=pager.firstElementChild;
+                    const stale=pager.cloneNode(true).firstElementChild;
+                    const start=adminDetailRequest;
+                    const valid=socialAdminDetails(uid,'gifts',0,previous);
+                    const invalid=rejected==='detached-pager'
+                      ?socialAdminDetails(uid,'gifts',25,stale)
+                      :socialAdminDetails(uid,'invalid-category',25);
+                    await Promise.all([valid,invalid]);
+                    return {counterDelta:adminDetailRequest-start,offset:dialog.dataset.adminDetailOffset,
+                      dialogRetained:dialog===document.querySelector('.modal'),
+                      pagerRetained:pager===dialog.querySelector('.admin-detail-pager'),
+                      stableRetained:stable===dialog.querySelector('.admin-detail-row'),
+                      staleConnected:stale.isConnected};
+                }""",{'uid':uid,'rejected':rejected})
+                result['requests']=gift_hits[hits_before:]
+                print('PR60_RACE '+json.dumps({'variant':diag_variant,'rejected':rejected,**result}),flush=True)
+                assert result['requests']==['offset=0'],result
+                assert result['dialogRetained'] and result['pagerRetained'] and result['stableRetained'] and not result['staleConnected'],result
+                if diag_variant=='race-red':
+                    # Assert the precise known failure, not any exception.
+                    assert result['counterDelta']==2 and result['offset']=='25',result
+                else:
+                    assert result['counterDelta']==1 and result['offset']=='0',result
+                    expect(page.locator('.admin-detail-pager button:first-child')).to_be_disabled()
+                    expect(page.locator('.admin-detail-pager button:last-child')).to_be_enabled()
+                    page.locator('.admin-detail-pager button:last-child').click()
+                    expect(page.locator('.modal')).to_have_attribute('data-admin-detail-offset','25')
+                    expect(page.locator('.admin-detail-pager button:last-child')).to_be_disabled()
+            page.unroute(pattern,gift_page)
             page.keyboard.press('Escape')
             row.locator('[data-admin-count="discoverable"]').click()
             expect(page.locator('#fld-current_password')).to_be_visible()
