@@ -1521,8 +1521,10 @@ def test_auth_character_highlight_responsive(browser_https):
                         assert options.count()>=1
                         assert panel.evaluate("p=>{const r=p.getBoundingClientRect(),buttons=[...p.querySelectorAll('button:not([hidden])')];return buttons.every(b=>{const x=b.getBoundingClientRect();return Math.abs(x.top-buttons[0].getBoundingClientRect().top)<1&&x.height>=30&&x.height<=34&&x.right<=r.right+.5;});}")
                         expect(options.first).to_contain_text('Вариант')
+                        page.evaluate("window.suggestionNodes=[...document.querySelectorAll('[data-password-suggestions] button')]")
                         toggle.click()
                         expect(password).to_have_attribute('type','text')
+                        assert page.evaluate("window.suggestionNodes.every((n,i)=>n===document.querySelectorAll('[data-password-suggestions] button')[i])")
                         candidate=options.first.inner_text()
                         candidate_index=options.first.get_attribute('data-password-suggestion')
                         assert 12<=len(candidate)<=32 and '12345678' not in candidate
@@ -1545,6 +1547,7 @@ def test_auth_character_highlight_responsive(browser_https):
                         toggle.click()
                         expect(options.first).to_contain_text('Вариант')
                         assert candidate not in panel.inner_text()
+                        assert page.evaluate("window.suggestionNodes.every((n,i)=>n===document.querySelectorAll('[data-password-suggestions] button')[i])")
                         option=panel.locator('button[data-password-suggestion="'+candidate_index+'"]')
                         # Masked labels may pack differently; reveal if the selected
                         # option is not currently in the masked row.
@@ -2677,7 +2680,16 @@ def test_friends_exact_search_and_qr_invite(browser_https,application,engine):
                 search.fill('@qrother');page.locator('#social-search-form button').click()
                 result=page.locator('#social-search-results')
                 expect(result.get_by_text('@qrother',exact=True)).to_be_visible()
-                page.evaluate("window.friendInput=document.querySelector('#social-search-form input')")
+                page.evaluate("""()=>{window.friendInput=document.querySelector('#social-search-form input');
+                  window.searchRow=document.querySelector('#social-search-results [data-person-id]');
+                  window.searchLink=window.searchRow.querySelector('.social-person-link');}""")
+                search.focus()
+                with page.expect_response(lambda r:'/api/users/search?' in r.url) as repeated:
+                    page.evaluate("document.querySelector('#social-search-form').requestSubmit()")
+                assert repeated.value.ok
+                expect(result).not_to_have_attribute('aria-busy','true')
+                assert page.evaluate("window.searchRow===document.querySelector('#social-search-results [data-person-id]')&&window.searchLink===window.searchRow.querySelector('.social-person-link')")
+                expect(search).to_be_focused()
                 result.get_by_role('button',name='В друзья',exact=True).click()
                 expect(result.get_by_text('Заявка отправлена',exact=True)).to_be_visible()
                 assert page.evaluate("friendInput===document.querySelector('#social-search-form input')")
@@ -3643,9 +3655,12 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
     with sync_playwright() as play:
         browser=getattr(play,engine).launch(headless=True)
         try:
-            context=browser.new_context(viewport={'width':390,'height':844},ignore_https_errors=True,reduced_motion='reduce')
+            # Playwright routing can miss POST requests from SW-controlled pages
+            # in WebKit. Isolate synthetic API fixtures; separate PWA tests cover SW.
+            context=browser.new_context(viewport={'width':390,'height':844},ignore_https_errors=True,reduced_motion='reduce',service_workers='block')
             page=context.new_page()
             page.goto(browser_https+'/')
+            assert page.evaluate("!navigator.serviceWorker?.controller")
             browser_login(page)
             page.evaluate("nav('/admin/users')")
             expect(page.locator('main h1')).to_have_text('Пользователи')
@@ -3685,6 +3700,53 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
             expect(page.get_by_role('dialog',name='Подарки')).to_be_visible()
             expect(page.locator('.modal-fixed-header')).to_be_visible()
             expect(page.locator('.modal-fixed-footer')).to_be_visible()
+            # Synthetic paging data, only for this browser context; no hosted writes.
+            gift_hits=[]
+            def gift_page(route):
+                assert route.request.method=='POST'
+                gift_hits.append(urlsplit(route.request.url).query)
+                second='offset=25' in route.request.url
+                route.fulfill(json={'profile':{'name':'Fixture'},'items':[{'id':2,'title':'Stable gift'},{'id':3 if second else 1,'title':'Page gift'}],'more':not second})
+            pattern=re.compile(r'/api/admin/users/[^/]+/gifts\?offset=\d+$')
+            page.route(pattern,gift_page)
+            page.evaluate("(uid)=>socialAdminDetails(uid,'gifts',0,document.querySelector('.admin-detail-pager button:last-child'))",uid)
+            expect(page.locator('.admin-detail-row').first).to_contain_text('Stable gift')
+            page.evaluate("""()=>{window.detailDialog=document.querySelector('.modal');window.detailPager=document.querySelector('.admin-detail-pager');
+              window.detailRow=document.querySelector('.admin-detail-row');window.detailNext=window.detailPager.lastElementChild;}""")
+            page.locator('.admin-detail-pager button:last-child').click()
+            expect(page.locator('.modal')).to_have_attribute('data-admin-detail-offset','25')
+            expect(page.locator('.admin-detail-pager button:last-child')).to_be_disabled()
+            assert page.evaluate("window.detailDialog===document.querySelector('.modal')&&window.detailPager===document.querySelector('.admin-detail-pager')&&window.detailRow===document.querySelector('.admin-detail-row')&&window.detailNext===window.detailPager.lastElementChild")
+            # Both calls start in one JS task; the second is rejected before the
+            # first network response can be applied. No artificial timers.
+            for rejected in ('detached-pager','invalid-category'):
+                hits_before=len(gift_hits)
+                result=page.evaluate("""async ({uid,rejected})=>{
+                    const dialog=document.querySelector('.modal'),pager=dialog.querySelector('.admin-detail-pager');
+                    const stable=dialog.querySelector('.admin-detail-row'),previous=pager.firstElementChild;
+                    const stale=pager.cloneNode(true).firstElementChild;
+                    const start=adminDetailRequest;
+                    const valid=socialAdminDetails(uid,'gifts',0,previous);
+                    const invalid=rejected==='detached-pager'
+                      ?socialAdminDetails(uid,'gifts',25,stale)
+                      :socialAdminDetails(uid,'invalid-category',25);
+                    await Promise.all([valid,invalid]);
+                    return {counterDelta:adminDetailRequest-start,offset:dialog.dataset.adminDetailOffset,
+                      dialogRetained:dialog===document.querySelector('.modal'),
+                      pagerRetained:pager===dialog.querySelector('.admin-detail-pager'),
+                      stableRetained:stable===dialog.querySelector('.admin-detail-row'),
+                      staleConnected:stale.isConnected};
+                }""",{'uid':uid,'rejected':rejected})
+                result['requests']=gift_hits[hits_before:]
+                assert result['requests']==['offset=0'],result
+                assert result['dialogRetained'] and result['pagerRetained'] and result['stableRetained'] and not result['staleConnected'],result
+                assert result['counterDelta']==1 and result['offset']=='0',result
+                expect(page.locator('.admin-detail-pager button:first-child')).to_be_disabled()
+                expect(page.locator('.admin-detail-pager button:last-child')).to_be_enabled()
+                page.locator('.admin-detail-pager button:last-child').click()
+                expect(page.locator('.modal')).to_have_attribute('data-admin-detail-offset','25')
+                expect(page.locator('.admin-detail-pager button:last-child')).to_be_disabled()
+            page.unroute(pattern,gift_page)
             page.keyboard.press('Escape')
             row.locator('[data-admin-count="discoverable"]').click()
             expect(page.locator('#fld-current_password')).to_be_visible()
@@ -3694,10 +3756,32 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
             page.get_by_role('tab',name='Пользователи').click()
             expect(page.get_by_role('tab',name='Пользователи')).to_have_attribute('aria-selected','true')
             page.get_by_role('tab',name='Админы').click()
+            expect(page.get_by_role('tab',name='Админы')).to_have_attribute('aria-selected','true')
+            expect(page.locator('.admin-audit-row').first).to_be_visible()
+            page.evaluate("""()=>{window.auditRow=document.querySelector('.admin-audit-row');window.auditPager=document.querySelector('[data-admin-audit-content] .admin-users-pager');}""")
+            page.evaluate("socialLoadAudit('admins',0)")
+            assert page.evaluate("window.auditRow===document.querySelector('.admin-audit-row')&&window.auditPager===document.querySelector('[data-admin-audit-content] .admin-users-pager')")
             page.locator('.admin-audit-row').first.click()
             expect(page.get_by_role('dialog',name='Подробности события')).to_be_visible()
             output=OUTPUT/'admin-audit';output.mkdir(parents=True,exist_ok=True)
             page.screenshot(path=str(output/f'{engine}-details.png'),animations='disabled')
+            page.keyboard.press('Escape')
+            feedback={'items':[{'id':1,'topic':'idea','name':'Fixture','message':'Fixture message','created_at':'2026-01-01','status':'new'}]}
+            def feedback_response(route):
+                if route.request.method=='PATCH':
+                    feedback['items'][0]['status']='resolved'
+                    route.fulfill(json={'ok':True})
+                else:
+                    route.fulfill(json=feedback)
+            feedback_pattern=re.compile(r'/api/admin/feedback(?:/1)?$')
+            page.route(feedback_pattern,feedback_response)
+            page.evaluate("nav('/admin/feedback')")
+            expect(page.locator('.feedback-entry')).to_be_visible()
+            page.evaluate("""()=>{window.feedbackPage=document.querySelector('main.admin-feedback-page');window.feedbackRow=document.querySelector('.feedback-entry');window.feedbackButton=window.feedbackRow.querySelector('button');}""")
+            page.locator('[data-action="admin-feedback-status"]').click()
+            expect(page.locator('.feedback-entry .chip')).to_have_text('Закрыто')
+            assert page.evaluate("window.feedbackPage===document.querySelector('main.admin-feedback-page')&&window.feedbackRow===document.querySelector('.feedback-entry')&&window.feedbackButton===window.feedbackRow.querySelector('button')")
+            page.unroute(feedback_pattern,feedback_response)
             context.close()
         finally:
             browser.close()
