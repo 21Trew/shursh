@@ -374,11 +374,12 @@ function adminCountCell(u,key,value){
 }
 let adminDetailRequest=0;
 async function socialAdminDetails(uid,category,offset=0,source=null){
- const marker=lastRenderToken,epoch=ownerSessionEpoch,request=++adminDetailRequest;
+ const marker=lastRenderToken,epoch=ownerSessionEpoch;
  const prior=modalRoot.querySelector('.modal'),scope=String(uid)+':'+category+':'+epoch;
  const paging=!!source?.closest('.admin-detail-pager');
  if(paging&&(!prior||prior.dataset.adminDetailScope!==scope||!prior.contains(source)||modalExit))return;
  if(!Object.hasOwn(adminCategories,category))return;
+ const request=++adminDetailRequest;
  const data=await api('/api/admin/users/'+encodeURIComponent(uid)+'/'+category+'?offset='+offset,{method:'POST',body:{}});
  if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||request!==adminDetailRequest||!currentUser?.is_admin||modalRoot.querySelector('.modal')!==prior||modalExit||(source&&!source.isConnected))return;
  const title=adminCategories[category],p=data.profile;

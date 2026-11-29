@@ -3655,9 +3655,12 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
     with sync_playwright() as play:
         browser=getattr(play,engine).launch(headless=True)
         try:
-            context=browser.new_context(viewport={'width':390,'height':844},ignore_https_errors=True,reduced_motion='reduce')
+            # Playwright routing can miss POST requests from SW-controlled pages
+            # in WebKit. Isolate synthetic API fixtures; separate PWA tests cover SW.
+            context=browser.new_context(viewport={'width':390,'height':844},ignore_https_errors=True,reduced_motion='reduce',service_workers='block')
             page=context.new_page()
             page.goto(browser_https+'/')
+            assert page.evaluate("!navigator.serviceWorker?.controller")
             browser_login(page)
             page.evaluate("nav('/admin/users')")
             expect(page.locator('main h1')).to_have_text('Пользователи')
@@ -3698,7 +3701,10 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
             expect(page.locator('.modal-fixed-header')).to_be_visible()
             expect(page.locator('.modal-fixed-footer')).to_be_visible()
             # Synthetic paging data, only for this browser context; no hosted writes.
+            gift_hits=[]
             def gift_page(route):
+                assert route.request.method=='POST'
+                gift_hits.append(urlsplit(route.request.url).query)
                 second='offset=25' in route.request.url
                 route.fulfill(json={'profile':{'name':'Fixture'},'items':[{'id':2,'title':'Stable gift'},{'id':3 if second else 1,'title':'Page gift'}],'more':not second})
             pattern=re.compile(r'/api/admin/users/[^/]+/gifts\?offset=\d+$')
@@ -3711,6 +3717,35 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
             expect(page.locator('.modal')).to_have_attribute('data-admin-detail-offset','25')
             expect(page.locator('.admin-detail-pager button:last-child')).to_be_disabled()
             assert page.evaluate("window.detailDialog===document.querySelector('.modal')&&window.detailPager===document.querySelector('.admin-detail-pager')&&window.detailRow===document.querySelector('.admin-detail-row')&&window.detailNext===window.detailPager.lastElementChild")
+            # Both calls start in one JS task; the second is rejected before the
+            # first network response can be applied. No artificial timers.
+            for rejected in ('detached-pager','invalid-category'):
+                hits_before=len(gift_hits)
+                result=page.evaluate("""async ({uid,rejected})=>{
+                    const dialog=document.querySelector('.modal'),pager=dialog.querySelector('.admin-detail-pager');
+                    const stable=dialog.querySelector('.admin-detail-row'),previous=pager.firstElementChild;
+                    const stale=pager.cloneNode(true).firstElementChild;
+                    const start=adminDetailRequest;
+                    const valid=socialAdminDetails(uid,'gifts',0,previous);
+                    const invalid=rejected==='detached-pager'
+                      ?socialAdminDetails(uid,'gifts',25,stale)
+                      :socialAdminDetails(uid,'invalid-category',25);
+                    await Promise.all([valid,invalid]);
+                    return {counterDelta:adminDetailRequest-start,offset:dialog.dataset.adminDetailOffset,
+                      dialogRetained:dialog===document.querySelector('.modal'),
+                      pagerRetained:pager===dialog.querySelector('.admin-detail-pager'),
+                      stableRetained:stable===dialog.querySelector('.admin-detail-row'),
+                      staleConnected:stale.isConnected};
+                }""",{'uid':uid,'rejected':rejected})
+                result['requests']=gift_hits[hits_before:]
+                assert result['requests']==['offset=0'],result
+                assert result['dialogRetained'] and result['pagerRetained'] and result['stableRetained'] and not result['staleConnected'],result
+                assert result['counterDelta']==1 and result['offset']=='0',result
+                expect(page.locator('.admin-detail-pager button:first-child')).to_be_disabled()
+                expect(page.locator('.admin-detail-pager button:last-child')).to_be_enabled()
+                page.locator('.admin-detail-pager button:last-child').click()
+                expect(page.locator('.modal')).to_have_attribute('data-admin-detail-offset','25')
+                expect(page.locator('.admin-detail-pager button:last-child')).to_be_disabled()
             page.unroute(pattern,gift_page)
             page.keyboard.press('Escape')
             row.locator('[data-admin-count="discoverable"]').click()
