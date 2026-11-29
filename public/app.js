@@ -320,13 +320,13 @@ function ownerApiForTab(path){
 // Patch the existing tree, not the shell. Equal subtrees and live form
 // controls survive; route-specific renderers supply trusted escaped markup.
 let ownerPatchRoot=null;
-function patchOwnerNode(old,next){
+function patchOwnerNode(old,next,explicitSearch=false){
  if(old.isEqualNode(next))return;
  if(old.nodeType!==next.nodeType||old.nodeName!==next.nodeName){
   old.replaceWith(next.cloneNode(true));return;
  }
  if(old.nodeType!==1){old.nodeValue=next.nodeValue;return;}
- if(old.matches('form#social-search-form,#social-search-results,[data-notification-history],[data-notification-pagination][data-loaded]'))return;
+ if(old.matches('form#social-search-form,[data-notification-history],[data-notification-pagination][data-loaded]')||(!explicitSearch&&old.id==='social-search-results'))return;
  if(old.matches('input,textarea,select')){
   if(old.type==='checkbox'&&old.checked===old.defaultChecked){old.checked=next.checked;old.defaultChecked=next.defaultChecked;}
   return;
@@ -357,7 +357,7 @@ function patchRenderedMarkup(root,markup,prepare){
  if(prepare)prepare(next);
  if(root.isEqualNode(next))return false;
  const focused=root.contains(document.activeElement)?document.activeElement:null;
- patchOwnerNode(root,next);
+ patchOwnerNode(root,next,root.id==='social-search-results');
  if(focused?.isConnected&&root.contains(focused)&&document.activeElement===document.body&&!focused.disabled)focused.focus({preventScroll:true});
  return true;
 }
@@ -1636,20 +1636,30 @@ async function refreshOwnerWishes(id){
 let loadedPublicWishes=[];
 async function publicListPage(key,marker=lastRenderToken){const {list:l,wishes,owner_view}=await api(`/api/public/${key}`);if(marker!==lastRenderToken)return;loadedPublicWishes=wishes;shell(`<main class="container page"><div class="guest-topline">${ico('gift')} <span>Вишлист по ссылке</span><span>/</span><strong>от ${esc(l.owner_name)}</strong></div><div class="detail-top cover-${attr(l.theme)}"><div><span class="chip">${ico('heart')} ${esc(l.occasion)}</span><h1>${esc(l.title)}</h1><p>${esc(l.description)}</p></div><div class="detail-art">${wishlistCover(l)}</div></div><div class="guest-banner">${owner_view?'Это твой список - статус бронирования для владельца скрыт':'Можешь забронировать понравившийся подарок. Владелец списка не увидит, что выбрано. Для брони войди в аккаунт. Нажми «Забронировать», чтобы занять подарок, или ту же кнопку, чтобы снять свою бронь с любого устройства'}</div><div class="detail-actions"><h2>Желания <span class="chip">${wishes.length}</span></h2></div>${wishes.length?`<div class="wishlist-grid">${wishes.map(w=>wishCard(w,owner_view?'view':'guest',key)).join('')}</div>`:emptyState('В этом списке пока пусто','Загляни позже - здесь скоро появятся желания','На главную','login')}</main>`);}
 async function reservationPage(key,marker=lastRenderToken){const {reservation:r}=await api(`/api/reservations/${key}`);if(marker!==lastRenderToken)return;shell(`<main class="container page"><div class="invite-card"><div class="invite-icon">${envelopeArt()}</div><h1>${r.cancelled_at?'Бронь отменена':'Подарок ждёт своего часа!'}</h1><p>${r.cancelled_at?'Этот подарок снова доступен другим дарителям':'Твоя бронь сохранена. Эта ссылка - личный ключ для отмены, береги её'}</p><div class="details-box"><p><strong>Подарок:</strong> ${esc(r.wish_title)}</p><p><strong>Вишлист:</strong> ${esc(r.list_title)}</p></div>${!r.cancelled_at?`<div class="share-field"><input class="input" readonly value="${attr(getLink(`/r/${key}`))}" aria-label="Ссылка управления бронью"><button class="btn btn-dark btn-small" data-action="copy" data-url="${attr(getLink(`/r/${key}`))}">${ico('copy')} Копировать</button></div><button class="btn btn-danger btn-small" data-action="cancel-reservation" data-token="${attr(key)}">Отменить мою бронь</button>`:''}</div></main>`);}
+const feedbackStatusPending=new WeakSet();
+let adminFeedbackRequest=0;
 async function adminFeedbackPage(marker=lastRenderToken){
+ const epoch=ownerSessionEpoch,identity=currentUser?.id,request=++adminFeedbackRequest;
  const {items}=await api('/api/admin/feedback');
- if(marker!==lastRenderToken)return;
+ if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||request!==adminFeedbackRequest||!currentUser?.is_admin||currentUser.id!==identity)return;
  const topic={idea:'Предложение',bug:'Ошибка',question:'Вопрос',thanks:'Благодарность',other:'Другое'};
- shell('<main class="container page admin-feedback-page"><div class="admin-section-back"><a href="/admin" data-nav="/admin" class="text-link">'+ico('back',18)+' Все разделы</a></div><div class="page-hero"><div><div class="section-label">Администрирование</div><h1>Обращения пользователей</h1><p>Последние 100 обращений. Только для администратора</p></div></div>'+
+ const markup='<main class="container page admin-feedback-page" data-feedback-view="'+attr(String(identity)+':'+epoch)+'"><div class="admin-section-back"><a href="/admin" data-nav="/admin" class="text-link">'+ico('back',18)+' Все разделы</a></div><div class="page-hero"><div><div class="section-label">Администрирование</div><h1>Обращения пользователей</h1><p>Последние 100 обращений. Только для администратора</p></div></div>'+
   (items.length?'<div class="feedback-inbox">'+items.map(item=>
-   '<article class="panel feedback-entry"><div class="panel-heading-actions"><h2>'+esc(topic[item.topic]||item.topic)+
+   '<article class="panel feedback-entry" data-render-key="feedback-'+attr(item.id)+'"><div class="panel-heading-actions"><h2>'+esc(topic[item.topic]||item.topic)+
    '</h2><span class="chip">'+(item.status==='resolved'?'Закрыто':'Новое')+'</span></div>'+
    '<p><strong>'+esc(item.name)+'</strong>'+(item.email?' · <a href="mailto:'+attr(item.email)+'">'+esc(item.email)+'</a>':'')+'</p>'+
    '<p class="feedback-message">'+esc(item.message)+'</p>'+ (item.source_route&&item.name!=='Системный инцидент'?'<p class="note">Раздел: '+esc(item.source_route)+' · Ответ на почту: '+(item.reply_email?'да':'нет')+' · Уведомление: '+(item.notify_site?'да':'нет')+'</p>':'')+
    '<div class="panel-heading-actions"><small>'+esc(item.created_at)+'</small>'+
    '<button type="button" class="btn btn-soft btn-small" data-action="admin-feedback-status" data-id="'+item.id+
    '" data-status="'+(item.status==='resolved'?'new':'resolved')+'">'+(item.status==='resolved'?'Вернуть в новые':'Отметить решённым')+'</button></div></article>'
-  ).join('')+'</div>':'<div class="panel"><p>Сообщений пока нет</p></div>')+'</main>');
+  ).join('')+'</div>':'<div class="panel"><p>Сообщений пока нет</p></div>')+'</main>';
+ const live=app.querySelector('#page-view > main.admin-feedback-page');
+ if(currentPath()==='/admin/feedback'&&live?.dataset.feedbackView===String(identity)+':'+epoch){
+  const next=document.createElement('template');next.innerHTML=markup;
+  const focus=live.contains(document.activeElement)?document.activeElement:null;
+  patchOwnerNode(live,next.content.firstElementChild);
+  if(focus?.isConnected&&document.activeElement===document.body&&!focus.disabled)focus.focus({preventScroll:true});
+ }else shell(markup);
 }
 async function santasPage(marker=lastRenderToken,snapshot=null){if(!currentUser){shell(`<main class="container page"><div class="page-hero"><div><div class="section-label">Под прикрытием</div><h1>Тайный Санта</h1><p>Чтобы организовать игру, нужно войти. Участникам тоже потребуется зарегистрироваться</p></div><button class="btn btn-dark" data-open="login">Войти ${ico('arrow')}</button></div>${emptyState('Собери компанию','Укажи бюджет, зови друзей и проведи честную жеребьёвку','Создать игру','santa')}</main>`);return;}
  const {events,invitations=[]}=snapshot||await api('/api/santas');if(marker!==lastRenderToken)return;
@@ -1680,8 +1690,8 @@ document.addEventListener('click',event=>{
  const empty=panel.querySelector('.santa-state-empty');
  if(empty){
   if(empty.hidden!==(visible>0))empty.hidden=visible>0;
-  empty.innerHTML=state==='finished'?'<h3>Пока нет завершённых игр</h3><p>Законченные игры появятся здесь</p>':
-   '<h3>Пока нет текущих игр</h3><p>Создай игру или загляни в завершённые</p>';
+  patchRenderedMarkup(empty,state==='finished'?'<h3>Пока нет завершённых игр</h3><p>Законченные игры появятся здесь</p>':
+   '<h3>Пока нет текущих игр</h3><p>Создай игру или загляни в завершённые</p>');
  }
 });
 
@@ -1772,7 +1782,7 @@ async function loadSantaMemory(state){
      if(menu&&image?.getAttribute('src')===next.querySelector('.santa-memory-photo')?.getAttribute('src')){const fresh=next.querySelector('.santa-memory-menu');if(fresh)fresh.open=true;}
     });
   const upload=document.querySelector('.santa-memory-upload');if(upload&&upload.classList.contains('hide')!==!!memory)upload.classList.toggle('hide',!!memory);
- }catch(err){if(panel.isConnected&&activeGameContext===state)panel.innerHTML='<p class="note">'+esc(err.message)+'</p>';}
+ }catch(err){if(panel.isConnected&&activeGameContext===state)patchRenderedMarkup(panel,'<p class="note">'+esc(err.message)+'</p>');}
 }
 function santaMemorySection(event,memberView){
  if(event.status==='open')return '';
@@ -2016,7 +2026,7 @@ function passwordAdvice(value,score=null,reason=''){
 function setPasswordHint(hint,message){
  if(!hint)return;
  if(hint.textContent!==message)hint.textContent=message;
- hint.hidden=!message;
+ if(hint.hidden!==!message)hint.hidden=!message;
 }
 // Use the input's length and missing classes to shape independent examples.
 // Never retain its literal characters, dictionary fragments or numeric patterns.
@@ -2055,27 +2065,33 @@ function renderPasswordSuggestions(input,show=false){
  }
  if(previous){previous.disconnect();suggestionObservers.delete(input);}
  if(!show||!window.crypto?.getRandomValues){
-  passwordSuggestions.delete(input);panel.replaceChildren();panel.hidden=true;return false;
+  passwordSuggestions.delete(input);if(panel.firstChild)panel.replaceChildren();if(!panel.hidden)panel.hidden=true;return false;
  }
  let values=passwordSuggestions.get(input);
  if(!values){
   values=Array.from({length:6},(_,i)=>suggestedPassword(input.value,i));
   passwordSuggestions.set(input,values);
  }
+ const existing=[...panel.children];
+ const reuse=existing.length===values.length&&existing.every((button,index)=>button.matches('button')&&button.dataset.passwordSuggestion===String(index));
  const buttons=values.map((value,index)=>{
-  const button=document.createElement('button');button.type='button';
-  button.dataset.passwordSuggestion=String(index);
-  button.textContent=input.type==='text'?value:'Вариант '+(index+1);
+  const button=reuse?existing[index]:document.createElement('button');
+  if(!reuse){button.type='button';button.dataset.passwordSuggestion=String(index);}
+  const label=input.type==='text'?value:'Вариант '+(index+1);
+  if(button.textContent!==label)button.textContent=label;
   return button;
  });
- panel.replaceChildren(...buttons);panel.dataset.visibility=visibility;panel.hidden=false;
+ if(!reuse)panel.replaceChildren(...buttons);
+ setAttrIfChanged(panel,'data-visibility',visibility);if(panel.hidden)panel.hidden=false;
  let lastWidth=-1;
+ let observer=null;
  const fit=()=>{
+  if(observer&&suggestionObservers.get(input)!==observer)return;
   if(!input.isConnected){previous?.disconnect();suggestionObservers.get(input)?.disconnect();suggestionObservers.delete(input);return;}
   const width=panel.clientWidth;
   if(width===lastWidth)return;
   lastWidth=width;
-  for(const button of buttons)button.hidden=false;
+  for(const button of buttons)if(button.hidden)button.hidden=false;
   const gap=parseFloat(getComputedStyle(panel).columnGap)||0;
   let used=0,shown=0;
   const measured=buttons.map(button=>({button,width:button.getBoundingClientRect().width}));
@@ -2090,9 +2106,9 @@ function renderPasswordSuggestions(input,show=false){
  };
  fit();
  if(typeof ResizeObserver==='function'){
-  const observer=new ResizeObserver(fit);observer.observe(panel);suggestionObservers.set(input,observer);
+  observer=new ResizeObserver(fit);suggestionObservers.set(input,observer);observer.observe(panel);
  }
- document.fonts?.ready.then(()=>{if(input.isConnected&&passwordSuggestions.get(input)===values&&panel.firstChild===buttons[0]){lastWidth=-1;fit();}});
+ document.fonts?.ready.then(()=>{if(input.isConnected&&passwordSuggestions.get(input)===values&&panel.firstChild===buttons[0]&&panel.dataset.visibility===visibility&&(!observer||suggestionObservers.get(input)===observer)){lastWidth=-1;fit();}});
  return buttons.some(button=>!button.hidden);
 }
 // zxcvbn runs in a same-origin worker, loaded only on new-password input.
@@ -2820,8 +2836,14 @@ async function dispatch(action,el){const epoch=toastRouteEpoch;try{
  if(action==='copy')await clipboard(el.dataset.url);
  if(action==='contact-developer')contactDeveloperModal();
   if(action==='admin-feedback-status'){
-   await api('/api/admin/feedback/'+el.dataset.id,{method:'PATCH',body:{status:el.dataset.status}});
-   await adminFeedbackPage();return;
+   const marker=lastRenderToken,session=ownerSessionEpoch;
+   if(feedbackStatusPending.has(el))return;
+   feedbackStatusPending.add(el);
+   try{
+    await api('/api/admin/feedback/'+el.dataset.id,{method:'PATCH',body:{status:el.dataset.status}});
+    if(marker===lastRenderToken&&session===ownerSessionEpoch&&currentPath()==='/admin/feedback'&&el.isConnected)await adminFeedbackPage();
+   }finally{feedbackStatusPending.delete(el);}
+   return;
   }
  if(action==='scroll-game-gifts'){const track=el.closest('.game-gifts-carousel')?.querySelector('.game-gifts-track');if(track){const dir=el.dataset.direction==='prev'?-1:1,first=track.firstElementChild,second=first?.nextElementSibling;const step=first&&second?second.offsetLeft-first.offsetLeft:first?.offsetWidth||track.clientWidth;track.scrollBy({left:dir*step,behavior:motionReduced()?'instant':'smooth'});}}
  if(action==='edit-list')listModal(loadedList.list);

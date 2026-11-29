@@ -80,13 +80,20 @@ async function socialFriendsPage(marker=lastRenderToken,snapshot=null){
   ev.preventDefault();
   const input=ev.currentTarget.elements.q;
   const sequence=++socialSearchSequence,epoch=ownerSessionEpoch,query=input.value.trim();
-  const results=document.querySelector('#social-search-results');
-  results.textContent='Ищем…';
+  const results=document.querySelector('#social-search-results');if(!results)return;
+  // Keep the previous rows while loading, but label them as previous results.
+  results.querySelector('[data-search-pending]')?.remove();
+  const pending=document.createElement('p');pending.className='note';pending.dataset.searchPending='';
+  pending.textContent=results.querySelector('[data-person-id]')?'Ищем… Пока показаны предыдущие результаты':'Ищем…';
+  results.prepend(pending);setAttrIfChanged(results,'aria-busy','true');
+  const active=()=>sequence===socialSearchSequence&&epoch===ownerSessionEpoch&&results.isConnected;
   try{
    const {users}=await api('/api/users/search?q='+encodeURIComponent(query));
-   if(sequence!==socialSearchSequence||epoch!==ownerSessionEpoch||!results.isConnected||input.value.trim()!==query)return;
-   results.innerHTML=users.length?users.map(u=>socialUserCard(u,socialSearchAction(u))).join(''):'<p class="note">Ничего не найдено. Проверь имя или попроси персональную ссылку</p>';
-  }catch(err){if(sequence===socialSearchSequence&&epoch===ownerSessionEpoch&&results.isConnected)results.textContent=err.message;}
+   if(!active()||input.value.trim()!==query)return;
+   pending.remove();
+   patchRenderedMarkup(results,users.length?users.map(u=>socialUserCard(u,socialSearchAction(u))).join(''):'<p class="note">Ничего не найдено. Проверь имя или попроси персональную ссылку</p>');
+  }catch(err){if(active()&&input.value.trim()===query){pending.remove();patchRenderedMarkup(results,'<p class="note">'+esc(err.message)+'</p>');}}
+  finally{if(active()){pending.remove();results.removeAttribute('aria-busy');}}
  });
 }
 async function socialProfilePage(uid,marker=lastRenderToken,byHandle=false){
@@ -365,11 +372,15 @@ const adminCategories={wishlists:'Вишлисты',gifts:'Подарки',refer
 function adminCountCell(u,key,value){
  return '<td><button type="button" class="admin-count-button" data-social-action="admin-details" data-user-id="'+attr(u.id)+'" data-category="'+key+'" data-admin-count="'+key+'" aria-label="'+attr(adminCategories[key]+': '+u.name)+'">'+esc(value)+'</button></td>';
 }
-async function socialAdminDetails(uid,category,offset=0){
- const marker=lastRenderToken,epoch=ownerSessionEpoch;
+let adminDetailRequest=0;
+async function socialAdminDetails(uid,category,offset=0,source=null){
+ const marker=lastRenderToken,epoch=ownerSessionEpoch,request=++adminDetailRequest;
+ const prior=modalRoot.querySelector('.modal'),scope=String(uid)+':'+category+':'+epoch;
+ const paging=!!source?.closest('.admin-detail-pager');
+ if(paging&&(!prior||prior.dataset.adminDetailScope!==scope||!prior.contains(source)||modalExit))return;
  if(!Object.hasOwn(adminCategories,category))return;
  const data=await api('/api/admin/users/'+encodeURIComponent(uid)+'/'+category+'?offset='+offset,{method:'POST',body:{}});
- if(marker!==lastRenderToken||epoch!==ownerSessionEpoch)return;
+ if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||request!==adminDetailRequest||!currentUser?.is_admin||modalRoot.querySelector('.modal')!==prior||modalExit||(source&&!source.isConnected))return;
  const title=adminCategories[category],p=data.profile;
  if(category==='discoverable'){
   modal({title:'Видимость в поиске',subtitle:p.name,content:shurshCheckbox('discoverable','Показывать в поиске',p.discoverable)+field('Пароль администратора','current_password','Текущий пароль','password','',true,'autocomplete="current-password" maxlength="200"')+'<p class="note">Действие будет записано в журнал</p>',submitLabel:'Подтвердить',onSubmit:async form=>{
@@ -378,24 +389,36 @@ async function socialAdminDetails(uid,category,offset=0){
    notice('Видимость обновлена');const root=document.querySelector('[data-admin-users-content]');if(root)await socialLoadAdminUsers(Number(root.dataset.adminOffset||0));
   }});return;
  }
- const list=data.items.map(x=>'<div class="admin-detail-row"><strong>'+esc(x.title)+'</strong><span class="note">'+esc([x.context,x.status, x.created_at?socialAdminVisitDate(new Date(x.created_at)):null].filter(Boolean).join(' · '))+'</span></div>').join('');
+ const list=data.items.map(x=>'<div class="admin-detail-row" data-render-key="detail-'+attr(x.id)+'"><strong>'+esc(x.title)+'</strong><span class="note">'+esc([x.context,x.status, x.created_at?socialAdminVisitDate(new Date(x.created_at)):null].filter(Boolean).join(' · '))+'</span></div>').join('');
  const pager='<div class="btn-row admin-detail-pager">'+
   '<button type="button" class="btn btn-soft btn-small" data-social-action="admin-details" data-user-id="'+attr(uid)+'" data-category="'+category+'" data-offset="'+Math.max(0,offset-25)+'"'+(offset?'':' disabled')+'>Назад</button>'+
   '<button type="button" class="btn btn-soft btn-small" data-social-action="admin-details" data-user-id="'+attr(uid)+'" data-category="'+category+'" data-offset="'+(offset+25)+'"'+(data.more?'':' disabled')+'>Вперёд</button></div>';
- modal({title,subtitle:p.name,content:'<div class="admin-detail-list">'+(list||'<p class="note">Пока нет записей</p>')+'</div>',footer:pager});
+ const rows=list||'<p class="note">Пока нет записей</p>';
+ if(paging){
+  const body=prior.querySelector('.admin-detail-list'),foot=prior.querySelector('.modal-foot'),subtitle=prior.querySelector('.modal-subtitle');
+  if(!body||!foot)return;
+  if(subtitle&&subtitle.textContent!==p.name)subtitle.textContent=p.name;
+  patchRenderedMarkup(body,rows);patchRenderedMarkup(foot,pager);
+  if(prior.dataset.adminDetailOffset!==String(offset))prior.querySelector('.modal-scroll-area').scrollTop=0;
+  setAttrIfChanged(prior,'data-admin-detail-offset',String(offset));
+  syncModalToastGeometry(prior);return;
+ }
+ modal({title,subtitle:p.name,content:'<div class="admin-detail-list">'+rows+'</div>',footer:pager});
+ const dialog=modalRoot.querySelector('.modal');
+ if(dialog){dialog.dataset.adminDetailScope=scope;dialog.dataset.adminDetailOffset=String(offset);}
 }
 const adminEventNames={'auth.sessions_revoked':'Завершены сеансы','auth.login':'Вход в аккаунт','auth.confirmed':'Подтверждён аккаунт','auth.logout':'Выход из аккаунта','wishlist.created':'Создан вишлист','wishlist.updated':'Изменён вишлист','wishlist.deleted':'Удалён вишлист','gift.created':'Добавлен подарок','gift.updated':'Изменён подарок','gift.deleted':'Удалён подарок','santa.created':'Создан Тайный Санта','santa.updated':'Изменена игра','santa.deleted':'Удалена игра','santa.drawn':'Проведена жеребьёвка','santa.finished':'Завершена игра','santa.photo_saved':'Сохранено фото','santa.photo_deleted':'Удалено фото','santa.joined':'Вступление в игру','profile.updated':'Изменён профиль','friend.requested':'Запрос в друзья','friend.updated':'Изменена заявка в друзья','friend.removed':'Удалён друг','feedback.created':'Создано обращение','feedback.updated':'Изменено обращение','invite.revoked':'Отозвано приглашение','admin.user_details':'Просмотр сведений пользователя','admin.visibility_changed':'Изменена видимость профиля','admin.visibility_rejected':'Неудачное подтверждение пароля'};
 let adminAuditRequest=0;
 async function socialLoadAudit(audience='admins',offset=0){
  const root=document.querySelector('[data-admin-audit-content]');if(!root)return;
- const request=++adminAuditRequest;root.setAttribute('aria-busy','true');
+ const request=++adminAuditRequest,epoch=ownerSessionEpoch;setAttrIfChanged(root,'aria-busy','true');
  try{
   const data=await api('/api/admin/audit?audience='+audience+'&offset='+offset);
-  if(!root.isConnected||request!==adminAuditRequest)return;
-  for(const tab of document.querySelectorAll('[data-audit-tab]')){const active=tab.dataset.auditTab===audience;tab.setAttribute('aria-selected',String(active));tab.classList.toggle('active',active);}
-  root.innerHTML='<div class="admin-audit-list">'+(data.items.map(x=>'<button type="button" class="admin-audit-row" data-social-action="admin-audit-event" data-id="'+attr(x.id)+'"><span><strong>'+esc(adminEventNames[x.event]||x.event)+'</strong><small>'+esc(x.actor_name||'Удалённый пользователь')+'</small></span><span class="note">'+esc(socialAdminVisitDate(new Date(x.created_at)))+' · '+(x.success?'Успешно':'Отклонено')+'</span></button>').join('')||'<p class="note">Пока нет событий</p>')+'</div>'+
-  '<div class="admin-users-pager"><span>Страница '+(Math.floor(offset/25)+1)+'</span><div class="btn-row"><button type="button" class="btn btn-soft btn-small" data-social-action="admin-audit-page" data-audience="'+audience+'" data-offset="'+Math.max(0,offset-25)+'"'+(offset?'':' disabled')+'>Назад</button><button type="button" class="btn btn-soft btn-small" data-social-action="admin-audit-page" data-audience="'+audience+'" data-offset="'+(offset+25)+'"'+(data.more?'':' disabled')+'>Вперёд</button></div></div>';
- }catch(error){if(root.isConnected&&request===adminAuditRequest)root.innerHTML='<p class="note">'+esc(error.message)+'</p>';}
+  if(!root.isConnected||request!==adminAuditRequest||epoch!==ownerSessionEpoch||!currentUser?.is_admin)return;
+  for(const tab of document.querySelectorAll('[data-audit-tab]')){const active=tab.dataset.auditTab===audience;setAttrIfChanged(tab,'aria-selected',String(active));if(tab.classList.contains('active')!==active)tab.classList.toggle('active',active);}
+  patchRenderedMarkup(root,'<div class="admin-audit-list">'+(data.items.map(x=>'<button type="button" class="admin-audit-row" data-render-key="audit-'+attr(x.id)+'" data-social-action="admin-audit-event" data-id="'+attr(x.id)+'"><span><strong>'+esc(adminEventNames[x.event]||x.event)+'</strong><small>'+esc(x.actor_name||'Удалённый пользователь')+'</small></span><span class="note">'+esc(socialAdminVisitDate(new Date(x.created_at)))+' · '+(x.success?'Успешно':'Отклонено')+'</span></button>').join('')||'<p class="note">Пока нет событий</p>')+'</div>'+
+  '<div class="admin-users-pager"><span>Страница '+(Math.floor(offset/25)+1)+'</span><div class="btn-row"><button type="button" class="btn btn-soft btn-small" data-social-action="admin-audit-page" data-audience="'+audience+'" data-offset="'+Math.max(0,offset-25)+'"'+(offset?'':' disabled')+'>Назад</button><button type="button" class="btn btn-soft btn-small" data-social-action="admin-audit-page" data-audience="'+audience+'" data-offset="'+(offset+25)+'"'+(data.more?'':' disabled')+'>Вперёд</button></div></div>');
+ }catch(error){if(root.isConnected&&request===adminAuditRequest&&epoch===ownerSessionEpoch&&currentUser?.is_admin)patchRenderedMarkup(root,'<p class="note">'+esc(error.message)+'</p>');}
  finally{if(root.isConnected&&request===adminAuditRequest)root.removeAttribute('aria-busy');}
 }
 async function socialAdminAuditPage(marker=lastRenderToken){
@@ -552,6 +575,7 @@ async function socialAskGiftModal(wishId){
    notice('Просьба отправлена'); 
   }});
 }
+const socialPagerPending=new WeakSet();
 document.addEventListener('click',async e=>{
  const visibility=e.target.closest('[data-profile-visibility]');
  if(visibility){e.preventDefault();const input=visibility.parentElement.querySelector('input[type="hidden"]');if(!input)return;const visible=input.value!=='true';input.value=String(visible);visibility.setAttribute('aria-pressed',String(visible));const tip=(visible?'Скрыть ':'Показывать ')+(visibility.dataset.profileVisibility==='show_last_name'?'фамилию':'отчество');visibility.setAttribute('aria-label',tip);visibility.title=tip;visibility.innerHTML=ico(visible?'eye':'eye-off');return;}
@@ -559,7 +583,11 @@ document.addEventListener('click',async e=>{
  const target=e.target.closest('[data-social-action]');if(!target)return;
  e.preventDefault();
  const action=target.dataset.socialAction,uid=target.dataset.userId,actionPath=currentPath();
- target.disabled=true;
+ // Keep live paging controls focusable, but never undo the disabled state
+ // returned by the renderer at either end of the result set.
+ const paging=action==='admin-audit-page'||action==='admin-users-next'||action==='admin-users-prev'||(action==='admin-details'&&!!target.closest('.admin-detail-pager'));
+ if(paging){if(target.disabled||socialPagerPending.has(target))return;socialPagerPending.add(target);}
+ else target.disabled=true;
  try{
   if(action==='santa-invite-qr'){await socialSantaInviteQr(target.dataset.code);return;}
   if(action==='personal-invite'){await socialPersonalInviteModal();return;}
@@ -593,7 +621,7 @@ document.addEventListener('click',async e=>{
   }
   if(action==='edit-profile'){await socialEditProfileModal();return;}
   if(action==='edit-avatar'){await socialEditAvatarModal();return;}
-  if(action==='admin-details'){await socialAdminDetails(uid,target.dataset.category,Number(target.dataset.offset)||0);return;}
+  if(action==='admin-details'){await socialAdminDetails(uid,target.dataset.category,Number(target.dataset.offset)||0,target);return;}
   if(action==='admin-audit-page'){await socialLoadAudit(target.dataset.audience,Number(target.dataset.offset)||0);return;}
   if(action==='admin-audit-event'){await socialAdminAuditEvent(target.dataset.id);return;}
   if(action==='admin-users-next'||action==='admin-users-prev'){await socialLoadAdminUsers(Number(target.dataset.offset)||0);return;}
@@ -626,7 +654,7 @@ document.addEventListener('click',async e=>{
    else if(actionPath==='/users/'+uid)await socialProfilePage(uid);
   }
  }catch(err){notice(err.message,true);}
- finally{if(target.isConnected)target.disabled=false;}
+ finally{if(paging)socialPagerPending.delete(target);else if(target.isConnected)target.disabled=false;}
 });
 
 function syncSocialSearchRelationships(root,data){

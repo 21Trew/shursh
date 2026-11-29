@@ -1521,8 +1521,10 @@ def test_auth_character_highlight_responsive(browser_https):
                         assert options.count()>=1
                         assert panel.evaluate("p=>{const r=p.getBoundingClientRect(),buttons=[...p.querySelectorAll('button:not([hidden])')];return buttons.every(b=>{const x=b.getBoundingClientRect();return Math.abs(x.top-buttons[0].getBoundingClientRect().top)<1&&x.height>=30&&x.height<=34&&x.right<=r.right+.5;});}")
                         expect(options.first).to_contain_text('Вариант')
+                        page.evaluate("window.suggestionNodes=[...document.querySelectorAll('[data-password-suggestions] button')]")
                         toggle.click()
                         expect(password).to_have_attribute('type','text')
+                        assert page.evaluate("window.suggestionNodes.every((n,i)=>n===document.querySelectorAll('[data-password-suggestions] button')[i])")
                         candidate=options.first.inner_text()
                         candidate_index=options.first.get_attribute('data-password-suggestion')
                         assert 12<=len(candidate)<=32 and '12345678' not in candidate
@@ -1545,6 +1547,7 @@ def test_auth_character_highlight_responsive(browser_https):
                         toggle.click()
                         expect(options.first).to_contain_text('Вариант')
                         assert candidate not in panel.inner_text()
+                        assert page.evaluate("window.suggestionNodes.every((n,i)=>n===document.querySelectorAll('[data-password-suggestions] button')[i])")
                         option=panel.locator('button[data-password-suggestion="'+candidate_index+'"]')
                         # Masked labels may pack differently; reveal if the selected
                         # option is not currently in the masked row.
@@ -2677,7 +2680,16 @@ def test_friends_exact_search_and_qr_invite(browser_https,application,engine):
                 search.fill('@qrother');page.locator('#social-search-form button').click()
                 result=page.locator('#social-search-results')
                 expect(result.get_by_text('@qrother',exact=True)).to_be_visible()
-                page.evaluate("window.friendInput=document.querySelector('#social-search-form input')")
+                page.evaluate("""()=>{window.friendInput=document.querySelector('#social-search-form input');
+                  window.searchRow=document.querySelector('#social-search-results [data-person-id]');
+                  window.searchLink=window.searchRow.querySelector('.social-person-link');}""")
+                search.focus()
+                with page.expect_response(lambda r:'/api/users/search?' in r.url) as repeated:
+                    page.evaluate("document.querySelector('#social-search-form').requestSubmit()")
+                assert repeated.value.ok
+                expect(result).not_to_have_attribute('aria-busy','true')
+                assert page.evaluate("window.searchRow===document.querySelector('#social-search-results [data-person-id]')&&window.searchLink===window.searchRow.querySelector('.social-person-link')")
+                expect(search).to_be_focused()
                 result.get_by_role('button',name='В друзья',exact=True).click()
                 expect(result.get_by_text('Заявка отправлена',exact=True)).to_be_visible()
                 assert page.evaluate("friendInput===document.querySelector('#social-search-form input')")
@@ -3685,6 +3697,21 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
             expect(page.get_by_role('dialog',name='Подарки')).to_be_visible()
             expect(page.locator('.modal-fixed-header')).to_be_visible()
             expect(page.locator('.modal-fixed-footer')).to_be_visible()
+            # Synthetic paging data, only for this browser context; no hosted writes.
+            def gift_page(route):
+                second='offset=25' in route.request.url
+                route.fulfill(json={'profile':{'name':'Fixture'},'items':[{'id':2,'title':'Stable gift'},{'id':3 if second else 1,'title':'Page gift'}],'more':not second})
+            pattern=re.compile(r'/api/admin/users/[^/]+/gifts\?offset=\d+$')
+            page.route(pattern,gift_page)
+            page.evaluate("(uid)=>socialAdminDetails(uid,'gifts',0,document.querySelector('.admin-detail-pager button:last-child'))",uid)
+            expect(page.locator('.admin-detail-row').first).to_contain_text('Stable gift')
+            page.evaluate("""()=>{window.detailDialog=document.querySelector('.modal');window.detailPager=document.querySelector('.admin-detail-pager');
+              window.detailRow=document.querySelector('.admin-detail-row');window.detailNext=window.detailPager.lastElementChild;}""")
+            page.locator('.admin-detail-pager button:last-child').click()
+            expect(page.locator('.modal')).to_have_attribute('data-admin-detail-offset','25')
+            expect(page.locator('.admin-detail-pager button:last-child')).to_be_disabled()
+            assert page.evaluate("window.detailDialog===document.querySelector('.modal')&&window.detailPager===document.querySelector('.admin-detail-pager')&&window.detailRow===document.querySelector('.admin-detail-row')&&window.detailNext===window.detailPager.lastElementChild")
+            page.unroute(pattern,gift_page)
             page.keyboard.press('Escape')
             row.locator('[data-admin-count="discoverable"]').click()
             expect(page.locator('#fld-current_password')).to_be_visible()
@@ -3694,10 +3721,32 @@ def test_admin_device_presence_color_and_refresh(browser_https, application, mon
             page.get_by_role('tab',name='Пользователи').click()
             expect(page.get_by_role('tab',name='Пользователи')).to_have_attribute('aria-selected','true')
             page.get_by_role('tab',name='Админы').click()
+            expect(page.get_by_role('tab',name='Админы')).to_have_attribute('aria-selected','true')
+            expect(page.locator('.admin-audit-row').first).to_be_visible()
+            page.evaluate("""()=>{window.auditRow=document.querySelector('.admin-audit-row');window.auditPager=document.querySelector('[data-admin-audit-content] .admin-users-pager');}""")
+            page.evaluate("socialLoadAudit('admins',0)")
+            assert page.evaluate("window.auditRow===document.querySelector('.admin-audit-row')&&window.auditPager===document.querySelector('[data-admin-audit-content] .admin-users-pager')")
             page.locator('.admin-audit-row').first.click()
             expect(page.get_by_role('dialog',name='Подробности события')).to_be_visible()
             output=OUTPUT/'admin-audit';output.mkdir(parents=True,exist_ok=True)
             page.screenshot(path=str(output/f'{engine}-details.png'),animations='disabled')
+            page.keyboard.press('Escape')
+            feedback={'items':[{'id':1,'topic':'idea','name':'Fixture','message':'Fixture message','created_at':'2026-01-01','status':'new'}]}
+            def feedback_response(route):
+                if route.request.method=='PATCH':
+                    feedback['items'][0]['status']='resolved'
+                    route.fulfill(json={'ok':True})
+                else:
+                    route.fulfill(json=feedback)
+            feedback_pattern=re.compile(r'/api/admin/feedback(?:/1)?$')
+            page.route(feedback_pattern,feedback_response)
+            page.evaluate("nav('/admin/feedback')")
+            expect(page.locator('.feedback-entry')).to_be_visible()
+            page.evaluate("""()=>{window.feedbackPage=document.querySelector('main.admin-feedback-page');window.feedbackRow=document.querySelector('.feedback-entry');window.feedbackButton=window.feedbackRow.querySelector('button');}""")
+            page.locator('[data-action="admin-feedback-status"]').click()
+            expect(page.locator('.feedback-entry .chip')).to_have_text('Закрыто')
+            assert page.evaluate("window.feedbackPage===document.querySelector('main.admin-feedback-page')&&window.feedbackRow===document.querySelector('.feedback-entry')&&window.feedbackButton===window.feedbackRow.querySelector('button')")
+            page.unroute(feedback_pattern,feedback_response)
             context.close()
         finally:
             browser.close()
