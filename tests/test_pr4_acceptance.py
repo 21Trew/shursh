@@ -1706,14 +1706,18 @@ def test_auth_modal_shared_shell(browser_https):
                         page.locator('header [data-open="login"]').click()
                         page.locator('#fld-email').fill('owner@example.test')
                         page.locator('#fld-password').fill('synthetic-secret')
-                        page.evaluate("""()=>{window.authShell=document.querySelector('.modal');window.authBackdrop=document.querySelector('[data-backdrop]');}""")
+                        page.evaluate("""()=>{window.authShell=document.querySelector('.modal');window.authBackdrop=document.querySelector('[data-backdrop]');
+                          window.authFixedSelectors=['.modal-fixed-header','.modal-close','.modal-scroll-area','.modal-toast-rail','.modal-fixed-footer'];
+                          window.authFixed=window.authFixedSelectors.map(s=>window.authShell.querySelector(s));}""")
                         for mode in ('register','login','register','login'):
+                            page.evaluate("window.authPreviousForm=document.querySelector('#modal-form')")
                             page.locator('.modal-foot [data-open="'+mode+'"]').click()
                             expect(page.locator('.modal')).to_have_attribute('data-auth-screen',mode)
                             expect(page.locator('#fld-email')).to_have_value('owner@example.test')
                             expect(page.locator('#fld-password')).to_have_value('')
                             assert page.evaluate("document.querySelector('.modal')===window.authShell && document.querySelector('[data-backdrop]')===window.authBackdrop")
                             assert page.evaluate("window.authShell.getAnimations().length<=1")
+                            assert page.evaluate("window.authFixed.every((n,i)=>n===window.authShell.querySelector(window.authFixedSelectors[i])) && !window.authPreviousForm.isConnected")
                         page.wait_for_function("()=>!document.querySelector('.modal').classList.contains('auth-height-motion')",timeout=3000)
                         # Retarget while the previous transition is still running.
                         motion=page.evaluate("""async ()=>{
@@ -3365,6 +3369,8 @@ def test_service_crayon_covers_footer_and_circular_gift_gallery(browser_https,en
                     def deck_size():
                         return dialog.evaluate("""el=>[el.offsetWidth,el.offsetHeight,el.querySelector('.gift-dialog-media').offsetWidth,el.querySelector('.gift-dialog-media').offsetHeight]""")
                     initial_size=deck_size()
+                    page.evaluate("""()=>{window.galleryStableSelectors=['.gift-gallery','.gift-gallery-prev','.gift-gallery-next','.gift-dialog-media','.gift-gallery-count','.gift-dialog-copy','.gift-dialog-edit','.gift-dialog-price','.modal-fixed-header','.modal-fixed-footer'];
+                      window.galleryStable=window.galleryStableSelectors.map(s=>document.querySelector('.gift-details-modal '+s));}""")
                     dialog.locator('.gift-gallery-prev').click()
                     expect(dialog).to_have_attribute('aria-label','Третий')
                     dialog.locator('.gift-gallery-next').click()
@@ -3373,6 +3379,7 @@ def test_service_crayon_covers_footer_and_circular_gift_gallery(browser_https,en
                     page.keyboard.press('ArrowRight')
                     expect(dialog).to_have_attribute('aria-label','Второй')
                     assert page.evaluate("window.adjacentGiftImage===document.querySelector('.gift-dialog-media .gift-dialog-image')")
+                    assert page.evaluate("window.galleryStable.every((n,i)=>n&&n===document.querySelector('.gift-details-modal '+window.galleryStableSelectors[i]))")
                     assert deck_size()==initial_size
                     page.evaluate("""()=>{
                       const target=document.querySelector('.gift-gallery .gift-dialog-media');
@@ -3797,20 +3804,21 @@ def test_profile_feedback_and_inline_santa_polish(browser_https,application,engi
             expect(page.get_by_role('heading',name='Активные сеансы')).to_be_visible()
             expect(page.get_by_role('heading',name='Приглашённые друзья')).to_have_count(0)
             expect(page.locator('.profile-session-row .chip-green')).to_have_count(1)
-            # Wait for the actual refresh render, not an already-visible row
-            # from the previous profile snapshot.
-            page.evaluate("window.__oldSessions=document.querySelector('.profile-sessions')")
+            # A refresh must keep the original page, form and session section.
+            page.evaluate("""()=>{window.__profileStableSelectors=['#page-view > main','.profile-main-card','.profile-sessions','#notification-settings-form','header .header-bell','header .header-avatar'];
+              window.__profileStable=window.__profileStableSelectors.map(s=>document.querySelector(s));}""")
             with page.expect_response(lambda r:r.url.endswith('/api/profile/me') and r.request.method=='GET') as refreshed:
                 page.locator('[data-social-action=refresh-sessions]').click()
             assert refreshed.value.ok
-            page.wait_for_function("()=>!!document.querySelector('.profile-sessions')&&!window.__oldSessions.isConnected")
             revoke=page.locator('[data-session-id="'+secondary_id+'"]')
             evidence=OUTPUT/'pr44-acceptance';evidence.mkdir(parents=True,exist_ok=True)
             expect(revoke).to_be_visible()
+            assert page.evaluate("window.__profileStable.every((n,i)=>n&&n===document.querySelector(window.__profileStableSelectors[i]))")
             page.locator('.profile-sessions').screenshot(path=str(evidence/f'{engine}-sessions.png'),animations='disabled')
             page.once('dialog',lambda dialog:dialog.accept())
             revoke.click()
             expect(revoke).to_have_count(0)
+            assert page.evaluate("window.__profileStable.every((n,i)=>n&&n===document.querySelector(window.__profileStableSelectors[i]))")
             assert call(secondary,'GET','/api/me').json['user'] is None
             page.locator('.profile-avatar-edit').click()
             expect(page.locator('.emoji-grid [data-avatar-pick]')).to_have_count(48)
@@ -3847,8 +3855,11 @@ def test_profile_feedback_and_inline_santa_polish(browser_https,application,engi
             page.locator('.santa-date-inline .ui-calendar-trigger').click()
             expect(page.locator('.ui-calendar-popover')).to_be_visible()
             expect(page.locator('.modal-backdrop')).to_have_count(0)
+            page.evaluate("""()=>{window.calendarStableSelectors=['.ui-calendar-toolbar','.ui-calendar-toolbar [data-shift="1"]','.ui-calendar-days','.ui-calendar-actions'];
+              window.calendarStable=window.calendarStableSelectors.map(s=>document.querySelector(s));}""")
             page.locator('.ui-calendar-toolbar [data-shift="1"]').click()
             expect(page.locator('.ui-calendar-day[data-date="2027-03-13"]')).to_be_visible()
+            assert page.evaluate("window.calendarStable.every((n,i)=>n&&n===document.querySelector(window.calendarStableSelectors[i]))")
             page.locator('.ui-calendar-toolbar [data-shift="-1"]').click()
             page.locator('.ui-calendar-day[data-date="2027-02-13"]').click()
             expect(page.locator('[data-santa-date-input]')).to_have_value('2027-02-13')

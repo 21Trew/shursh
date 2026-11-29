@@ -575,8 +575,9 @@ function syncModalToastGeometry(dialog=modalRoot.querySelector('.modal')){
  if(!dialog)return;
  const footer=dialog.querySelector(':scope > .modal-fixed-footer');
  const body=dialog.querySelector(':scope > .modal-scroll-area');
- dialog.style.setProperty('--toast-footer-height',(footer?.offsetHeight||0)+'px');
- dialog.style.setProperty('--toast-body-height',Math.max(0,(body?.clientHeight||0)-16)+'px');
+ const footerHeight=(footer?.offsetHeight||0)+'px',bodyHeight=Math.max(0,(body?.clientHeight||0)-16)+'px';
+ if(dialog.style.getPropertyValue('--toast-footer-height')!==footerHeight)dialog.style.setProperty('--toast-footer-height',footerHeight);
+ if(dialog.style.getPropertyValue('--toast-body-height')!==bodyHeight)dialog.style.setProperty('--toast-body-height',bodyHeight);
 }
 function syncToastPlacement(){
  syncModalToastGeometry();
@@ -653,6 +654,37 @@ function animateAuthModalHeight(dialog,from){
  const motion={dialog,animation,target};authModalMotion=motion;
  animation.onfinish=()=>{if(authModalMotion===motion)stopAuthModalMotion();};
 }
+function reuseAuthModalContent(dialog,fresh){
+ const scroller=dialog.querySelector('.modal-scroll-area');
+ const incoming=fresh.querySelector('.modal-scroll-area');
+ // A different Auth screen gets a new form: never retain old passwords,
+ // form handlers or pending submit buttons. The fixed chrome stays mounted.
+ scroller.replaceChildren(...incoming.childNodes);
+ scroller.scrollTop=0;
+}
+function mountModalRegions(dialog,scroller){
+ const titleNode=scroller.querySelector(':scope > h2');
+ if(titleNode){
+  let headerRail=dialog.querySelector(':scope > .modal-fixed-header');
+  if(headerRail){patchOwnerNode(headerRail.querySelector('h2'),titleNode);titleNode.remove();}
+  else{
+   headerRail=document.createElement('div');headerRail.className='modal-fixed-header';
+   headerRail.append(titleNode,dialog.querySelector('.modal-close'));dialog.insertBefore(headerRail,scroller);
+  }
+ }
+ let rail=dialog.querySelector(':scope > .modal-toast-rail');
+ if(!rail){rail=document.createElement('div');rail.className='modal-toast-rail';dialog.insertBefore(rail,scroller);}
+ syncToastPlacement();
+ const actionRow=scroller.querySelector('#modal-form > .form-actions');
+ const extra=scroller.querySelector(':scope > .modal-foot');
+ let footerRail=dialog.querySelector(':scope > .modal-fixed-footer');
+ if(actionRow||extra){
+  if(!footerRail){footerRail=document.createElement('div');footerRail.className='modal-fixed-footer';dialog.append(footerRail);}
+  else footerRail.replaceChildren();
+  if(actionRow){actionRow.querySelector('[type=submit]')?.setAttribute('form','modal-form');footerRail.append(actionRow);}
+  if(extra)footerRail.append(extra);
+ }else footerRail?.remove();
+}
 function modal({title,subtitle='',content='',onSubmit=null,onError=null,submitLabel='Сохранить',size='normal',footer='',authScreen='',nativeSubmit=false }){
  finishModalExit();cancelModalEntrance();restorePageToast();
  const priorDialog=modalRoot.querySelector('.modal');
@@ -671,28 +703,14 @@ function modal({title,subtitle='',content='',onSubmit=null,onError=null,submitLa
  if(reuseAuth){
   const template=document.createElement('template');template.innerHTML=markup;
   const fresh=template.content.querySelector('.modal');
-  priorDialog.replaceChildren(...fresh.childNodes);
+  reuseAuthModalContent(priorDialog,fresh);
   priorDialog.setAttribute('aria-label',title);
  }else modalRoot.innerHTML=markup;
  const scroller=modalRoot.querySelector('.modal-scroll-area');
  const dialog=modalRoot.querySelector('.modal');
  if(authScreen){dialog.dataset.authScreen=authScreen;dialog.tabIndex=-1;}
 
- const titleNode=scroller.querySelector(':scope > h2');
- if(titleNode){
-  const headerRail=document.createElement('div');headerRail.className='modal-fixed-header';
-  headerRail.append(titleNode,dialog.querySelector('.modal-close'));dialog.insertBefore(headerRail,scroller);
- }
- const rail=document.createElement('div');rail.className='modal-toast-rail';
- dialog.insertBefore(rail,scroller);syncToastPlacement();
- const actionRow=scroller.querySelector('#modal-form > .form-actions');
- const extra=scroller.querySelector(':scope > .modal-foot');
- if(actionRow||extra){
-  const footerRail=document.createElement('div');footerRail.className='modal-fixed-footer';
-  if(actionRow){actionRow.querySelector('[type=submit]')?.setAttribute('form','modal-form');footerRail.append(actionRow);}
-  if(extra)footerRail.append(extra);
-  dialog.append(footerRail);
- }
+ mountModalRegions(dialog,scroller);
  enhanceSelects(modalRoot);enhanceCalendars(modalRoot);enhancePhotoPickers(modalRoot);syncModalToastGeometry(dialog);
  // The same bounded height animation serves every dialog, not only Auth.
  if(reuseAuth){
@@ -934,7 +952,7 @@ function enhanceCalendars(root){
   };
   const sync=()=>{
    const date=parse(input.value);
-   button.innerHTML='<span>'+(date?(input.hasAttribute('data-santa-date-input')?dateRu(input.value):new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}).format(date)):'Выбери дату')+'</span>'+(input.hasAttribute('data-santa-date-input')?'':ico('calendar'));
+   patchRenderedMarkup(button,'<span>'+(date?(input.hasAttribute('data-santa-date-input')?dateRu(input.value):new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}).format(date)):'Выбери дату')+'</span>'+(input.hasAttribute('data-santa-date-input')?'':ico('calendar')));
   };
   input.addEventListener('change',sync);
   button.addEventListener('click',()=>{
@@ -959,11 +977,11 @@ function enhanceCalendars(root){
      const disabled=(input.min&&value<input.min)||(input.max&&value>input.max);
      cells+='<button type="button" class="ui-calendar-day" data-date="'+value+'"'+(input.value===value?' aria-selected="true"':'')+(value===iso(new Date())?' data-today="true"':'')+(disabled?' disabled':'')+'>'+day+'</button>';
     }
-    popup.innerHTML='<div class="ui-calendar-toolbar"><button type="button" data-shift="-1" aria-label="Предыдущий месяц">‹</button><strong>'+
+    patchRenderedMarkup(popup,'<div class="ui-calendar-toolbar"><button type="button" data-shift="-1" aria-label="Предыдущий месяц">‹</button><strong>'+
      esc(new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric'}).format(first))+
      '</strong><button type="button" data-shift="1" aria-label="Следующий месяц">›</button></div>'+
      '<div class="ui-calendar-days">'+['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>'<span>'+d+'</span>').join('')+'</div>'+
-     '<div class="ui-calendar-grid">'+cells+'</div><div class="ui-calendar-actions"><button type="button" data-clear>Очистить</button><button type="button" data-today>Сегодня</button></div>';
+     '<div class="ui-calendar-grid">'+cells+'</div><div class="ui-calendar-actions"><button type="button" data-clear>Очистить</button><button type="button" data-today>Сегодня</button></div>');
     position();
    };
    const position=()=>{
@@ -1148,6 +1166,10 @@ document.addEventListener('pointerdown',()=>{
 function header(){const path=currentPath();return `<header class="site-header"><div class="container topbar"><a class="logo" href="/" data-nav="/" aria-label="Шурш! Главная">шурш<span>!</span></a>${currentUser?`<nav class="nav" aria-label="Главная навигация"><a href="/" data-nav="/" class="${navigationSection(path)==='/'?'active':''}"${navigationSection(path)==='/'?' aria-current="'+(path==='/'?'page':'location')+'"':''}>${currentUser?'Кабинет':'Главная'}</a><a href="/lists" data-nav="/lists" class="${navigationSection(path)==='/lists'?'active':''}"${navigationSection(path)==='/lists'?' aria-current="'+(path==='/lists'?'page':'location')+'"':''}>Вишлисты</a><a href="/santas" data-nav="/santas" class="${navigationSection(path)==='/santas'?'active':''}"${navigationSection(path)==='/santas'?' aria-current="'+(path==='/santas'?'page':'location')+'"':''}>Тайный Санта</a>${!isPreview?`<a href="/friends" data-nav="/friends" class="${navigationSection(path)==='/friends'?'active':''}"${navigationSection(path)==='/friends'?' aria-current="'+(path==='/friends'?'page':'location')+'"':''}>Друзья</a><a href="/profile" data-nav="/profile" class="${navigationSection(path)==='/profile'?'active':''}"${navigationSection(path)==='/profile'?' aria-current="'+(path==='/profile'?'page':'location')+'"':''}>Профиль</a>${currentUser.is_admin?`<a href="/admin" data-nav="/admin" class="${navigationSection(path)==='/admin'?'active':''}"${navigationSection(path)==='/admin'?' aria-current="'+(path==='/admin'?'page':'location')+'"':''}>Админка</a>`:''}`:''}</nav>`:""}<div class="header-actions">${currentUser?`<button class="header-bell ${path==='/notifications'?'active':''}" type="button" data-social-action="open-notifications" aria-haspopup="dialog" aria-expanded="false" title="Уведомления" aria-label="Уведомления">${ico('bell',21)}<span class="nav-unread" data-notification-count hidden></span></button><button class="header-avatar" type="button" data-nav="/profile" aria-label="Открыть профиль" title="Открыть профиль">${esc(currentUser.avatar_emoji||"🎁")}</button><button class="btn btn-ghost" data-action="logout" title="Выйти">${ico('logout')} Выйти</button>`:`<button class="btn btn-ghost" data-open="login">Войти</button>`}</div></div></header>${isPreview?`<div class="preview-ribbon"><div class="container">Интерактивное демо · данные хранятся только в этом браузере · ссылки не работают на других устройствах <button type="button" data-action="reset-preview">Сбросить демо</button></div></div>`:''}`;}
 function footer(){return `<footer class="container footer"><div><a class="logo" data-nav="/" href="/">шурш<span>!</span></a><small>Место для хотелок и сюрпризов</small><button type="button" class="pwa-install" data-pwa-install>Установить Шурш!</button></div><p class="footer-credit">Сделано с заботой о сюрпризах <span aria-hidden="true">·</span> <button class="footer-developer" type="button" data-action="contact-developer">L-code</button></p></footer>`;}
 let shellUserSignature='';
+function syncHeaderAvatar(){
+ const avatar=app.querySelector('.header-avatar');
+ if(avatar&&currentUser){const value=currentUser.avatar_emoji||'🎁';if(avatar.textContent!==value)avatar.textContent=value;}
+}
 let headerScrollQueued=false;
 let headerIsCondensed=false;
 function updateScrollTopButton(){
@@ -1252,7 +1274,7 @@ function shell(body){
   if(hadPageToast)placePageToast();
   return;
  }
- const identity=(currentUser?.id??'guest')+':'+(currentUser?.name??'')+':'+(currentUser?.avatar_emoji??'')+':'+!!currentUser?.is_admin+':'+isDemo+':'+isPreview;
+ const identity=(currentUser?.id??'guest')+':'+!!currentUser?.is_admin+':'+isDemo+':'+isPreview;
  let view=app.querySelector('#page-view');
  if(!view){
   document.body.append(pageToastRoot);
@@ -1272,6 +1294,7 @@ function shell(body){
   app.querySelector('.site-header')?.classList.toggle('is-condensed',headerIsCondensed);
   shellUserSignature=identity;
  }
+ syncHeaderAvatar();
  ensureCookieNotice();
  syncNavigationSelection();
  attachNavigationScrollCue();
@@ -1741,11 +1764,14 @@ async function loadSantaMemory(state){
   const response=await api(state.base+'/memory');
   if(!panel.isConnected||activeGameContext!==state)return;
   const memory=response.memory,canEdit=response.can_edit===true&&!state.memberView;
-  panel.innerHTML=memory?
+  patchRenderedMarkup(panel,memory?
     '<div class="santa-memory-wrap"><button type="button" class="santa-memory-view" data-memory-action="view" aria-label="Посмотреть фотографию"><img class="santa-memory-photo" src="'+attr(memory.image_data)+'" alt="Общая фотография участников и подарков"></button>'+
     (canEdit?'<details class="santa-memory-menu"><summary aria-label="Действия с фотографией">⋮</summary><div><button type="button" data-memory-action="view">Посмотреть</button><button type="button" data-memory-action="replace">Заменить</button><button type="button" data-memory-action="delete">Удалить</button></div></details>':'')+'</div>':
-    '<div class="santa-memory-empty">'+ico('gift',28)+'<p>Пока без фотографии. Организатор может добавить один общий снимок</p></div>';
-  const upload=document.querySelector('.santa-memory-upload');if(upload)upload.classList.toggle('hide',!!memory);
+    '<div class="santa-memory-empty">'+ico('gift',28)+'<p>Пока без фотографии. Организатор может добавить один общий снимок</p></div>',next=>{
+     const menu=panel.querySelector('.santa-memory-menu[open]'),image=panel.querySelector('.santa-memory-photo');
+     if(menu&&image?.getAttribute('src')===next.querySelector('.santa-memory-photo')?.getAttribute('src')){const fresh=next.querySelector('.santa-memory-menu');if(fresh)fresh.open=true;}
+    });
+  const upload=document.querySelector('.santa-memory-upload');if(upload&&upload.classList.contains('hide')!==!!memory)upload.classList.toggle('hide',!!memory);
  }catch(err){if(panel.isConnected&&activeGameContext===state)panel.innerHTML='<p class="note">'+esc(err.message)+'</p>';}
 }
 function santaMemorySection(event,memberView){
@@ -1819,7 +1845,7 @@ async function santaGamePage(id,marker=lastRenderToken,participantToken=null){
    ev.preventDefault();const form=ev.currentTarget,button=form.querySelector('[type=submit]');
    button.disabled=true;
    try{await api(activeGameContext.base+'/preferences',{method:'PATCH',body:readForm(form)});
-    if(form.isConnected){const summary=document.querySelector('#santa-preferences-display');if(summary){const values=readForm(form);summary.querySelector('[data-preferences-summary]').innerHTML=preferenceSummary(values,true);form.querySelectorAll('textarea').forEach(t=>t.defaultValue=t.value);summary.hidden=false;}form.hidden=true;}
+    if(form.isConnected){const summary=document.querySelector('#santa-preferences-display');if(summary){const values=readForm(form);patchRenderedMarkup(summary.querySelector('[data-preferences-summary]'),preferenceSummary(values,true));form.querySelectorAll('textarea').forEach(t=>t.defaultValue=t.value);summary.hidden=false;}form.hidden=true;}
     notice('Пожелания сохранены');
    }catch(err){notice(err.message,true)}finally{button.disabled=false;}
   });
@@ -1869,9 +1895,9 @@ function secretCard(assignment){if(!assignment||!assignment.revealed)return `<di
   ${preferenceSummary(assignment.preferences,false)}
   <strong>Подарки получателя</strong>${assignment.wish_cards?.length?wishesMarkup(assignment.wish_cards,'recipient'):'<p class="recipient-empty">Пока без пожеланий - можно придумать сюрприз самому</p>'}</div></div>`;}
 function santaRuleMarkup(exclusions,people){
- return exclusions.length?exclusions.map(r=>'<span class="rule-chip">'+esc(people.find(p=>p.id===r.giver_id)?.name||'?')+' → '+esc(people.find(p=>p.id===r.receiver_id)?.name||'?')+' <button type="button" title="Убрать ограничение" aria-label="Убрать ограничение" data-action="remove-rule" data-from="'+r.giver_id+'" data-to="'+r.receiver_id+'">×</button></span>').join(''):'<span class="muted">Пока нет исключений</span>';
+ return exclusions.length?exclusions.map(r=>'<span class="rule-chip" data-render-key="rule-'+attr(r.giver_id)+'-'+attr(r.receiver_id)+'">'+esc(people.find(p=>p.id===r.giver_id)?.name||'?')+' → '+esc(people.find(p=>p.id===r.receiver_id)?.name||'?')+' <button type="button" title="Убрать ограничение" aria-label="Убрать ограничение" data-action="remove-rule" data-from="'+r.giver_id+'" data-to="'+r.receiver_id+'">×</button></span>').join(''):'<span class="muted">Пока нет исключений</span>';
 }
-function refreshSantaRules(){const root=document.getElementById('santa-rules-list');if(root&&loadedSanta)root.innerHTML=santaRuleMarkup(loadedSanta.exclusions,loadedSanta.participants);}
+function refreshSantaRules(){const root=document.getElementById('santa-rules-list');if(root&&loadedSanta)patchRenderedMarkup(root,santaRuleMarkup(loadedSanta.exclusions,loadedSanta.participants));}
 function editSantaIdentity(fieldName){
  const event=loadedSanta?.event,control=document.querySelector('[data-santa-field="'+fieldName+'"]');
  if(!event||!control||control.tagName!=='BUTTON')return;
@@ -2707,9 +2733,9 @@ async function importOwnWishesModal(el){
  const show=()=>{
    if(!choices.isConnected)return;
    const gifts=byId.get(select.value)||[];
-   choices.innerHTML=gifts.length?gifts.map(w=>
-     '<label class="import-wish-choice"><input type="checkbox" name="wish_ids" value="'+w.id+'" checked><span>'+esc(w.title)+'</span></label>').join(''):
-     '<p class="note">В этом вишлисте пока нет подарков</p>';
+   patchRenderedMarkup(choices,gifts.length?gifts.map(w=>
+     '<label class="import-wish-choice" data-render-key="import-wish-'+attr(w.id)+'"><input type="checkbox" name="wish_ids" value="'+w.id+'" checked><span>'+esc(w.title)+'</span></label>').join(''):
+     '<p class="note">В этом вишлисте пока нет подарков</p>');
  };
  select.addEventListener('change',show);
  show();

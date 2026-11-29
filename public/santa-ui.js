@@ -84,6 +84,28 @@ function gameGiftDetailImage(gift){
  return gift.image_data?'<img class="gift-dialog-image" src="'+attr(gift.image_data)+'" alt="'+attr(gift.title)+'" draggable="false">':
   '<div class="gift-dialog-fallback" role="img" aria-label="Фото подарка не добавлено">'+artFor(gift)+'</div>';
 }
+function patchGiftGallery(layout,markup){
+ const next=layout.cloneNode(false);next.innerHTML=markup;
+ const selector='.gift-gallery-preview-art,.gift-dialog-media';
+ const slots=[...layout.querySelectorAll(selector)],targets=[...next.querySelectorAll(selector)];
+ const previous=slots.map(slot=>slot.firstElementChild),desired=targets.map(slot=>slot.firstElementChild);
+ const same=(a,b)=>a&&b&&(a.isEqualNode(b)||(a.matches('img')&&b.matches('img')&&a.className===b.className&&a.getAttribute('src')===b.getAttribute('src')));
+ const used=new Set(),chosen=desired.map((node,i)=>{
+  if(same(previous[i],node)){used.add(previous[i]);return previous[i];}
+  return null;
+ });
+ for(let i=0;i<desired.length;i++){
+  if(chosen[i])continue;
+  const match=previous.find(node=>!used.has(node)&&same(node,desired[i]));
+  if(match){used.add(match);chosen[i]=match;}
+ }
+ // Reuse art across slots without replacing the controls, counter or copy.
+ for(let i=0;i<slots.length;i++){
+  const node=chosen[i]||desired[i]?.cloneNode(true);
+  if(node&&slots[i].firstElementChild!==node)slots[i].replaceChildren(node);
+ }
+ patchOwnerNode(layout,next);
+}
 function showGameWishDetails(el){
  const state=activeGameContext;if(!state)return;
  const source=el.dataset.source==='recipient'?'recipient':'own';
@@ -99,10 +121,10 @@ function showGameWishDetails(el){
  function content(){
   const gift=gifts[index],image='<div class="gift-dialog-media">'+gameGiftDetailImage(gift)+'</div>';
   const media=multiple?'<div class="gift-gallery" role="region" aria-label="Галерея подарков">'+preview(-1)+image+preview(1)+'<p class="gift-gallery-count" aria-live="polite">'+(index+1)+' / '+count+'</p></div>':image;
-  const description=gift.description?'<div class="gift-dialog-description"><strong>Комментарий</strong><p>'+esc(gift.description)+'</p></div>':'';
-  const store=gift.shop_url?'<a class="btn btn-soft" href="'+attr(gift.shop_url)+'" target="_blank" rel="noopener noreferrer">В магазин '+ico('external')+'</a>':'';
-  const edit=mine?'<button type="button" class="gift-dialog-edit" data-action="edit-game-gift" data-id="'+gift.id+'" aria-label="Изменить подарок" data-tooltip="Изменить">'+ico('edit',20)+'</button>':'';
-  return (multiple?'':edit)+media+'<div class="gift-dialog-copy">'+(multiple?edit:'')+'<div class="gift-dialog-price">'+money(gift.price_cents,gift.currency)+'</div>'+description+store+'</div>';
+  const description=gift.description?'<div class="gift-dialog-description" data-render-key="gift-description"><strong>Комментарий</strong><p>'+esc(gift.description)+'</p></div>':'';
+  const store=gift.shop_url?'<a class="btn btn-soft" data-render-key="gift-store" href="'+attr(gift.shop_url)+'" target="_blank" rel="noopener noreferrer">В магазин '+ico('external')+'</a>':'';
+  const edit=mine?'<button type="button" class="gift-dialog-edit" data-render-key="gift-edit" data-action="edit-game-gift" data-id="'+gift.id+'" aria-label="Изменить подарок" data-tooltip="Изменить">'+ico('edit',20)+'</button>':'';
+  return (multiple?'':edit)+media+'<div class="gift-dialog-copy">'+(multiple?edit:'')+'<div class="gift-dialog-price" data-render-key="gift-price">'+money(gift.price_cents,gift.currency)+'</div>'+description+store+'</div>';
  }
  modal({title:gifts[index].title,size:multiple?'gift-deck':'normal',content:'<div class="gift-dialog-layout'+(multiple?' gift-gallery-layout':'')+'">'+content()+'</div>',footer:'<div class="gift-dialog-footer"><button type="button" class="btn btn-dark" data-close>Закрыть</button></div>'});
  const dialog=modalRoot.querySelector('.modal');if(!dialog)return;
@@ -119,14 +141,7 @@ function showGameWishDetails(el){
   dialog.querySelector('.modal-fixed-header h2').textContent=gift.title;
   // Reuse already decoded adjacent images. Keep the modal, header and footer
   // mounted and avoid a blank frame while switching between image cards.
-  const next=document.createElement('template');next.innerHTML=content();
-  const images=Array.from(layout.querySelectorAll('img'));
-  for(const image of next.content.querySelectorAll('img')){
-   const i=images.findIndex(old=>old.getAttribute('src')===image.getAttribute('src')&&old.className===image.className);
-   if(i<0)continue;
-   const [old]=images.splice(i,1);old.alt=image.alt;old.loading='eager';image.replaceWith(old);
-  }
-  layout.replaceChildren(next.content);
+  patchGiftGallery(layout,content());
   const scroller=dialog.querySelector('.modal-scroll-area');if(scroller)scroller.scrollTop=0;
   if(focused)layout.querySelector('[data-gallery-step="'+focused+'"]')?.focus({preventScroll:true});
   else if(focusInside)dialog.focus({preventScroll:true});
