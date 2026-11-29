@@ -167,12 +167,17 @@ def handle(handler, method, path, con):
             request_friend(con,user,p['owner_id'],invitation=True)
             return 200,{'ok':True},None
         user=handler.user(con)
-        return 200,{'inviter':{'id':p['owner_id'],'name':p['name'],'handle':p['handle'],
-                               'avatar_emoji':p['avatar_emoji']},
-                    'relationship':_relationship(con,user['id'],p['owner_id']) if user else 'guest'},None
+        relation=_relationship(con,user['id'],p['owner_id']) if user else 'guest'
+        inviter={'name':p['name'],'avatar_emoji':p['avatar_emoji']}
+        # A shared link is an explicit invitation, not permission to discover a hidden profile.
+        if p['discoverable'] or relation in ('self','friends'):
+            inviter.update(id=p['owner_id'],handle=p['handle'])
+        return 200,{'inviter':inviter,'relationship':relation},None
     if path=='/api/santas' and method=='GET':
         user=handler.auth(con)
-        rows=con.execute('''SELECT e.*,count(p.id) AS participant_count,
+        rows=con.execute('''SELECT e.id,e.owner_id,e.title,e.description,e.exchange_date,e.budget_cents,
+                    e.currency,e.rules,e.status,e.created_at,
+                    CASE WHEN e.status='open' THEN e.invite_key END AS invite_key,count(p.id) AS participant_count,
                     (e.owner_id=?) AS is_owner
                     FROM santa_events e LEFT JOIN participants p ON p.event_id=e.id
                     WHERE e.owner_id=? OR EXISTS(
@@ -541,9 +546,14 @@ def handle(handler, method, path, con):
         if not participant:
             raise ApiError(404,'Личная ссылка недействительна')
         if participant['user_id'] is not None:
-            if participant['user_id']==user['id']:
-                return 200,{'ok':True,'event_id':participant['event_id']},None
-            raise ApiError(409,'Этот участник уже привязан к другому аккаунту')
+            if participant['user_id']!=user['id']:
+                raise ApiError(404,'Личная ссылка недействительна')
+            # Explicit confirmation by the bound account retires historical credentials.
+            updated=con.execute('''UPDATE participants SET access_hash=NULL
+                                  WHERE id=? AND user_id=? AND access_hash=? RETURNING id''',
+                                (participant['id'],user['id'],token_hash(match.group(1)))).fetchone()
+            if not updated: raise ApiError(404,'Личная ссылка недействительна')
+            return 200,{'ok':True,'event_id':participant['event_id']},None
         if con.execute('SELECT id FROM participants WHERE event_id=? AND user_id=?',
                        (participant['event_id'],user['id'])).fetchone():
             raise ApiError(409,'Ты уже участвуешь в этой игре')

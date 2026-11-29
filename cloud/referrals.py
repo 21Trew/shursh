@@ -22,7 +22,7 @@ def require_ready(con):
 def active(con, code):
     if not isinstance(code,str) or not CODE.fullmatch(code):
         raise ApiError(404,'Приглашение недействительно')
-    row=con.execute("""SELECT i.code,i.owner_id,p.name,p.handle,p.avatar_emoji
+    row=con.execute("""SELECT i.code,i.owner_id,p.name,p.handle,p.avatar_emoji,p.discoverable
              FROM user_invites i JOIN profiles p ON p.id=i.owner_id
              WHERE i.code=? AND i.revoked_at IS NULL
               """,(code,)).fetchone()

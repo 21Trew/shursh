@@ -3482,6 +3482,10 @@ def test_friend_invites_search_full_names_privacy_and_qr(application):
         call(a,'PATCH','/api/friends/'+bid,{'action':'accept'})
         assert call(b,'GET','/api/friend-invites/'+code).json['relationship']=='friends'
         call(a,'PATCH','/api/profile/me',{'discoverable':False,'allow_friend_invites':False})
+        hidden_landing=call(guest,'GET','/api/friend-invites/'+code).json
+        assert set(hidden_landing['inviter'])=={'name','avatar_emoji'}
+        assert hidden_landing['relationship']=='guest'
+        assert set(call(b,'GET','/api/friend-invites/'+code).json['inviter'])=={'id','name','handle','avatar_emoji'}
         assert call(guest,'GET','/api/friend-invites/'+code).json['relationship']=='guest'
         assert not call(b,'GET','/api/users/search?q=%40alexinvite').json['users']
         new=call(a,'POST','/api/friend-invites/me',{}).json
@@ -4005,3 +4009,73 @@ def test_pwa_public_resources_no_store_and_icon_dimensions(application):
     assert b'caches.open' not in worker.data and b'caches.put' not in worker.data
     page=client.get('/')
     assert b'/manifest.webmanifest' in page.data and b'/pwa-180.png' in page.data
+
+
+def test_security_invitation_privacy_projections(application):
+    owner=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    eid=call(owner,'POST','/api/santas',{'title':'Security invitation fixture','description':'Private event description','rules':'Private event rules'},201).json['id']
+    try:
+        event=call(owner,'GET',f'/api/santas/{eid}').json['event']
+        key=event['invite_key']
+        personal=call(owner,'POST',f'/api/santas/{eid}/personal-invites',{},201).json['invite_token']
+        unused=call(owner,'POST',f'/api/santas/{eid}/personal-invites',{},201).json['invite_token']
+        assert call(guest,'GET',f'/api/invites/{key}').json['event']['title']==event['title']
+        assert call(guest,'GET',f'/api/personal-invites/{personal}').json['event_id']==eid
+        call(member,'POST',f'/api/personal-invites/{personal}/join',{'name':'Fixture member'},201)
+        used=call(guest,'GET',f'/api/personal-invites/{personal}').json
+        assert used=={'event':{'status':'open'},'used':True,'already_joined':False}
+        legacy=call(owner,'POST',f'/api/santas/{eid}/participants',{'name':'Fixture guest'},201).json['participant_token']
+        for client in (owner,member):
+            entry=next(x for x in call(client,'GET','/api/santas').json['events'] if x['id']==eid)
+            assert entry['invite_key']==key
+        call(owner,'POST',f'/api/santas/{eid}/draw',{})
+        for status in ('drawn','finished'):
+            if status=='finished':
+                call(owner,'POST',f'/api/santas/{eid}/finish',{})
+            for client in (owner,member):
+                for endpoint in ('/api/santas','/api/dashboard'):
+                    entry=next(x for x in call(client,'GET',endpoint).json['events'] if x['id']==eid)
+                    assert not entry.get('invite_key')
+                assert call(client,'GET',f'/api/invites/{key}').json=={'event':{'status':status},'already_joined':True}
+            assert 'invite_key' not in call(owner,'GET',f'/api/santas/{eid}').json['event']
+            assert 'invite_key' not in call(member,'GET',f'/api/member/{eid}').json['event']
+            assert call(guest,'GET',f'/api/invites/{key}').json=={'event':{'status':status},'already_joined':False}
+            for token,was_used in ((personal,True),(unused,False)):
+                assert call(guest,'GET',f'/api/personal-invites/{token}').json=={'event':{'status':status},'used':was_used,'already_joined':False}
+            call(member,'POST',f'/api/invites/{key}/join',{'name':'Late'},409)
+            call(member,'POST',f'/api/personal-invites/{unused}/join',{'name':'Late'},409)
+            assert call(guest,'GET',f'/api/participant/{legacy}').json['event']['status']==status
+    finally:
+        call(owner,'DELETE',f'/api/santas/{eid}',{})
+
+
+def test_security_historical_link_retirement_is_owner_scoped(application):
+    from server import token_hash
+    import secrets
+    owner=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    eid=call(owner,'POST','/api/santas',{'title':'Legacy link retirement fixture'},201).json['id']
+    try:
+        legacy=call(owner,'POST',f'/api/santas/{eid}/participants',{'name':'Legacy fixture'},201).json
+        token=legacy['participant_token']
+        call(owner,'POST',f'/api/santas/{eid}/finish',{})
+        assert call(guest,'GET',f'/api/participant/{token}').json['event']['status']=='finished'
+        call(guest,'POST',f'/api/participant/{token}/claim',{},401)
+        call(member,'POST',f'/api/participant/{token}/claim',{})
+        call(guest,'GET',f'/api/participant/{token}',status=404)
+        stale=secrets.token_urlsafe(32)
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            con.execute('UPDATE public.participants SET access_hash=%s WHERE id=%s',(token_hash(stale),legacy['id']))
+        call(guest,'GET',f'/api/participant/{stale}',status=404)
+        call(owner,'GET',f'/api/participant/{stale}',status=404)
+        call(owner,'POST',f'/api/participant/{stale}/claim',{},404)
+        call(member,'GET',f'/api/participant/{stale}')
+        call(member,'POST',f'/api/participant/{stale}/claim',{})
+        call(member,'GET',f'/api/participant/{stale}',status=404)
+        call(member,'POST',f'/api/participant/{stale}/claim',{},404)
+        assert call(member,'GET',f'/api/member/{eid}').json['participant']['id']==legacy['id']
+    finally:
+        call(owner,'DELETE',f'/api/santas/{eid}',{})
