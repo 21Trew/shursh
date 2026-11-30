@@ -4681,6 +4681,7 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         page.screenshot(path=str(out/f'{engine}-{width}-settings.png'),animations='disabled')
+                        panel.screenshot(path=str(out/f'{engine}-{width}-theme-controls.png'),animations='disabled')
                         normal.focus()
                         page.keyboard.press('Space')
                         expect(normal).to_have_attribute('aria-pressed','true')
@@ -4726,6 +4727,34 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         if width==1440:
+                            # Same browser context: switch from a themed user to
+                            # an ungranted account, then back while access is valid.
+                            old_theme=page.evaluate("()=>({id:currentUser.id,revision:currentUser.theme.revision})")
+                            page.locator('header [data-action="logout"]').click()
+                            expect(page.locator('header [data-open="login"]')).to_be_visible()
+                            assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
+                            browser_login(page,'owner@example.test')
+                            page.evaluate("nav('/profile')")
+                            expect(panel).to_be_hidden()
+                            assert page.evaluate("currentUser.theme.available.length===1 && currentUser.theme.active==='base'")
+                            # A foreign viewer header and the previous identity
+                            # must both be ignored, even with a larger revision.
+                            page.evaluate("""old=>{
+                              const response=new Response('',{headers:{
+                                'X-Shursh-Viewer':old.id,'X-Shursh-Theme':(old.revision+100)+':winter:1'}});
+                              applyAccountThemeHeader(response,currentUser.id);
+                              applyAccountThemeHeader(response,old.id);
+                            }""",old_theme)
+                            assert page.evaluate("!document.documentElement.hasAttribute('data-christmas') && currentUser.theme.active==='base'")
+                            expect(panel).to_be_hidden()
+                            page.locator('header [data-action="logout"]').click()
+                            expect(page.locator('header [data-open="login"]')).to_be_visible()
+                            browser_login(page,'other@example.test')
+                            expect(page.locator('html')).to_have_attribute('data-christmas','')
+                            assert page.evaluate("currentUser.theme.active==='winter'")
+                            page.evaluate("p=>nav(p)",'/santa/'+str(eid))
+                            expect(cards).to_have_count(2)
+                            result['account_switch']='passed'
                             grant.click()
                             expect(manager.locator('.modal')).to_be_visible()
                             manager.locator('label.shursh-checkbox').filter(has=manager.locator('[name=theme_enabled]')).click()
