@@ -4608,7 +4608,7 @@ def test_personal_mobile_navigation_modes_drag_rotation_and_storage(browser_http
 
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
-def test_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch):
+def test_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys):
     """Server-owned access, account preference and the seasonal rendering hooks."""
     from test_cloud import login,call,IDS
     from cloud import db
@@ -4650,6 +4650,9 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                     try:
                         page=ctx.new_page()
                         errors=[]
+                        def stage(label):
+                            with capsys.disabled():
+                                print(f'WINTER_ACCEPTANCE {engine}/{width}: {label}',flush=True)
                         page.on('pageerror',lambda err:errors.append(str(err)))
                         seasonal_requests=[]
                         page.on('request',lambda req:seasonal_requests.append(req.url) if '/art/crayon/winter-' in req.url else None)
@@ -4658,7 +4661,7 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                         expect(page.locator('[data-theme-choice]')).to_have_count(0)
                         page.locator('.cookie-notice button').click()
-                        page.evaluate("document.fonts.ready")
+                        page.evaluate("()=>Promise.race([document.fonts.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('font readiness timeout')),8000))])")
                         assert not seasonal_requests,seasonal_requests
                         page.screenshot(path=str(out/f'{engine}-{width}-base-landing.png'),animations='disabled')
                         # Every device starts with the account choice, not localStorage.
@@ -4667,9 +4670,27 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':state['revision']})
                         browser_login(page,'other@example.test')
                         expect(page.locator('html')).to_have_attribute('data-christmas','')
+                        composition={}
+                        def decoration_rail(selector,pseudo='::after'):
+                            return page.locator(selector).first.evaluate("""(el,pseudo)=>{
+                                const style=getComputedStyle(el,pseudo), rect=el.getBoundingClientRect();
+                                const px=v=>Number.parseFloat(v);
+                                const left=px(style.left),right=px(style.right),top=px(style.top),bottom=px(style.bottom);
+                                const w=Number.isFinite(px(style.width))?px(style.width):el.clientWidth-left-right;
+                                const h=Number.isFinite(px(style.height))?px(style.height):el.clientHeight-top-bottom;
+                                const x=rect.left+el.clientLeft+(Number.isFinite(left)?left:el.clientWidth-right-w);
+                                const y=rect.top+el.clientTop+(Number.isFinite(top)?top:el.clientHeight-bottom-h);
+                                const overlaps=[...el.children].filter(c=>c.getClientRects().length).filter(c=>{
+                                    const b=c.getBoundingClientRect();
+                                    return x<b.right-.5&&x+w>b.left+.5&&y<b.bottom-.5&&y+h>b.top+.5;
+                                }).length;
+                                return {valid:[x,y,w,h].every(Number.isFinite)&&w>0&&h>0,
+                                    overlaps,pointer:style.pointerEvents,art:style.backgroundImage,
+                                    palette:getComputedStyle(el).backgroundImage};
+                            }""",pseudo)
                         def capture(name,selector):
                             expect(page.locator(selector).first).to_be_visible()
-                            page.evaluate("document.fonts.ready")
+                            page.evaluate("()=>Promise.race([document.fonts.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('font readiness timeout')),8000))])")
                             page.evaluate("""async()=>{
                                 const root=document.querySelector('#page-view');
                                 const urls=new Set();
@@ -4682,11 +4703,26 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                                         }
                                     }
                                 }
-                                await Promise.all([...urls].map(async url=>{const img=new Image();img.src=url;await img.decode()}));
+                                await Promise.race([Promise.all([...urls].map(async url=>{const img=new Image();img.src=url;await img.decode()})),new Promise((_,reject)=>setTimeout(()=>reject(new Error('winter background decode timeout')),8000))]);
                             }""")
                             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+                            if name in ('wishlists','friends','santas','santa-game','profile'):
+                                rail=decoration_rail('.social-page-heading' if name=='profile' else '.page-hero')
+                                assert rail['valid'] and rail['overlaps']==0 and rail['pointer']=='none',rail
+                                assert 'winter-' in rail['art'],rail
+                                composition[name]=rail['palette']
+                            if name in ('dashboard','dashboard-reload','winter-landing-fixture'):
+                                art=page.locator('.hero-stage' if name=='winter-landing-fixture' else '.dashboard-welcome-art')
+                                assert art.evaluate("""el=>{
+                                    const s=getComputedStyle(el,'::before');
+                                    return (s.maskImage||s.webkitMaskImage||'none')!=='none'&&
+                                      s.backgroundImage.includes('winter-');
+                                }"""),name
+                                if name!='winter-landing-fixture':
+                                    assert art.evaluate("el=>getComputedStyle(el).backgroundImage==='none'")
                             page.evaluate("scrollTo({top:0,behavior:'instant'})")
-                            page.screenshot(path=str(out/f'{engine}-{width}-{name}.png'),animations='disabled')
+                            page.screenshot(path=str(out/f'{engine}-{width}-{name}.png'),animations='disabled',timeout=15000)
+                            stage('captured '+name)
                         capture('dashboard','.dashboard-welcome')
                         # The public landing remains base by design. Render its real
                         # component with the already-authorized test account solely
@@ -4702,7 +4738,7 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.evaluate("nav('/friends')")
                         capture('friends','#social-search-form')
                         page.evaluate("nav('/santas')")
-                        capture('santas','.page-hero')
+                        capture('santas','.page-hero:has(>.santa-actions-row)')
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
                         capture('santa-game','.my-wishes-list')
                         page.evaluate("nav('/profile')")
@@ -4713,19 +4749,24 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         expect(winter).to_have_attribute('aria-pressed','true')
                         assert page.evaluate("""()=>{const el=document.querySelector('.social-page-heading'),snow=getComputedStyle(el,'::before'),decor=getComputedStyle(el,'::after');
                             return snow.animationName==='shursh-winter-snow'&&snow.pointerEvents==='none'
-                              &&decor.backgroundImage.includes('winter-garland.webp')&&decor.backgroundImage.includes('winter-snowdrift.webp')}""")
+                              &&decor.backgroundImage.includes('winter-')&&decor.pointerEvents==='none'}""")
                         page.emulate_media(reduced_motion='reduce')
                         assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
                         page.emulate_media(reduced_motion='no-preference')
                         page.locator('[data-social-action=edit-profile]').click()
                         expect(page.locator('.modal')).to_be_visible()
                         assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
+                        modal_rail=decoration_rail('#modal-root .modal-fixed-header','::before')
+                        assert modal_rail['valid'] and modal_rail['overlaps']==0 and modal_rail['pointer']=='none',modal_rail
+                        assert 'winter-fir.webp' in modal_rail['art'] and 'winter-garland.webp' in modal_rail['art']
                         page.screenshot(path=str(out/f'{engine}-{width}-profile-modal.png'),animations='disabled')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         capture('profile','.social-page-heading')
+                        assert len(composition)==5 and len(set(composition.values()))==5,composition
                         page.screenshot(path=str(out/f'{engine}-{width}-settings.png'),animations='disabled')
                         panel.screenshot(path=str(out/f'{engine}-{width}-theme-controls.png'),animations='disabled')
+                        stage('profile controls captured; select base')
                         normal.focus()
                         page.keyboard.press('Space')
                         expect(normal).to_have_attribute('aria-pressed','true')
@@ -4733,14 +4774,25 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.reload()
                         expect(normal).to_have_attribute('aria-pressed','true')
                         expect(panel).to_be_visible()
+                        stage('base preference persisted; open game')
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
                         cards=page.locator('.my-wishes-list .game-gift-card')
                         expect(cards).to_have_count(2)
                         photo=page.locator('.my-wishes-list .wish-image>img')
                         expect(photo).to_have_count(1)
-                        photo.evaluate("img=>img.decode()")
+                        # WebKit may defer a lazy image below the fold. Make it visible
+                        # before decoding, and never let evaluate wait forever on a promise.
+                        stage('scroll lazy photo into view')
+                        photo.scroll_into_view_if_needed(timeout=8000)
+                        page.wait_for_function("""()=>{
+                            const img=document.querySelector('.my-wishes-list .wish-image>img');
+                            return img&&img.complete&&img.naturalWidth===32&&img.naturalHeight===32;
+                        }""",timeout=8000)
+                        photo.evaluate("img=>Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('photo decode timeout')),8000))])")
                         assert photo.evaluate("img=>img.naturalWidth===32&&img.naturalHeight===32")
+                        stage('gift photo decoded')
                         expect(page.locator('.my-wishes-list .game-gift-placeholder')).to_have_count(1)
+                        stage('switch theme while preserving card identity')
                         result=page.evaluate("""async()=>{
                           const root=document.querySelector('.my-wishes-list'),track=root.querySelector('.game-gifts-track');
                           const nodes=[...root.querySelectorAll('.game-gift-card,.game-gift-primary,.wish-image,.wish-image>img')];
@@ -4764,6 +4816,7 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             overflow:document.documentElement.scrollWidth-innerWidth};
                           observer.disconnect();return result;
                         }""")
+                        stage('theme switch geometry measured')
                         assert all(result[k] for k in ('identity','focus','geometry','scroll','emoji','photo','stocking','hat')),result
                         assert result['mutations']==0 and result['overflow']<=2,result
                         page.locator('.my-wishes-list').screenshot(path=str(out/f'{engine}-{width}-stockings.png'),animations='disabled')
@@ -4815,7 +4868,8 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                             page.evaluate("nav('/profile')")
                             expect(panel).to_be_hidden()
-                        records.append({'width':width,**result})
+                        records.append({'width':width,'composition_palettes':len(set(composition.values())),
+                                        'decoration_overlap':0,'modal_decoration_overlap':modal_rail['overlaps'],**result})
                         assert not errors,errors
                     finally:ctx.close()
             finally:browser.close()

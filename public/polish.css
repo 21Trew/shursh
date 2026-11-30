@@ -1560,3 +1560,115 @@ html[data-christmas] #app .footer::before{content:"";position:absolute;inset:0;z
 }
 @media(max-width:360px){html[data-christmas] #app .hero{padding:18px 13px}html[data-christmas] #app :is(.page-hero,.social-page-heading){padding:16px 13px}html[data-christmas] #app .dashboard-welcome-art{height:105px;background-size:cover} .theme-choices .theme-choice{font-size:12px}}
 @media(prefers-reduced-motion:reduce){html[data-christmas] #app :is(.hero,.dashboard-welcome,.page-hero,.social-page-heading)::before{animation:none;transform:none}.theme-choice{transition:none}}
+
+/* Winter Evening Magic: composition refinement. Keep artwork in dedicated
+   rails, not behind labels or interactive controls. All rules are theme-only. */
+html[data-christmas] #app :is(.hero,.dashboard-welcome)::after{content:none}
+html[data-christmas] #app .hero .hero-stage::before{
+ border-radius:0;
+ -webkit-mask-image:radial-gradient(ellipse 52% 56% at 50% 50%,#000 0 62%,transparent 100%);
+ mask-image:radial-gradient(ellipse 52% 56% at 50% 50%,#000 0 62%,transparent 100%);
+}
+html[data-christmas] #app .hero .hero-stage::after{
+ inset:0;height:100%;
+ background:var(--winter-garland) right 3% top/112px auto no-repeat,
+ var(--winter-icicles) left 3% top 4%/72px auto no-repeat,
+ var(--winter-fir) left 4% bottom 3%/90px auto no-repeat,
+ var(--winter-snow) right 2% bottom/112px auto no-repeat;
+}
+html[data-christmas] #app .dashboard-welcome-art{
+ isolation:isolate;display:grid;place-items:center;position:relative;
+ background:none;border-radius:0;box-shadow:none;
+}
+html[data-christmas] #app .dashboard-welcome-art::before{
+ content:"";position:absolute;inset:0;pointer-events:none;
+ background:var(--winter-dashboard) center/cover no-repeat;
+ -webkit-mask-image:radial-gradient(ellipse 56% 64% at 50% 50%,#000 0 56%,transparent 100%);
+ mask-image:radial-gradient(ellipse 56% 64% at 50% 50%,#000 0 56%,transparent 100%);
+}
+html[data-christmas] #app .dashboard-welcome-art::after{
+ content:"";position:absolute;inset:0;pointer-events:none;
+ background:var(--winter-garland) right 6px top/90px auto no-repeat,
+ var(--winter-snow) right 0 bottom 0/92px auto no-repeat;
+}
+@media(min-width:761px){
+ html[data-christmas] #app .dashboard-welcome{grid-template-columns:minmax(0,1fr) minmax(0,36%);gap:22px}
+ html[data-christmas] #app .dashboard-welcome-art{width:100%;max-width:440px;height:clamp(170px,19vw,252px);overflow:visible}
+}
+/* Individual section treatments: the dashboard stays twilight, while the
+   collection, friends and profile pages return to calm light surfaces. */
+html[data-christmas] #app :is(.page-hero,.social-page-heading){
+ --winter-heading-ink:#473445;--winter-heading-muted:#5d4658;--winter-heading-label:#785034;
+ --winter-heading-art:var(--winter-fir) right center/80px auto no-repeat,var(--winter-berries) right 7px bottom 5px/35px auto no-repeat;
+ color:var(--winter-heading-ink);background:linear-gradient(125deg,#fff3e5,#ede3ef);border-color:#e4d1cb;
+}
+html[data-christmas] #app .wishlists-page .page-hero{
+ --winter-heading-art:var(--winter-stocking-red) right 8px center/62px auto no-repeat,var(--winter-snow) right bottom/100px auto no-repeat;
+ background:linear-gradient(125deg,#fff1de,#f3e5df);border-color:#e8cdbb;
+}
+html[data-christmas] #app .social-page .page-hero{
+ --winter-heading-ink:#28483d;--winter-heading-muted:#3f5b50;--winter-heading-label:#345b4b;
+ --winter-heading-art:var(--winter-fir) right top/89px auto no-repeat,var(--winter-lantern) right 26px bottom 6px/35px auto no-repeat;
+ background:linear-gradient(125deg,#f3f5e8,#dce9df);border-color:#cddfd2;
+}
+html[data-christmas] #app .social-page-heading{
+ --winter-heading-art:var(--winter-head) right 13px center/76px auto no-repeat,var(--winter-snow) right bottom/106px auto no-repeat;
+ background:linear-gradient(125deg,#f8ede7,#e9e2f0);border-color:#e0d1e4;
+}
+html[data-christmas] #app .page-hero:has(>.santa-actions-row){
+ --winter-heading-ink:#fff6ed;--winter-heading-muted:#fff0e6;--winter-heading-label:#f3d19a;
+ --winter-heading-art:var(--winter-garland) right top/104px auto no-repeat,var(--winter-stocking-green) right 15px bottom 8px/59px auto no-repeat;
+ background:linear-gradient(125deg,#702c40,#813b4d);border-color:#793b49;
+}
+html[data-christmas] #app .guest-topline+.page-hero{
+ --winter-heading-ink:#fff6ed;--winter-heading-muted:#fff0e6;--winter-heading-label:#f3d19a;
+ --winter-heading-art:var(--winter-icicles) right top/86px auto no-repeat,var(--winter-lantern) right 23px center/44px auto no-repeat,var(--winter-snow) right bottom/104px auto no-repeat;
+ background:linear-gradient(125deg,#393451,#51445f);border-color:#51445f;
+}
+html[data-christmas] #app :is(.page-hero,.social-page-heading) :is(h1,h2){color:var(--winter-heading-ink);text-shadow:none}
+html[data-christmas] #app :is(.page-hero,.social-page-heading) :is(p,.note){color:var(--winter-heading-muted)}
+html[data-christmas] #app :is(.page-hero,.social-page-heading) .section-label{color:var(--winter-heading-label)}
+html[data-christmas] #app .page-hero>div:first-child{min-width:0;overflow-wrap:anywhere}
+html[data-christmas] #app .page-hero>.btn-row{max-width:100%;flex-wrap:wrap}
+html[data-christmas] #app :is(.page-hero,.social-page-heading)::before{opacity:.22}
+/* The rail is an actual bounded pseudo-element. Its box and the content box
+   are disjoint, independent of title length and the number of buttons. */
+html[data-christmas] #app :is(.page-hero,.social-page-heading)::after{
+ inset:8px 13px 8px auto;width:112px;height:auto;
+ background:var(--winter-heading-art);pointer-events:none;
+}
+@media(min-width:1025px){
+ html[data-christmas] #app :is(.page-hero,.social-page-heading){padding-right:145px;min-height:126px}
+}
+@media(max-width:1024px){
+ html[data-christmas] #app .page-hero{flex-wrap:wrap}
+ html[data-christmas] #app :is(.page-hero,.social-page-heading){padding-top:26px}
+ html[data-christmas] #app :is(.page-hero,.social-page-heading)::after{
+  inset:1px 12px auto;width:auto;height:17px;
+  background:var(--winter-garland) right center/74px 17px no-repeat;
+ }
+}
+@media(max-width:760px){
+ html[data-christmas] #app .hero .hero-stage::after{height:100%;background-size:76px auto,54px auto,64px auto,80px auto}
+ html[data-christmas] #app .dashboard-welcome-art{height:clamp(112px,35vw,152px)}
+ html[data-christmas] #app .dashboard-welcome-art::after{background-size:62px auto,70px auto}
+}
+@media(max-width:360px){html[data-christmas] #app .dashboard-welcome-art{height:105px}}
+/* Admin headings keep their functional appearance; no festive art rail. */
+html[data-christmas] #app :is(.admin-page,.admin-feedback-page) .page-hero{padding:0;min-height:0;background:none;color:var(--ink)}
+html[data-christmas] #app :is(.admin-page,.admin-feedback-page) .page-hero::after{content:none}
+html[data-christmas] #app :is(.admin-page,.admin-feedback-page) .page-hero :is(h1,h2){color:var(--ink)}
+html[data-christmas] #app :is(.admin-page,.admin-feedback-page) .page-hero :is(p,.note,.section-label){color:var(--muted)}
+/* Modal header ornament lives in the reserved top padding, not in the
+   scrolling body, QR region, title or close button. Gift deck stays fixed. */
+html[data-christmas] #modal-root .modal-fixed-header{
+ position:relative;background:linear-gradient(120deg,#fbebdf,#f0e5f1);border-bottom-color:#e1cfc7;box-shadow:inset 0 3px 0 #b88959;
+}
+html[data-christmas] #modal-root .modal:not(.gift-deck-modal)>.modal-fixed-header{padding-top:26px}
+html[data-christmas] #modal-root .modal:not(.gift-deck-modal)>.modal-fixed-header::before{
+ content:"";position:absolute;inset:3px 16px auto;height:16px;pointer-events:none;
+ background:var(--winter-fir) left center/42px 16px no-repeat,var(--winter-garland) right center/74px 16px no-repeat;
+}
+html[data-christmas] #modal-root .modal-fixed-footer{
+ background:linear-gradient(120deg,#fff6e9,#f2e7ef);border-top-color:#e1cfc7;box-shadow:inset 0 -3px 0 #d9b791;
+}
