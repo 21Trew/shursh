@@ -1498,6 +1498,7 @@ html:root:where(:has(#app>.site-header .header-avatar):not(:has(#app>.preview-ri
  html:root #app:where(:has(>.site-header .header-avatar):not(:has(>.preview-ribbon))) :is(.page-hero,.social-page-heading):not(:where(.admin-page .page-hero,.admin-feedback-page .page-hero)){padding-top:26px}
 }
 @media(max-width:760px){
+ html:root:where(:has(#app>.site-header .header-avatar):not(:has(#app>.preview-ribbon))) #modal-root .modal:not(.gift-deck-modal)>.modal-fixed-header{padding-block:22px}
  html:root #app:where(:has(>.site-header .header-avatar):not(:has(>.preview-ribbon))) .hero{padding:22px 18px 20px;gap:8px;margin-top:8px}
  html:root #app:where(:has(>.site-header .header-avatar):not(:has(>.preview-ribbon))) .hero .hero-visual{height:clamp(210px,68vw,300px);margin-top:0}
  html:root #app:where(:has(>.site-header .header-avatar):not(:has(>.preview-ribbon))) :is(.page-hero,.social-page-heading):not(:where(.admin-page .page-hero,.admin-feedback-page .page-hero)){padding:26px 17px 20px;min-height:0}
