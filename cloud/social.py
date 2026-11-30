@@ -17,7 +17,7 @@ NOTIFY_KIND_FIELD={
 }
 PROFILE_EMOJIS = frozenset(["🎁","🎄","🐱","🦊","🐻","🐼","🐸","🦄","🐰","🧸","✨","🌸","🌼","🌙","⭐","🎮","🎨","📚","🎵","🚀","☕","🍓","💚","❤️","🦦","🐶","🐈","🐧","🐨","🦉","🦋","🌈","🍒","🍋","🍄","🍀","🌻","🍩","🍪","🧁","🎧","🎬","🪴","🛹","🪐","🔥","💜","💛"])
 from server import ApiError, req, optional, token_hash
-from cloud import referrals
+from cloud import referrals, themes
 
 def _uuid(value):
     try:
@@ -126,6 +126,9 @@ def own_sessions(handler, con, user):
 
 def handle(handler, method, path, con):
     """Return an API response triple or None for non-social endpoints."""
+    themed=themes.handle(handler,method,path,con)
+    if themed is not None:
+        return themed
     session_match=re.fullmatch(r'/api/sessions/(others|[0-9a-f]{64})',path)
     if session_match and method=='DELETE':
         user=handler.auth(con)
@@ -242,6 +245,7 @@ def handle(handler, method, path, con):
             return 200,{'users':[dict(row) for row in rows],
                         'server_now':con.execute('SELECT clock_timestamp() AS t').fetchone()['t']},None
         rows=con.execute('''SELECT p.id,p.name,p.handle,p.avatar_emoji,p.created_at,p.discoverable,
+                 EXISTS (SELECT 1 FROM user_theme_preferences t WHERE t.user_id=p.id AND 'winter'=ANY(t.available_themes)) AS theme_granted,
                  '''+activity_columns+''',
                  (SELECT count(*) FROM wishlists w WHERE w.owner_id=p.id) AS wishlists_count,
                   (SELECT count(*) FROM wishes g JOIN wishlists w ON w.id=g.list_id WHERE w.owner_id=p.id) AS gifts_count,

@@ -153,7 +153,7 @@ async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
   '<section class="panel profile-security"><div><h2>Вход и безопасность</h2><p class="note">Почта не отображается в публичном профиле</p><div class="account-email">'+esc(p.email||'')+'</div></div>'+
   '<div class="profile-actions"><button class="btn btn-soft btn-small" data-social-action="change-email">Изменить почту</button>'+
   '<button class="btn btn-soft btn-small" data-social-action="change-password">Изменить пароль</button></div></section>'+
-  (window.shurshNavigation?.settingsMarkup()||'')+
+  (window.shurshNavigation?.settingsMarkup()||'')+themeSettingsMarkup()+
   socialSessionsMarkup(data)+
   '<section class="panel profile-notifications"><h2>Какие уведомления получать</h2><p class="note">Настрой события, которые появляются в колокольчике</p>'+
   '<form id="notification-settings-form" class="notification-settings-list">'+
@@ -408,7 +408,7 @@ async function socialAdminDetails(uid,category,offset=0,source=null){
  const dialog=modalRoot.querySelector('.modal');
  if(dialog){dialog.dataset.adminDetailScope=scope;dialog.dataset.adminDetailOffset=String(offset);}
 }
-const adminEventNames={'auth.sessions_revoked':'Завершены сеансы','auth.login':'Вход в аккаунт','auth.confirmed':'Подтверждён аккаунт','auth.logout':'Выход из аккаунта','wishlist.created':'Создан вишлист','wishlist.updated':'Изменён вишлист','wishlist.deleted':'Удалён вишлист','gift.created':'Добавлен подарок','gift.updated':'Изменён подарок','gift.deleted':'Удалён подарок','santa.created':'Создан Тайный Санта','santa.updated':'Изменена игра','santa.deleted':'Удалена игра','santa.drawn':'Проведена жеребьёвка','santa.finished':'Завершена игра','santa.photo_saved':'Сохранено фото','santa.photo_deleted':'Удалено фото','santa.joined':'Вступление в игру','profile.updated':'Изменён профиль','friend.requested':'Запрос в друзья','friend.updated':'Изменена заявка в друзья','friend.removed':'Удалён друг','feedback.created':'Создано обращение','feedback.updated':'Изменено обращение','invite.revoked':'Отозвано приглашение','admin.user_details':'Просмотр сведений пользователя','admin.visibility_changed':'Изменена видимость профиля','admin.visibility_rejected':'Неудачное подтверждение пароля'};
+const adminEventNames={'auth.sessions_revoked':'Завершены сеансы','auth.login':'Вход в аккаунт','auth.confirmed':'Подтверждён аккаунт','auth.logout':'Выход из аккаунта','wishlist.created':'Создан вишлист','wishlist.updated':'Изменён вишлист','wishlist.deleted':'Удалён вишлист','gift.created':'Добавлен подарок','gift.updated':'Изменён подарок','gift.deleted':'Удалён подарок','santa.created':'Создан Тайный Санта','santa.updated':'Изменена игра','santa.deleted':'Удалена игра','santa.drawn':'Проведена жеребьёвка','santa.finished':'Завершена игра','santa.photo_saved':'Сохранено фото','santa.photo_deleted':'Удалено фото','santa.joined':'Вступление в игру','profile.updated':'Изменён профиль','friend.requested':'Запрос в друзья','friend.updated':'Изменена заявка в друзья','friend.removed':'Удалён друг','feedback.created':'Создано обращение','feedback.updated':'Изменено обращение','invite.revoked':'Отозвано приглашение','admin.user_details':'Просмотр сведений пользователя','admin.visibility_changed':'Изменена видимость профиля','admin.visibility_rejected':'Неудачное подтверждение пароля','admin.theme_access_changed':'Изменён доступ к зимней теме'};
 let adminAuditRequest=0;
 async function socialLoadAudit(audience='admins',offset=0){
  const root=document.querySelector('[data-admin-audit-content]');if(!root)return;
@@ -431,9 +431,25 @@ async function socialAdminAuditPage(marker=lastRenderToken){
 async function socialAdminAuditEvent(id){
  const marker=lastRenderToken,epoch=ownerSessionEpoch;const {event:x}=await api('/api/admin/audit/'+encodeURIComponent(id));
  if(marker!==lastRenderToken||epoch!==ownerSessionEpoch)return;
- const rows=[['Событие',adminEventNames[x.event]||x.event],['Дата',new Date(x.created_at).toLocaleString('ru-RU')],['Инициатор',x.actor_name||'Удалённый пользователь'],['ID инициатора',x.actor_id],['Пользователь',x.target_name],['ID пользователя',x.target_id],['Категория',adminCategories[x.category]],['ID объекта',x.object_id],['Результат',x.success?'Успешно':'Отклонено'],['До',x.before_visible===null?null:x.before_visible?'Виден':'Скрыт'],['После',x.after_visible===null?null:x.after_visible?'Виден':'Скрыт']];
+ const rows=[['Событие',adminEventNames[x.event]||x.event],['Дата',new Date(x.created_at).toLocaleString('ru-RU')],['Инициатор',x.actor_name||'Удалённый пользователь'],['ID инициатора',x.actor_id],['Пользователь',x.target_name],['ID пользователя',x.target_id],['Категория',adminCategories[x.category]],['ID объекта',x.object_id],['Результат',x.success?'Успешно':'Отклонено'],['До',x.before_visible===null?null:x.event==='admin.theme_access_changed'?(x.before_visible?'Доступна':'Недоступна'):x.before_visible?'Виден':'Скрыт'],['После',x.after_visible===null?null:x.event==='admin.theme_access_changed'?(x.after_visible?'Доступна':'Недоступна'):x.after_visible?'Виден':'Скрыт']];
  modal({title:'Подробности события',content:rows.filter(([,v])=>v!==null&&v!==undefined).map(([k,v])=>'<div class="admin-detail-row"><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join(''),footer:'<button type="button" class="btn btn-soft" data-close>Закрыть</button>'});
 }
+async function socialAdminThemeModal(uid,source){
+ const marker=lastRenderToken,epoch=ownerSessionEpoch,prior=modalRoot.querySelector('.modal');
+ const data=await api('/api/admin/users/'+encodeURIComponent(uid)+'/themes');
+ if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||!source.isConnected||!currentUser?.is_admin||modalRoot.querySelector('.modal')!==prior||modalExit)return;
+ modal({title:'Темы оформления',subtitle:data.name,
+  content:shurshCheckbox('theme_enabled','Зимнее волшебство',data.theme.available.includes('winter'))+
+   '<p class="note">При выдаче доступа тема включится. Пользователь сможет выбрать базовую в профиле. При отзыве доступа базовая тема восстановится</p>',
+  submitLabel:'Сохранить',onSubmit:async form=>{
+   await api('/api/admin/users/'+encodeURIComponent(uid)+'/themes',{method:'PATCH',body:{theme:'winter',enabled:form.elements.theme_enabled.checked,revision:data.theme.revision}});
+   if(epoch!==ownerSessionEpoch)return;
+   notice('Доступ к теме обновлён');
+   const root=document.querySelector('[data-admin-users-content]');
+   if(root&&currentPath()==='/admin/users')await socialLoadAdminUsers(Number(root.dataset.adminOffset||0));
+  }});
+}
+
 function socialAdminUsersMarkup(page){
  syncAdminPresenceClock(page);
  const rows=(page.users||[]).map(u=>'<tr data-render-key="admin-user:'+attr(u.id)+'"><td class="admin-user-cell"><a class="admin-user-identity admin-user-profile-link" href="/users/'+attr(u.id)+'" data-nav="/users/'+attr(u.id)+'" aria-label="Открыть профиль '+attr(u.name)+'"><span class="admin-user-emoji" aria-hidden="true">'+
@@ -441,13 +457,14 @@ function socialAdminUsersMarkup(page){
    '<small>ID: '+esc(String(u.id).slice(0,8))+'</small></span></a></td>'+
    '<td>'+(u.handle?'@'+esc(u.handle):'<span class="muted">—</span>')+'</td>'+
    '<td><time datetime="'+attr(u.created_at)+'">'+esc(new Date(u.created_at).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'}))+'</time></td>'+
-   '<td data-admin-visit-user="'+attr(u.id)+'">'+socialAdminVisitMarkup(u)+'</td>'+adminCountCell(u,'wishlists',Number(u.wishlists_count||0))+adminCountCell(u,'gifts',Number(u.gifts_count||0))+adminCountCell(u,'referrals',Number(u.referral_count||0))+adminCountCell(u,'organized',Number(u.organized_games||0))+adminCountCell(u,'joined',Number(u.joined_games||0))+adminCountCell(u,'discoverable',u.discoverable?'Виден':'Скрыт')+'</tr>').join('');
+   '<td data-admin-visit-user="'+attr(u.id)+'">'+socialAdminVisitMarkup(u)+'</td>'+adminCountCell(u,'wishlists',Number(u.wishlists_count||0))+adminCountCell(u,'gifts',Number(u.gifts_count||0))+adminCountCell(u,'referrals',Number(u.referral_count||0))+adminCountCell(u,'organized',Number(u.organized_games||0))+adminCountCell(u,'joined',Number(u.joined_games||0))+adminCountCell(u,'discoverable',u.discoverable?'Виден':'Скрыт')+
+   '<td><button type="button" class="admin-count-button" data-social-action="admin-theme" data-user-id="'+attr(u.id)+'" data-user-theme="'+attr(u.id)+'" aria-label="'+attr('Темы оформления: '+u.name)+'">'+(u.theme_granted?'Зимняя доступна':'Базовая')+'</button></td></tr>').join('');
  const from=page.total?Number(page.offset)+1:0;
  const to=Math.min(Number(page.offset)+Number(page.limit),Number(page.total));
  return '<div class="admin-users-table-scroll"><table class="admin-users-table"><thead><tr>'+
    '<th>Игрок</th><th>Ник</th><th>Регистрация</th><th>Последний визит</th><th>Вишлисты</th><th>Подарки</th><th>Рефы</th>'+
-   '<th>Свои Санты</th><th>Участие</th><th>В поиске</th></tr></thead><tbody>'+
-   (rows||'<tr><td colspan="10" class="muted">Игроки не найдены</td></tr>')+'</tbody></table></div>'+
+   '<th>Свои Санты</th><th>Участие</th><th>В поиске</th><th>Темы</th></tr></thead><tbody>'+
+   (rows||'<tr><td colspan="11" class="muted">Игроки не найдены</td></tr>')+'</tbody></table></div>'+
    '<div class="admin-users-pager"><span>'+from+'–'+to+' из '+Number(page.total)+'</span>'+
    '<div class="btn-row"><button type="button" class="btn btn-soft btn-small" data-social-action="admin-users-prev" data-offset="'+Math.max(0,page.offset-page.limit)+'"'+(page.offset===0?' disabled':'')+'>Назад</button>'+
    '<button type="button" class="btn btn-soft btn-small" data-social-action="admin-users-next" data-offset="'+(page.offset+page.limit)+'"'+(to>=page.total?' disabled':'')+'>Вперёд</button></div></div>';
@@ -622,6 +639,7 @@ document.addEventListener('click',async e=>{
   }
   if(action==='edit-profile'){await socialEditProfileModal();return;}
   if(action==='edit-avatar'){await socialEditAvatarModal();return;}
+  if(action==='admin-theme'){await socialAdminThemeModal(uid,target);return;}
   if(action==='admin-details'){await socialAdminDetails(uid,target.dataset.category,Number(target.dataset.offset)||0,target);return;}
   if(action==='admin-audit-page'){await socialLoadAudit(target.dataset.audience,Number(target.dataset.offset)||0);return;}
   if(action==='admin-audit-event'){await socialAdminAuditEvent(target.dataset.id);return;}

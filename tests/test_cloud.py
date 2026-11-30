@@ -2546,7 +2546,7 @@ def test_admin_user_directory_is_paginated_and_only_for_site_admin(application,m
     result=call(manager,'GET','/api/admin/users').json
     assert result['limit']==25 and result['offset']==0 and result['total']>=2
     allowed={'id','name','handle','avatar_emoji','created_at','discoverable',
-             'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source'}
+             'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source','theme_granted'}
     assert all(set(u)==allowed for u in result['users'])
     from cloud import db
     with db.transaction() as con:
@@ -2752,7 +2752,7 @@ def test_browser_ux_fixes_avatar_gift_placeholder_and_admin_directory(browser_ht
             expect(page).to_have_url(re.compile('/admin/users'))
             expect(page.locator('.admin-users-table')).to_be_visible()
             expect(page.locator('.admin-users-panel .panel-heading-actions .chip')).to_have_count(0)
-            expect(page.locator('.admin-users-table th')).to_have_text(['Игрок','Ник','Регистрация','Последний визит','Вишлисты','Подарки','Рефы','Свои Санты','Участие','В поиске'])
+            expect(page.locator('.admin-users-table th')).to_have_text(['Игрок','Ник','Регистрация','Последний визит','Вишлисты','Подарки','Рефы','Свои Санты','Участие','В поиске','Темы'])
             visit=page.locator('.admin-users-table tbody tr').filter(has_text='Owner').locator('td').nth(3)
             expect(visit.get_by_role('img',name='Linux',exact=True)).to_be_visible()
             expect(visit.locator('svg title')).to_have_text('Linux')
@@ -4079,3 +4079,98 @@ def test_security_historical_link_retirement_is_owner_scoped(application):
         assert call(member,'GET',f'/api/member/{eid}').json['participant']['id']==legacy['id']
     finally:
         call(owner,'DELETE',f'/api/santas/{eid}',{})
+
+def test_account_theme_access_and_selection(application,monkeypatch):
+    from cloud import db
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    uid=IDS['other@example.test']
+    path=f'/api/admin/users/{uid}/themes'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+    try:
+        base={'available':['base'],'active':'base','revision':0}
+        assert call(member,'GET','/api/me').json['user']['theme']==base
+        assert 'theme' not in call(guest,'GET','/api/me').json
+        call(guest,'GET',path,status=401)
+        call(member,'GET',path,status=403)
+        call(member,'PATCH',path,{'theme':'winter','enabled':True,'revision':0},403)
+        call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':0},403)
+        call(member,'PATCH','/api/profile/theme',{'theme':'unknown','revision':0},400)
+        call(manager,'PATCH',path,{'theme':'winter','enabled':'true','revision':0},400)
+        assert call(manager,'GET',path).json['theme']==base
+        grant=call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':0}).json['theme']
+        assert grant=={'available':['base','winter'],'active':'winter','revision':1}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='1:winter:1'
+        assert call(member,'GET','/api/dashboard').json['user']['theme']==grant
+        assert login(application,'other@example.test').get('/api/me',base_url=BASE).json['user']['theme']==grant
+        selected=call(member,'PATCH','/api/profile/theme',{'theme':'base','revision':1})
+        assert selected.json['theme']=={'available':['base','winter'],'active':'base','revision':2}
+        assert selected.headers['X-Shursh-Theme']=='2:base:1'
+        call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':1},409)
+        assert call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':2}).json['theme']==selected.json['theme']
+        active=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':2}).json['theme']
+        assert active['revision']==3 and active['active']=='winter'
+        revoked=call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':3}).json['theme']
+        assert revoked=={'available':['base'],'active':'base','revision':4}
+        assert call(member,'GET','/api/notifications/unread').headers['X-Shursh-Theme']=='4:base:0'
+        call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':3},403)
+        assert call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':4}).json['theme']==revoked
+        assert not next(u for u in call(manager,'GET','/api/admin/users').json['users'] if u['id']==str(uid))['theme_granted']
+        with db.transaction() as con:
+            row=con.execute("SELECT count(*) AS n FROM admin_audit_events WHERE target_id=? AND event='admin.theme_access_changed'",(uid,)).fetchone()
+            assert row['n']>=2
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            for role in ('anon','authenticated'):
+                for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                    assert not con.execute("SELECT has_table_privilege(%s,'public.user_theme_preferences',%s)",(role,privilege)).fetchone()[0]
+            assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.user_theme_preferences'::regclass").fetchone()[0]
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+
+
+def test_winter_art_assets_versioning_and_cache(application):
+    from app import WINTER_ART_ASSETS, UI_VERSION
+    from hashlib import sha256
+    expected = {
+        'winter-berries.webp': (3272, '255e7c281035f08520cedb32a1cbd447691353d99add726e51dade214f3a34a7'),
+        'winter-fir.webp': (4550, '665f27711f74996ac7eb34151a139243eca64997336988d8429de58186d4f276'),
+        'winter-garland.webp': (3926, '81ded1f5bb43ae5b8c99fd9eaa2d15dc5eef8ed7ab91a6b83f67b27a260ef3b6'),
+        'winter-hat-cream.webp': (2822, '5dd2d1c2693b96d596616c3bc182c41b08a20e23dd63b8d13f00698207ced01a'),
+        'winter-hat-green.webp': (2982, 'c65d6e7f15895025c4dd9e16e8f056c13c88d1b6e406b4a873e1de4784aca015'),
+        'winter-hat-red.webp': (3160, '480dc815103386b34ce5ab38e5753d82d50a482c6ec541bd3549d3953a8d0f99'),
+        'winter-hero.webp': (30316, '0ae09d55a366720e831a8163a1c366628a8eb713494f21ee00d18e5d36bc9fcf'),
+        'winter-icicles.webp': (2262, '52152ae23693d9bd0d9940744999326b2476b854346fc01253b709c81d3a5fbd'),
+        'winter-lantern.webp': (2558, 'ec2ff888ba55b505a7650ca1cfcef8483e8529d3b395a47917187d52d6d768eb'),
+        'winter-mascot-head.webp': (4426, '9d85f0c3ae6cd051c0b9cfec258276a9c454aaa00745c17fa5c303677cf2692a'),
+        'winter-mascot-scene.webp': (25856, '519762fc249c661e88b9e50916695641a8f0ab7a50225d45501648e00d1ca5c9'),
+        'winter-dashboard.webp': (15976, '407b39a95fc98fd8caedecc3588791485989c6aaabcb2fbc9cfc3921f066cd94'),
+        'winter-snowdrift.webp': (1672, '776af52e64c3aac9c200d299d828c2753795c1592753030f1b9fb10359310545'),
+        'winter-stocking-green.webp': (3732, 'd776171debafe2215b569472e1970b12f04e7a3fb70eb2234b9435dab3a7721e'),
+        'winter-stocking-red.webp': (3582, '9385bc7104398283cdf9dd8e27ae75ca5b944b91fe92756044ce8ebaf4532d92'),
+        'winter-village.webp': (2790, '35a4021446989b590358df35b816c13f86321284b8f4e88216dfcfdaa8dbd4fa'),
+    }
+    assert len(WINTER_ART_ASSETS)==len(expected)
+    assert {Path(p).name for p in WINTER_ART_ASSETS}==set(expected)
+    client=application.test_client()
+    total=0
+    for asset in WINTER_ART_ASSETS:
+        data=(ROOT/'public'/asset).read_bytes()
+        total+=len(data)
+        assert data[:4]==b'RIFF' and data[8:12]==b'WEBP'
+        assert (len(data),sha256(data).hexdigest())==expected[Path(asset).name]
+        for url in ('/'+asset,f'/ui/{UI_VERSION}/{asset}'):
+            reply=client.get(url,base_url=BASE)
+            assert reply.status_code==200 and reply.data==data
+            assert reply.mimetype=='image/webp'
+            assert reply.headers['Cache-Control']=='public, max-age=300, must-revalidate'
+            assert reply.headers['X-Content-Type-Options']=='nosniff'
+            cached=client.get(url,base_url=BASE,headers={'If-None-Match':reply.headers['ETag']})
+            assert cached.status_code==304 and not cached.data
+    assert total<=120000
+    for url in (f'/ui/{"0"*20}/{WINTER_ART_ASSETS[0]}','/art/crayon/winter-missing.webp'):
+        reply=client.get(url,base_url=BASE)
+        assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'

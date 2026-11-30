@@ -67,7 +67,7 @@ function restoreOwnerTab(path){
  const saved=ownerTabViews.get(path);
  if(!saved){ownerTabViews.delete(path);return false;}
  const view=app.querySelector('#page-view');if(!view)return false;
- ownerTabViews.delete(path);view.replaceChildren(saved.node);
+ ownerTabViews.delete(path);view.replaceChildren(saved.node);syncAccountTheme();
  view.removeAttribute('aria-busy');app.classList.remove('route-loading');
  syncNavigationSelection(path);
  renderedOwnerTab=path;consumeSwipeArrival();
@@ -244,6 +244,7 @@ function dropOwnerRead(path){
  ownerDataCache.delete(path);ownerPending.delete(path);ownerRevalidating.delete(path);
 }
 function clearOwnerDataCache(){
+ document.documentElement.removeAttribute('data-christmas');
  for(const controller of apiReadControllers)controller.abort();
  apiReadPending.clear();apiReadGeneration++;
  if(typeof cancelAdminUserReads==='function')cancelAdminUserReads();
@@ -255,6 +256,7 @@ function clearOwnerDataCache(){
  stopGameLifecycle();
 }
 function invalidateOwnerDataForMutation(path){
+ if(path==='/api/profile/theme'||/^\/api\/admin\/users\/[0-9a-fA-F-]{36}\/themes$/.test(path))return;
  // A social write may change one section, but must not discard unrelated views.
  const isFriendWrite=/^\/api\/friends\//.test(path)||/^\/api\/friend-invites\/[A-Za-z0-9_-]{24}\/friend$/.test(path);
  if(path==='/api/friend-invites/me')return;
@@ -445,6 +447,7 @@ function revalidateOwnerRead(path,entry){
     return;
    }
    if(epoch!==ownerSessionEpoch||currentUser?.id!==identity||ownerDataCache.get(path)!==entry)return;
+   applyAccountThemeHeader(response,identity);
    const changed=JSON.stringify(value)!==JSON.stringify(entry.value);
    seedOwnerCache(path,value,{derive:false});
    if(changed)updateOwnerView(path,value);
@@ -511,6 +514,7 @@ async function api(path,opts={}){
   if(!response.ok){const err=new Error(data.error||'Произошла ошибка');err.status=response.status;err.apiPath=path;err.requestId=response.headers.get('x-vercel-id')||'';err.uiVersion=response.headers.get('x-shursh-ui-version')||'';throw err;}
   if(epoch!==ownerSessionEpoch||currentUser?.id!==identity)throw sessionChangedError();
   if(cached&&ownerPending.get(path)?.request!==request)return api(path,opts);
+  applyAccountThemeHeader(response,identity);
   if(method!=='GET'){apiReadGeneration++;invalidateOwnerDataForMutation(path);}
   return data;
  })();
@@ -1163,6 +1167,55 @@ document.addEventListener('pointerdown',()=>{
  const focused=document.activeElement;
  if(focused?.hasAttribute('data-keyboard-focus'))focused.removeAttribute('data-keyboard-focus');
 },true);
+// Theme permission and selection come from the authenticated account, never localStorage.
+function syncAccountTheme(){
+ const state=!isPreview&&currentUser?.theme;
+ const granted=!!state&&state.available.includes('winter');
+ const winter=granted&&state.active==='winter';
+ document.documentElement.toggleAttribute('data-christmas',winter);
+ for(const panel of document.querySelectorAll('[data-theme-settings]')){
+  if(panel.hidden===granted)panel.hidden=!granted;
+  for(const button of panel.querySelectorAll('[data-theme-choice]')){
+   setAttrIfChanged(button,'aria-pressed',String(button.dataset.themeChoice===(winter?'winter':'base')));
+  }
+ }
+}
+function applyAccountThemeHeader(response,identity){
+ if(!identity||String(currentUser?.id)!==String(identity)||response.headers.get('X-Shursh-Viewer')!==String(identity))return;
+ const match=/^(\d+):(base|winter):([01])$/.exec(response.headers.get('X-Shursh-Theme')||'');
+ if(!match)return;
+ const revision=Number(match[1]),granted=match[3]==='1';
+ if(!Number.isSafeInteger(revision)||revision<(currentUser.theme?.revision??0)||(!granted&&match[2]!=='base'))return;
+ const next={available:granted?['base','winter']:['base'],active:match[2],revision};
+ if(currentUser.theme?.revision===revision&&currentUser.theme?.active===next.active&&currentUser.theme?.available?.length===next.available.length)return;
+ currentUser.theme=next;syncAccountTheme();
+}
+function themeSettingsMarkup(){
+ const state=currentUser?.theme,granted=!!state?.available.includes('winter');
+ const active=granted?state.active:'base';
+ return '<section class="panel profile-theme" data-theme-settings data-render-key="profile-theme"'+(granted?'':' hidden')+'><h2>Оформление</h2><p class="note">Выбери тему Шурш!</p>'+
+  '<div class="theme-choices" role="group" aria-label="Тема оформления">'+
+  '<button class="btn btn-soft theme-choice" type="button" data-theme-choice="base" aria-pressed="'+(active==='base')+'"><span aria-hidden="true">☀</span> Базовая</button>'+
+  '<button class="btn btn-soft theme-choice" type="button" data-theme-choice="winter" aria-pressed="'+(active==='winter')+'"><span aria-hidden="true">❄</span> Зимнее волшебство</button></div></section>';
+}
+let themeChoicePending=null;
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-theme-choice]');
+ if(!button||!currentUser?.theme?.available.includes('winter')||button.dataset.themeChoice===currentUser.theme.active)return;
+ const epoch=ownerSessionEpoch,identity=currentUser.id;
+ if(themeChoicePending?.epoch===epoch)return;
+ const pending={epoch};themeChoicePending=pending;
+ try{
+  await api('/api/profile/theme',{method:'PATCH',body:{theme:button.dataset.themeChoice,revision:currentUser.theme.revision}});
+  if(epoch===ownerSessionEpoch&&identity===currentUser?.id)syncAccountTheme();
+ }catch(error){
+  if(epoch===ownerSessionEpoch&&identity===currentUser?.id){
+   if(error.status===403||error.status===409)try{await api('/api/me',{timeoutMs:9000});}catch{}
+   if(epoch===ownerSessionEpoch&&identity===currentUser?.id)notice(error.message,true);
+  }
+ }finally{if(themeChoicePending===pending)themeChoicePending=null;}
+});
+
 function header(){const path=currentPath();return `<header class="site-header"><div class="container topbar"><a class="logo" href="/" data-nav="/" aria-label="Шурш! Главная">шурш<span>!</span></a>${currentUser?`<nav class="nav" aria-label="Главная навигация"><a href="/" data-nav="/" class="${navigationSection(path)==='/'?'active':''}"${navigationSection(path)==='/'?' aria-current="'+(path==='/'?'page':'location')+'"':''}>${currentUser?'Кабинет':'Главная'}</a><a href="/lists" data-nav="/lists" class="${navigationSection(path)==='/lists'?'active':''}"${navigationSection(path)==='/lists'?' aria-current="'+(path==='/lists'?'page':'location')+'"':''}>Вишлисты</a><a href="/santas" data-nav="/santas" class="${navigationSection(path)==='/santas'?'active':''}"${navigationSection(path)==='/santas'?' aria-current="'+(path==='/santas'?'page':'location')+'"':''}>Тайный Санта</a>${!isPreview?`<a href="/friends" data-nav="/friends" class="${navigationSection(path)==='/friends'?'active':''}"${navigationSection(path)==='/friends'?' aria-current="'+(path==='/friends'?'page':'location')+'"':''}>Друзья</a><a href="/profile" data-nav="/profile" class="${navigationSection(path)==='/profile'?'active':''}"${navigationSection(path)==='/profile'?' aria-current="'+(path==='/profile'?'page':'location')+'"':''}>Профиль</a>${currentUser.is_admin?`<a href="/admin" data-nav="/admin" class="${navigationSection(path)==='/admin'?'active':''}"${navigationSection(path)==='/admin'?' aria-current="'+(path==='/admin'?'page':'location')+'"':''}>Админка</a>`:''}`:''}</nav>`:""}<div class="header-actions">${currentUser?`<button class="header-bell ${path==='/notifications'?'active':''}" type="button" data-social-action="open-notifications" aria-haspopup="dialog" aria-expanded="false" title="Уведомления" aria-label="Уведомления">${ico('bell',21)}<span class="nav-unread" data-notification-count hidden></span></button><button class="header-avatar" type="button" data-nav="/profile" aria-label="Открыть профиль" title="Открыть профиль">${esc(currentUser.avatar_emoji||"🎁")}</button><button class="btn btn-ghost" data-action="logout" title="Выйти">${ico('logout')} Выйти</button>`:`<button class="btn btn-ghost" data-open="login">Войти</button>`}</div></div></header>${isPreview?`<div class="preview-ribbon"><div class="container">Интерактивное демо · данные хранятся только в этом браузере · ссылки не работают на других устройствах <button type="button" data-action="reset-preview">Сбросить демо</button></div></div>`:''}`;}
 function footer(){return `<footer class="container footer"><div><a class="logo" data-nav="/" href="/">шурш<span>!</span></a><small>Место для хотелок и сюрпризов</small><button type="button" class="pwa-install" data-pwa-install>Установить Шурш!</button></div><p class="footer-credit">Сделано с заботой о сюрпризах <span aria-hidden="true">·</span> <button class="footer-developer" type="button" data-action="contact-developer">L-code</button></p></footer>`;}
 let shellUserSignature='';
@@ -1253,6 +1306,7 @@ function ensureCookieNotice(){
  }
 }
 function shell(body){
+ syncAccountTheme();
  const hadPageToast=!!pageToastRoot.firstElementChild;
  parkPageToast();
  if(ownerPatchRoot){
@@ -1298,7 +1352,7 @@ function shell(body){
  ensureCookieNotice();
  syncNavigationSelection();
  attachNavigationScrollCue();
-  closeUiSelect();view.innerHTML=body;enhanceSelects(view);view.removeAttribute('aria-busy');app.classList.remove('route-loading');window.shurshNavigation?.sync();
+  closeUiSelect();view.innerHTML=body;syncAccountTheme();enhanceSelects(view);view.removeAttribute('aria-busy');app.classList.remove('route-loading');window.shurshNavigation?.sync();
    if(hadPageToast)placePageToast();else parkPageToast();
  renderedOwnerTab=ownerTab(currentPath())?currentPath():null;consumeSwipeArrival();
  document.title='Шурш! - вишлисты и Тайный Санта';
@@ -2582,7 +2636,7 @@ function offerLoginCredential(email,password){
  try{void navigator.credentials.store(new window.PasswordCredential({id:email,password})).catch(()=>{});}catch{}
 }
 async function authSuccess(result,register){
- clearOwnerDataCache();currentUser=result.user;broadcastSessionChange();
+ clearOwnerDataCache();currentUser=result.user;syncAccountTheme();broadcastSessionChange();
  if(pendingGameClaim){
   const claim=pendingGameClaim;
   try{await claimPersonalGame(claim);}
@@ -2976,14 +3030,14 @@ async function render(){beginToastRoute();closeCalendar();stopGameLifecycle();co
  if(!renderStarted&&path==='/'&&!isPreview){
   const data=await startupApi('/api/dashboard');
   if(marker!==lastRenderToken)return;
-  currentUser=data.user;isDemo=data.demo;renderStarted=true;
+  currentUser=data.user;syncAccountTheme();isDemo=data.demo;renderStarted=true;
   if(currentUser){seedOwnerCache('/api/dashboard',data);dashboardContent(data);}else home();
   return;
  }
  if(!renderStarted){
   const r=await startupApi('/api/me');
   if(marker!==lastRenderToken)return;
-  currentUser=r.user;isDemo=r.demo;renderStarted=true;
+  currentUser=r.user;syncAccountTheme();isDemo=r.demo;renderStarted=true;
  }
  if(path==='/'){
   if(currentUser){if(!cachedOwnerValue('/api/dashboard'))dashboardLoading();await dashboardPage(marker);}else home();
@@ -3045,7 +3099,7 @@ async function startApplication(){
   try{
    const token=confirmationToken;confirmationToken=null;
    const result=await api('/api/auth/complete',{method:'POST',body:{access_token:token}});
-   clearOwnerDataCache();currentUser=result.user;broadcastSessionChange();
+   clearOwnerDataCache();currentUser=result.user;syncAccountTheme();broadcastSessionChange();
    authReturnNotice='Почта подтверждена! Ты вошёл в аккаунт';
    if(result.invite_path&&!pendingGameClaim)history.replaceState(null,'',result.invite_path);
    if(pendingGameClaim){
