@@ -4130,3 +4130,47 @@ def test_account_theme_access_and_selection(application,monkeypatch):
     finally:
         with db.transaction(write=True) as con:
             con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+
+
+def test_winter_art_assets_versioning_and_cache(application):
+    from app import WINTER_ART_ASSETS, UI_VERSION
+    from hashlib import sha256
+    expected = {
+        'winter-berries.webp': (3272, '255e7c281035f08520cedb32a1cbd447691353d99add726e51dade214f3a34a7'),
+        'winter-fir.webp': (4550, '665f27711f74996ac7eb34151a139243eca64997336988d8429de58186d4f276'),
+        'winter-garland.webp': (3926, '81ded1f5bb43ae5b8c99fd9eaa2d15dc5eef8ed7ab91a6b83f67b27a260ef3b6'),
+        'winter-hat-cream.webp': (2822, '5dd2d1c2693b96d596616c3bc182c41b08a20e23dd63b8d13f00698207ced01a'),
+        'winter-hat-green.webp': (2982, 'c65d6e7f15895025c4dd9e16e8f056c13c88d1b6e406b4a873e1de4784aca015'),
+        'winter-hat-red.webp': (3160, '480dc815103386b34ce5ab38e5753d82d50a482c6ec541bd3549d3953a8d0f99'),
+        'winter-hero.webp': (30316, '0ae09d55a366720e831a8163a1c366628a8eb713494f21ee00d18e5d36bc9fcf'),
+        'winter-icicles.webp': (2262, '52152ae23693d9bd0d9940744999326b2476b854346fc01253b709c81d3a5fbd'),
+        'winter-lantern.webp': (2558, 'ec2ff888ba55b505a7650ca1cfcef8483e8529d3b395a47917187d52d6d768eb'),
+        'winter-mascot-head.webp': (4426, '9d85f0c3ae6cd051c0b9cfec258276a9c454aaa00745c17fa5c303677cf2692a'),
+        'winter-mascot-scene.webp': (25856, '519762fc249c661e88b9e50916695641a8f0ab7a50225d45501648e00d1ca5c9'),
+        'winter-dashboard.webp': (15976, '407b39a95fc98fd8caedecc3588791485989c6aaabcb2fbc9cfc3921f066cd94'),
+        'winter-snowdrift.webp': (1672, '776af52e64c3aac9c200d299d828c2753795c1592753030f1b9fb10359310545'),
+        'winter-stocking-green.webp': (3732, 'd776171debafe2215b569472e1970b12f04e7a3fb70eb2234b9435dab3a7721e'),
+        'winter-stocking-red.webp': (3582, '9385bc7104398283cdf9dd8e27ae75ca5b944b91fe92756044ce8ebaf4532d92'),
+        'winter-village.webp': (2790, '35a4021446989b590358df35b816c13f86321284b8f4e88216dfcfdaa8dbd4fa'),
+    }
+    assert len(WINTER_ART_ASSETS)==len(expected)
+    assert {Path(p).name for p in WINTER_ART_ASSETS}==set(expected)
+    client=application.test_client()
+    total=0
+    for asset in WINTER_ART_ASSETS:
+        data=(ROOT/'public'/asset).read_bytes()
+        total+=len(data)
+        assert data[:4]==b'RIFF' and data[8:12]==b'WEBP'
+        assert (len(data),sha256(data).hexdigest())==expected[Path(asset).name]
+        for url in ('/'+asset,f'/ui/{UI_VERSION}/{asset}'):
+            reply=client.get(url,base_url=BASE)
+            assert reply.status_code==200 and reply.data==data
+            assert reply.mimetype=='image/webp'
+            assert reply.headers['Cache-Control']=='public, max-age=300, must-revalidate'
+            assert reply.headers['X-Content-Type-Options']=='nosniff'
+            cached=client.get(url,base_url=BASE,headers={'If-None-Match':reply.headers['ETag']})
+            assert cached.status_code==304 and not cached.data
+    assert total<=120000
+    for url in (f'/ui/{"0"*20}/{WINTER_ART_ASSETS[0]}','/art/crayon/winter-missing.webp'):
+        reply=client.get(url,base_url=BASE)
+        assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'
