@@ -2546,7 +2546,7 @@ def test_admin_user_directory_is_paginated_and_only_for_site_admin(application,m
     result=call(manager,'GET','/api/admin/users').json
     assert result['limit']==25 and result['offset']==0 and result['total']>=2
     allowed={'id','name','handle','avatar_emoji','created_at','discoverable',
-             'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source'}
+             'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source','theme_granted'}
     assert all(set(u)==allowed for u in result['users'])
     from cloud import db
     with db.transaction() as con:
@@ -4079,3 +4079,54 @@ def test_security_historical_link_retirement_is_owner_scoped(application):
         assert call(member,'GET',f'/api/member/{eid}').json['participant']['id']==legacy['id']
     finally:
         call(owner,'DELETE',f'/api/santas/{eid}',{})
+
+def test_account_theme_access_and_selection(application,monkeypatch):
+    from cloud import db
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    uid=IDS['other@example.test']
+    path=f'/api/admin/users/{uid}/themes'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+    try:
+        base={'available':['base'],'active':'base','revision':0}
+        assert call(member,'GET','/api/me').json['user']['theme']==base
+        assert 'theme' not in call(guest,'GET','/api/me').json
+        call(guest,'GET',path,status=401)
+        call(member,'GET',path,status=403)
+        call(member,'PATCH',path,{'theme':'winter','enabled':True,'revision':0},403)
+        call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':0},403)
+        call(member,'PATCH','/api/profile/theme',{'theme':'unknown','revision':0},400)
+        call(manager,'PATCH',path,{'theme':'winter','enabled':'true','revision':0},400)
+        assert call(manager,'GET',path).json['theme']==base
+        grant=call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':0}).json['theme']
+        assert grant=={'available':['base','winter'],'active':'winter','revision':1}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='1:winter:1'
+        assert call(member,'GET','/api/dashboard').json['user']['theme']==grant
+        assert login(application,'other@example.test').get('/api/me',base_url=BASE).json['user']['theme']==grant
+        selected=call(member,'PATCH','/api/profile/theme',{'theme':'base','revision':1})
+        assert selected.json['theme']=={'available':['base','winter'],'active':'base','revision':2}
+        assert selected.headers['X-Shursh-Theme']=='2:base:1'
+        call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':1},409)
+        assert call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':2}).json['theme']==selected.json['theme']
+        active=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':2}).json['theme']
+        assert active['revision']==3 and active['active']=='winter'
+        revoked=call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':3}).json['theme']
+        assert revoked=={'available':['base'],'active':'base','revision':4}
+        assert call(member,'GET','/api/notifications/unread').headers['X-Shursh-Theme']=='4:base:0'
+        call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':3},403)
+        assert call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':4}).json['theme']==revoked
+        assert not next(u for u in call(manager,'GET','/api/admin/users').json['users'] if u['id']==str(uid))['theme_granted']
+        with db.transaction() as con:
+            row=con.execute("SELECT count(*) AS n FROM admin_audit_events WHERE target_id=? AND event='admin.theme_access_changed'",(uid,)).fetchone()
+            assert row['n']>=2
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            for role in ('anon','authenticated'):
+                for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                    assert not con.execute("SELECT has_table_privilege(%s,'public.user_theme_preferences',%s)",(role,privilege)).fetchone()[0]
+            assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.user_theme_preferences'::regclass").fetchone()[0]
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))

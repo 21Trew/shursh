@@ -10,7 +10,7 @@ from uuid import UUID
 from flask import g
 
 from server import Handler, ApiError, req, token, token_hash, decode_image, LIMIT_BYTES, enum
-from cloud import auth, db, social, password_policy, referrals
+from cloud import auth, db, social, password_policy, referrals, themes
 
 SESSION_SECONDS = 24 * 60 * 60
 REMEMBER_SESSION_SECONDS = 30 * SESSION_SECONDS
@@ -147,11 +147,12 @@ class CloudRequest(Handler):
             self._user_loaded = True
             raw = self.request.cookies.get('shursh_sid', '')
             if re.fullmatch(r'[A-Za-z0-9_-]{43}', raw):
-                self._user = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.handle,s.email,s.created_at AS session_created_at,(a.user_id IS NOT NULL) AS admin_granted FROM app_sessions s
-                    JOIN profiles p ON p.id=s.user_id LEFT JOIN site_admins a ON a.user_id=p.id WHERE s.token_hash=? AND s.expires_at>?''',
+                self._user = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.handle,s.email,s.created_at AS session_created_at,(a.user_id IS NOT NULL) AS admin_granted,'''+themes.COLUMNS+''' FROM app_sessions s
+                    JOIN profiles p ON p.id=s.user_id LEFT JOIN site_admins a ON a.user_id=p.id '''+themes.JOIN+''' WHERE s.token_hash=? AND s.expires_at>?''',
                     (token_hash(raw), int(time.time()))).fetchone()
                 if self._user:
                     self._user=dict(self._user)
+                    self._user['theme']=themes.from_join(self._user)
                     admins={a.strip().casefold() for a in os.getenv('SHURSH_ADMIN_EMAILS','').split(',') if a.strip()}
                     self._user['is_admin']=bool(self._user.pop('admin_granted',False) or (admins and self._user['email'].casefold() in admins))
                     issued=self._user.pop('session_created_at')
@@ -276,11 +277,12 @@ class CloudRequest(Handler):
         if re.fullmatch(r'[A-Za-z0-9_-]{43}',previous):
             con.execute('DELETE FROM app_sessions WHERE token_hash=?',(token_hash(previous),))
         rec = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.handle,
-                        (a.user_id IS NOT NULL) AS admin_granted
-                        FROM profiles p LEFT JOIN site_admins a ON a.user_id=p.id
+                        (a.user_id IS NOT NULL) AS admin_granted,'''+themes.COLUMNS+'''
+                        FROM profiles p LEFT JOIN site_admins a ON a.user_id=p.id '''+themes.JOIN+'''
                         WHERE p.id=?''',(uid,)).fetchone()
         admins={a.strip().casefold() for a in os.getenv('SHURSH_ADMIN_EMAILS','').split(',') if a.strip()}
         granted=dict(rec)
+        granted['theme']=themes.from_join(granted)
         is_admin=bool(granted.pop('admin_granted',False) or
                       (admins and verified_email.casefold() in admins))
         ttl=REMEMBER_SESSION_SECONDS if remember and not is_admin else SESSION_SECONDS

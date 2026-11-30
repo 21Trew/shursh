@@ -1422,11 +1422,11 @@ html.pwa-install-available .pwa-install{display:inline-flex;align-items:center;m
 }
 
 /* Seasonal appearance only: no extra network assets or layout changes. */
-.footer .christmas-toggle{display:flex;align-items:center;gap:7px;min-height:44px;max-width:100%;margin-top:4px;padding:7px 12px;border:1px solid #d6cec1;border-radius:12px;background:#fffefa;color:#5d514c;font-size:13px;font-weight:750;text-align:left;white-space:normal;line-height:1.35;transition:background .18s ease,border-color .18s ease}
-.footer .christmas-toggle:hover{background:#e8f2ed;border-color:#9bbfae}
-.footer .christmas-toggle[aria-pressed="true"]{background:#dceee4;border-color:#87b29b;color:#294c3d}
-.footer .christmas-toggle:focus-visible{outline:2px solid #a66d43;outline-offset:3px}
-.christmas-toggle span{font-size:20px;line-height:1}
+.profile-theme[hidden]{display:none!important}
+.theme-choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.theme-choices .theme-choice{min-height:44px;min-width:0;white-space:normal;text-align:left}
+.theme-choice[aria-pressed="true"]{border:2px solid #a66d43;background:#f8eadd;color:#503b2e}
+.theme-choice span{font-size:20px;line-height:1}
 html[data-christmas]{--winter-red:#d36e64;--winter-green:#638b76;--winter-gold:#d7ad62;--winter-snow:#fcffff;--winter-hat:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 33'%3E%3Cpath d='M7 25Q13 4 28 3Q41 1 49 17L39 23 32 13 29 26Z' fill='%23d36e64' stroke='%23a6534b' stroke-width='1.5' stroke-linejoin='round'/%3E%3Crect x='4' y='22' width='36' height='9' rx='4.5' fill='%23fffaf1' stroke='%23d7c6ba'/%3E%3Ccircle cx='49' cy='18' r='6' fill='%23fffaf1' stroke='%23d7c6ba'/%3E%3C/svg%3E");--winter-stocking:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 100'%3E%3Cpath d='M23 15H71L70 48Q71 57 84 58Q101 58 100 74Q98 90 76 94L41 97Q17 96 17 77Z' fill='%23d36e64' stroke='%23a6534b' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M70 58Q74 73 97 70M18 77Q35 72 41 96' fill='none' stroke='%23f8ded2' stroke-width='2' stroke-dasharray='3 3'/%3E%3Crect x='17' y='5' width='60' height='19' rx='8' fill='%23fffaf1' stroke='%23d7c6ba' stroke-width='2'/%3E%3Cpath d='M24 13H70' stroke='%23e3d3c8' stroke-dasharray='2 4' stroke-width='2'/%3E%3C/svg%3E")}
 /* Two small edge bands, not a full-screen interactive overlay. */
 html[data-christmas] body::before{content:"";position:fixed;inset:-96px 0 0;z-index:1;pointer-events:none;background-image:radial-gradient(circle at 12px 12px,#fff 0 2px,#d8e6e9 2px 2.5px,transparent 3px),radial-gradient(circle at 24px 37px,#fff 0 1.5px,#d8e6e9 1.5px 2px,transparent 2.5px);background-size:48px 96px,72px 96px;opacity:.72;-webkit-mask-image:linear-gradient(to right,#000 0,transparent 12px,transparent calc(100% - 12px),#000 100%);mask-image:linear-gradient(to right,#000 0,transparent 12px,transparent calc(100% - 12px),#000 100%);animation:shursh-winter-snow 10s linear infinite}
@@ -1449,4 +1449,4 @@ html[data-christmas] .my-wishes-list .game-gift-card:nth-child(3n) .wish-image{b
 html[data-christmas] .my-wishes-list .game-gift-primary .wish-image>img{width:42%;height:51%;margin-top:-4px;object-fit:contain;position:static;border-radius:5px}
 html[data-christmas] .my-wishes-list .game-gift-primary .game-gift-placeholder{width:46%;height:54%;min-height:0;margin-top:-4px;background:transparent}
 html[data-christmas] .my-wishes-list .game-gift-primary .game-gift-placeholder>.service-art{width:100%;height:100%;object-fit:contain}
-@media(prefers-reduced-motion:reduce){html[data-christmas] body::before{display:none;animation:none} .footer .christmas-toggle{transition:none}}
+@media(prefers-reduced-motion:reduce){html[data-christmas] body::before{display:none;animation:none} .theme-choice{transition:none}}

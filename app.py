@@ -13,7 +13,7 @@ from pathlib import Path
 from flask import Flask, Response, request, send_from_directory, redirect, render_template
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from cloud import db, auth, password_policy, activity, audit
+from cloud import db, auth, password_policy, activity, audit, themes
 from cloud.backend import CloudRequest, serialize, valid_auth_email
 from server import ApiError, LIMIT_BYTES
 
@@ -314,6 +314,8 @@ def api(route):
         # No additional database query and no token or email is exposed.
         if handler._user_loaded and handler._user:
             reply.headers['X-Shursh-Viewer'] = str(handler._user['id'])
+            if 'theme' in handler._user:
+                reply.headers['X-Shursh-Theme'] = themes.header(handler._user['theme'])
         return reply
     except ApiError as exc:
         if native_login:
