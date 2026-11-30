@@ -1163,8 +1163,29 @@ document.addEventListener('pointerdown',()=>{
  const focused=document.activeElement;
  if(focused?.hasAttribute('data-keyboard-focus'))focused.removeAttribute('data-keyboard-focus');
 },true);
+// A device-local visual preference, independent of account/session data.
+const christmasStorageKey='shursh-christmas-v1';
+let christmasEnabled=false;
+function setChristmasMode(enabled,persist=false){
+ christmasEnabled=enabled===true;
+ document.documentElement.toggleAttribute('data-christmas',christmasEnabled);
+ for(const button of document.querySelectorAll('[data-christmas-toggle]')){
+  const pressed=String(christmasEnabled);
+  if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
+ }
+ if(persist)try{localStorage.setItem(christmasStorageKey,christmasEnabled?'on':'off');}catch{}
+}
+try{setChristmasMode(localStorage.getItem(christmasStorageKey)==='on');}catch{}
+window.addEventListener('storage',event=>{
+ if(event.key===christmasStorageKey||event.key===null)setChristmasMode(event.newValue==='on');
+});
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-christmas-toggle]');
+ if(button)setChristmasMode(!christmasEnabled,true);
+});
+
 function header(){const path=currentPath();return `<header class="site-header"><div class="container topbar"><a class="logo" href="/" data-nav="/" aria-label="Шурш! Главная">шурш<span>!</span></a>${currentUser?`<nav class="nav" aria-label="Главная навигация"><a href="/" data-nav="/" class="${navigationSection(path)==='/'?'active':''}"${navigationSection(path)==='/'?' aria-current="'+(path==='/'?'page':'location')+'"':''}>${currentUser?'Кабинет':'Главная'}</a><a href="/lists" data-nav="/lists" class="${navigationSection(path)==='/lists'?'active':''}"${navigationSection(path)==='/lists'?' aria-current="'+(path==='/lists'?'page':'location')+'"':''}>Вишлисты</a><a href="/santas" data-nav="/santas" class="${navigationSection(path)==='/santas'?'active':''}"${navigationSection(path)==='/santas'?' aria-current="'+(path==='/santas'?'page':'location')+'"':''}>Тайный Санта</a>${!isPreview?`<a href="/friends" data-nav="/friends" class="${navigationSection(path)==='/friends'?'active':''}"${navigationSection(path)==='/friends'?' aria-current="'+(path==='/friends'?'page':'location')+'"':''}>Друзья</a><a href="/profile" data-nav="/profile" class="${navigationSection(path)==='/profile'?'active':''}"${navigationSection(path)==='/profile'?' aria-current="'+(path==='/profile'?'page':'location')+'"':''}>Профиль</a>${currentUser.is_admin?`<a href="/admin" data-nav="/admin" class="${navigationSection(path)==='/admin'?'active':''}"${navigationSection(path)==='/admin'?' aria-current="'+(path==='/admin'?'page':'location')+'"':''}>Админка</a>`:''}`:''}</nav>`:""}<div class="header-actions">${currentUser?`<button class="header-bell ${path==='/notifications'?'active':''}" type="button" data-social-action="open-notifications" aria-haspopup="dialog" aria-expanded="false" title="Уведомления" aria-label="Уведомления">${ico('bell',21)}<span class="nav-unread" data-notification-count hidden></span></button><button class="header-avatar" type="button" data-nav="/profile" aria-label="Открыть профиль" title="Открыть профиль">${esc(currentUser.avatar_emoji||"🎁")}</button><button class="btn btn-ghost" data-action="logout" title="Выйти">${ico('logout')} Выйти</button>`:`<button class="btn btn-ghost" data-open="login">Войти</button>`}</div></div></header>${isPreview?`<div class="preview-ribbon"><div class="container">Интерактивное демо · данные хранятся только в этом браузере · ссылки не работают на других устройствах <button type="button" data-action="reset-preview">Сбросить демо</button></div></div>`:''}`;}
-function footer(){return `<footer class="container footer"><div><a class="logo" data-nav="/" href="/">шурш<span>!</span></a><small>Место для хотелок и сюрпризов</small><button type="button" class="pwa-install" data-pwa-install>Установить Шурш!</button></div><p class="footer-credit">Сделано с заботой о сюрпризах <span aria-hidden="true">·</span> <button class="footer-developer" type="button" data-action="contact-developer">L-code</button></p></footer>`;}
+function footer(){return `<footer class="container footer"><div><a class="logo" data-nav="/" href="/">шурш<span>!</span></a><small>Место для хотелок и сюрпризов</small><button type="button" class="pwa-install" data-pwa-install>Установить Шурш!</button><button type="button" class="christmas-toggle" data-christmas-toggle aria-pressed="${christmasEnabled}"><span aria-hidden="true">❄</span> Рождественский режим</button></div><p class="footer-credit">Сделано с заботой о сюрпризах <span aria-hidden="true">·</span> <button class="footer-developer" type="button" data-action="contact-developer">L-code</button></p></footer>`;}
 let shellUserSignature='';
 function syncHeaderAvatar(){
  const avatar=app.querySelector('.header-avatar');

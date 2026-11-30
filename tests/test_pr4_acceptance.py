@@ -4605,3 +4605,108 @@ def test_personal_mobile_navigation_modes_drag_rotation_and_storage(browser_http
             assert not errors,errors
         finally:ctx.close();browser.close()
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,indent=2),encoding='utf-8')
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_christmas_mode_preference_and_layout(browser_https,application,engine):
+    """Seasonal CSS must preserve the live application, stored emoji and gift controls."""
+    from test_cloud import login,call,PNG
+    owner=login(application)
+    eid=call(owner,'POST','/api/santas',{'title':'Winter UI fixture'},201).json['id']
+    call(owner,'POST',f'/api/santas/{eid}/my-wishes',{'title':'Winter photo','image_data':PNG},201)
+    call(owner,'POST',f'/api/santas/{eid}/my-wishes',{'title':'Winter wish'},201)
+    out=OUTPUT/'christmas-mode';out.mkdir(parents=True,exist_ok=True)
+    records=[]
+    with sync_playwright() as play:
+        browser=getattr(play,engine).launch(headless=True)
+        try:
+            for width,height in ((320,568),(390,844),(1440,900)):
+                ctx=browser.new_context(ignore_https_errors=True,viewport={'width':width,'height':height},
+                    has_touch=width<=390,reduced_motion='no-preference',service_workers='block')
+                try:
+                    page=ctx.new_page()
+                    errors=[]
+                    page.on('pageerror',lambda err:errors.append(str(err)))
+                    page.goto(browser_https+'/')
+                    expect(page.locator('.hero-copy h1')).to_be_visible()
+                    page.locator('.cookie-notice button').click()
+                    toggle=page.get_by_role('button',name='Рождественский режим')
+                    expect(toggle).to_have_attribute('aria-pressed','false')
+                    assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
+                    toggle.click()
+                    expect(toggle).to_have_attribute('aria-pressed','true')
+                    assert page.evaluate("""()=>document.documentElement.hasAttribute('data-christmas')
+                      &&localStorage.getItem('shursh-christmas-v1')==='on'
+                      &&getComputedStyle(document.body,'::before').animationName==='shursh-winter-snow'
+                      &&getComputedStyle(document.body,'::before').pointerEvents==='none'
+                      &&getComputedStyle(document.querySelector('.hero-stage'),'::after').backgroundImage!=='none'
+                      &&getComputedStyle(document.querySelector('.site-header'),'::before').content!=='none'""")
+                    page.evaluate("scrollTo({top:0,behavior:'instant'})")
+                    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+                    page.screenshot(path=str(out/f'{engine}-{width}-landing.png'),animations='disabled')
+                    page.reload()
+                    expect(page.locator('.hero-copy h1')).to_be_visible()
+                    expect(toggle).to_have_attribute('aria-pressed','true')
+                    page.emulate_media(reduced_motion='reduce')
+                    assert page.evaluate("getComputedStyle(document.body,'::before').display==='none'")
+                    page.emulate_media(reduced_motion='no-preference')
+                    page.locator('header button[data-open="login"]').click()
+                    expect(page.locator('.modal')).to_be_visible()
+                    assert page.evaluate("getComputedStyle(document.body,'::before').display==='none'")
+                    page.keyboard.press('Escape')
+                    expect(page.locator('.modal')).to_have_count(0)
+                    toggle.focus()
+                    page.keyboard.press('Space')
+                    expect(toggle).to_have_attribute('aria-pressed','false')
+                    assert page.evaluate("localStorage.getItem('shursh-christmas-v1')==='off' && !document.documentElement.hasAttribute('data-christmas')")
+                    page.reload()
+                    expect(page.locator('.hero-copy h1')).to_be_visible()
+                    expect(toggle).to_have_attribute('aria-pressed','false')
+                    if width!=320:
+                        # Actual authenticated game, not a replacement fixture DOM.
+                        browser_login(page)
+                        page.evaluate("p=>nav(p)",'/santa/'+str(eid))
+                        cards=page.locator('.my-wishes-list .game-gift-card')
+                        expect(cards).to_have_count(2)
+                        expect(page.locator('.my-wishes-list .wish-image>img')).to_have_count(1)
+                        expect(page.locator('.my-wishes-list .game-gift-placeholder')).to_have_count(1)
+                        result=page.evaluate("""()=>{
+                          const root=document.querySelector('.my-wishes-list'),track=root.querySelector('.game-gifts-track');
+                          const nodes=[...root.querySelectorAll('.game-gift-card,.game-gift-primary,.wish-image,.wish-image>img')];
+                          const avatar=document.querySelector('.header-avatar'),emoji=avatar.textContent;
+                          const picture=root.querySelector('.wish-image>img'),src=picture.getAttribute('src');
+                          const control=root.querySelector('.game-gift-primary');control.focus({preventScroll:true});
+                          const bounds=()=>[...root.querySelectorAll('.game-gift-card')].map(e=>[e.offsetWidth,e.offsetHeight]);
+                          const before=JSON.stringify(bounds()),scroll=scrollY,x=track.scrollLeft;
+                          const initialBackground=getComputedStyle(root.querySelector('.wish-image')).backgroundImage;
+                          const observer=new MutationObserver(()=>{});
+                          observer.observe(root,{childList:true,subtree:true});
+                          const toggle=document.querySelector('[data-christmas-toggle]');
+                          toggle.click();
+                          const themed=getComputedStyle(root.querySelector('.wish-image')).backgroundImage;
+                          const hat=getComputedStyle(avatar,'::after');
+                          const result={identity:nodes.every(n=>n.isConnected),focus:document.activeElement===control,
+                            geometry:before===JSON.stringify(bounds()),scroll:Math.abs(scrollY-scroll)<=1&&track.scrollLeft===x,
+                            mutations:observer.takeRecords().length,emoji:avatar.textContent===emoji,photo:picture.getAttribute('src')===src,
+                            stocking:themed!==initialBackground&&themed.includes('data:image/svg+xml'),hat:hat.backgroundImage!=='none'&&hat.pointerEvents==='none',
+                            overflow:document.documentElement.scrollWidth-innerWidth};
+                          observer.disconnect();return result;
+                        }""")
+                        assert all(result[k] for k in ('identity','focus','geometry','scroll','emoji','photo','stocking','hat')),result
+                        assert result['mutations']==0 and result['overflow']<=2,result
+                        expect(toggle).to_have_attribute('aria-pressed','true')
+                        page.locator('.my-wishes-list').screenshot(path=str(out/f'{engine}-{width}-stockings.png'),animations='disabled')
+                        page.locator('.header-avatar').screenshot(path=str(out/f'{engine}-{width}-avatar.png'),animations='disabled')
+                        cards.first.locator('.game-gift-primary').click()
+                        expect(page.locator('.modal')).to_be_visible()
+                        assert page.evaluate("getComputedStyle(document.body,'::before').display==='none'")
+                        page.keyboard.press('Escape')
+                        expect(page.locator('.modal')).to_have_count(0)
+                        toggle.click()
+                        expect(toggle).to_have_attribute('aria-pressed','false')
+                        assert page.evaluate("!document.documentElement.hasAttribute('data-christmas') && getComputedStyle(document.querySelector('.header-avatar'),'::after').backgroundImage==='none'")
+                        records.append({'width':width,**result})
+                    assert not errors,errors
+                finally:ctx.close()
+        finally:browser.close()
+    (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
