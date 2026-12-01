@@ -11,7 +11,8 @@
       "feat/voluntary-support-20261201": false,
       "fix/support-sber-20261201": false,
       "feat/support-admin-20261201": false,
-      "feat/santa-progress-integrated-20261201": false
+      "feat/santa-progress-integrated-20261201": false,
+      "feat/santa-board-edit-20261201": false
     }
   },
   "framework": "flask",

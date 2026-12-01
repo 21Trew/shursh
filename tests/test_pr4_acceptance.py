@@ -346,7 +346,7 @@ def test_pr4_santa_illustration_and_panels(browser_http):
             ).click()
             expect(page).to_have_url(re.compile(r"/santa/\d+$"))
             expect(page.locator("#game-chat")).to_be_visible()
-            cards = page.locator(".santa-detail-layout > div:first-child > .panel")
+            cards = page.locator("[data-santa-board] > .panel")
             assert cards.count() >= 2
             first = cards.nth(0).bounding_box()
             second = cards.nth(1).bounding_box()
@@ -3863,10 +3863,16 @@ def test_photo_fallback_and_adaptive_santa_layout(browser_https,engine):
             page.evaluate("""()=>{modal({title:'Фото',content:'<div class="file-picker"><input type="file" name="image"></div>'});}""")
             expect(page.locator('.localized-file-button')).to_have_text('Выбери файл')
             page.keyboard.press('Escape')
-            page.evaluate("""()=>{const main=document.querySelector('main');main.innerHTML='<div class="santa-detail-layout" style="width:100%"><div><div class="panel" style="height:120px">Левый</div></div><div><div class="panel" style="height:620px">Правый</div></div></div><section class="panel" id="game-chat"><input value="черновик"></section>';setupSantaChatLayout();}""")
-            expect(page.locator('.santa-detail-layout>div:first-child>#game-chat')).to_have_count(1)
+            page.evaluate("""()=>{const main=document.querySelector('main');main.innerHTML='<div data-santa-block="progress">Прогресс</div><div class="santa-detail-layout"><div><div class="panel" data-santa-block="participants">Участники</div></div><div><div class="panel" data-santa-block="event">Событие</div></div></div><section class="panel" id="game-chat" data-santa-block="chat"><input value="черновик"></section>';setupSantaBoard({event:{id:123456},currentUserId:'fixture'});}""")
+            expect(page.locator('[data-santa-board]>#game-chat')).to_have_count(1)
+            expect(page.locator('[data-board-handle="chat"]')).to_be_hidden()
+            page.locator('[data-board-edit]').click()
+            expect(page.locator('[data-board-handle="chat"]')).to_be_visible()
+            page.locator('[data-board-handle="chat"]').press('Home')
+            expect(page.locator('[data-santa-board]>[data-santa-block]').first).to_have_attribute('data-santa-block','chat')
+            page.locator('[data-board-save]').click()
             page.set_viewport_size({'width':390,'height':844})
-            expect(page.locator('.santa-detail-layout + #game-chat')).to_have_count(1)
+            expect(page.locator('[data-santa-board]>#game-chat')).to_have_count(1)
             expect(page.locator('#game-chat input')).to_have_value('черновик')
         finally:
             browser.close()
@@ -5466,8 +5472,10 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                 card=page.locator('[data-santa-progress]')
                 expect(card).to_be_visible()
                 expect(card.locator('.sp-steps>li')).to_have_count(5)
-                expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Рассказали о своих желаниях')
-                assert card.locator('[data-render-key="progress-joined"] .sp-count b').inner_text()=='—'
+                expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Указали предпочтения')
+                assert card.locator('[data-render-key="progress-joined"] .sp-count').inner_text()=='3'
+                expect(card.locator('[data-render-key="progress-joined"] .sp-track')).to_have_count(0)
+                expect(card.locator('.sp-track')).to_have_count(4)
                 sent=page.locator('[data-santa-progress-action="sent"]')
                 received=page.locator('[data-santa-progress-action="received"]')
                 expect(sent).to_have_attribute('aria-disabled','true')
@@ -5612,3 +5620,111 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
         call(owner,'DELETE',base,{})
         with db.transaction(write=True) as con:
             con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_santa_board_edit_and_all_viewers(browser_https,application,engine):
+    """Real owner/member/guest routes, fallback recovery, and user-owned responsive layout."""
+    from test_cloud import call,login
+    from uuid import uuid4
+    owner=login(application)
+    member=login(application,'other@example.test')
+    eid=call(owner,'POST','/api/santas',{'title':'Board '+uuid4().hex[:8]},201).json['id']
+    base=f'/api/santas/{eid}'
+    key=call(owner,'GET',base).json['event']['invite_key']
+    call(member,'POST',f'/api/invites/{key}/join',{'name':'Участник'},201)
+    token=call(owner,'POST',base+'/participants',{'name':'Гость'},201).json['participant_token']
+    call(member,'PATCH',f'/api/member/{eid}/preferences',{'wanted':'','unwanted':'Сладкое'})
+    out=OUTPUT/'santa-board';out.mkdir(parents=True,exist_ok=True)
+    records=[]
+    try:
+        with sync_playwright() as play:
+            browser=getattr(play,engine).launch(headless=True)
+            try:
+                for role,email,route in (
+                    ('owner','owner@example.test',f'/santa/{eid}'),
+                    ('member','other@example.test',f'/santa/{eid}'),
+                    ('guest',None,f'/p/{token}')):
+                    ctx=browser.new_context(viewport={'width':1440,'height':900},
+                        ignore_https_errors=True,service_workers='block',reduced_motion='reduce')
+                    try:
+                        page=ctx.new_page()
+                        errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        if email:
+                            page.goto(browser_https+'/')
+                            browser_login(page,email)
+                        if role=='member':
+                            # Force a legacy first response; an authorized roster update must recover.
+                            def legacy(route):
+                                response=route.fetch()
+                                data=response.json()
+                                data.pop('progress',None);data.pop('my_progress',None)
+                                route.fulfill(response=response,json=data)
+                            page.route('**/api/member/'+str(eid),legacy)
+                        page.goto(browser_https+route)
+                        card=page.locator('[data-santa-progress]')
+                        expect(card).to_be_visible()
+                        expect(card.locator('[data-render-key="progress-joined"] .sp-count')).to_have_text('3')
+                        expect(card.locator('[data-render-key="progress-joined"] .sp-track')).to_have_count(0)
+                        if role=='member':
+                            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                        expect(card.locator('[data-render-key="progress-wishes"] .sp-count')).to_have_text('1/3',timeout=30000)
+                        expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Указали предпочтения')
+                        expect(card.locator('.sp-track')).to_have_count(4)
+                        expect(page.locator('[data-board-handle="participants"]')).to_be_hidden()
+                        grid=page.locator('[data-santa-board]')
+                        order=lambda: grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')
+                        original=order()
+                        assert original[0]=='progress'
+                        if role=='owner':
+                            chat=page.locator('#game-chat-input')
+                            chat.fill('Несохранённый черновик')
+                            page.evaluate("window.__boardRefs=[document.querySelector('[data-santa-progress]'),document.querySelector('#game-chat-input'),document.querySelector('[data-santa-roster]')]")
+                            page.locator('[data-board-edit]').click()
+                            page.locator('[data-board-handle="event"]').press('Home')
+                            assert order()[0]=='event'
+                            page.locator('[data-board-width="event"]').click()
+                            expect(grid.locator('[data-santa-block="event"]')).to_have_attribute('data-wide','true')
+                            page.locator('[data-board-save]').click()
+                            expect(chat).to_have_value('Несохранённый черновик')
+                            assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
+                            page.reload()
+                            expect(grid).to_be_visible()
+                            assert order()[0]=='event'
+                            page.locator('[data-board-edit]').click()
+                            page.locator('[data-board-reset]').click()
+                            page.locator('[data-board-cancel]').click()
+                            assert order()[0]=='event'
+                            page.locator('[data-board-edit]').click()
+                            page.locator('[data-board-reset]').click()
+                            page.locator('[data-board-save]').click()
+                            assert order()==original
+                        for width,height in ((320,568),(390,844),(900,900),(901,900),(1440,900)):
+                            page.set_viewport_size({'width':width,'height':height})
+                            page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
+                            geometry=grid.evaluate("""el=>{
+                              const r=[...el.children].map(n=>n.getBoundingClientRect());
+                              return {overflow:document.documentElement.scrollWidth-innerWidth,
+                                overlap:r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)),
+                                columns:getComputedStyle(el).gridTemplateColumns.split(' ').length};
+                            }""")
+                            assert geometry['overflow']<=2 and not geometry['overlap'],(role,width,geometry)
+                            assert geometry['columns']==(1 if width<=900 else 2),geometry
+                            records.append({'role':role,'width':width,**geometry})
+                        page.set_viewport_size({'width':390,'height':844})
+                        page.locator('[data-board-edit]').click()
+                        page.locator('[data-board-handle="progress"]').press('End')
+                        assert order()[-1]=='progress'
+                        page.locator('[data-board-cancel]').click()
+                        assert order()==original
+                        page.evaluate("scrollTo({top:0,behavior:'instant'})")
+                        page.screenshot(path=str(out/f'{engine}-{role}.png'),animations='disabled')
+                        assert not errors,errors
+                    finally:
+                        ctx.close()
+            finally:
+                browser.close()
+        (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+    finally:
+        call(owner,'DELETE',base,{})
