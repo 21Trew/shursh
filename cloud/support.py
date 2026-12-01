@@ -1,4 +1,4 @@
-"""Opt-in, direct VTB PAYMO gifts. No payments, storage or bank requests."""
+"""Opt-in, direct VTB PAYMO and Sber gifts. No payments, storage or bank requests."""
 import hashlib
 import os
 import re
@@ -6,7 +6,7 @@ import struct
 import zlib
 from functools import lru_cache
 
-_URL = re.compile(r'https://vtb\.paymo\.ru/collect-money/qr/\?transaction=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
+_URL = re.compile(r'(?:https://vtb\.paymo\.ru/collect-money/qr/\?transaction=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https://www\.sberbank\.ru/ru/choise_bank\?requisiteNumber=7[0-9]{10}&bankCode=[0-9]{12})')
 
 
 def configured_url():

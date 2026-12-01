@@ -5,3 +5,6 @@ Default OFF. Configure only in the server environment: SHURSH_SUPPORT_ENABLED=1 
 The approved original WebP is included as a versioned artwork asset, byte-identical to the approved file. UI reuses the shared modal, theme and animation system. Entry points are footer and own profile. No fixed amount or bank-name line. The recipient's real QR URL is provisioned separately only after privacy, expiry, reuse and bank-page behavior are verified. No Production or Preview deployment is authorized by this change; branch auto-deployment is disabled.
 
 CI uses a synthetic UUID and tests both browser engines; it does not navigate to the bank. This does not certify the bank page or real transfer behavior.
+
+## Sber compatibility
+Strictly accept the documented personal Sber QR URL as a second format. Unlike PAYMO, its query contains the recipient phone; activating it deliberately makes the number public. No live identifier in source or CI. Both formats use the same validated link and raster QR, with HTML escaping for the ampersand. No new dependency or migration.

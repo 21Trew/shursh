@@ -4176,13 +4176,14 @@ def test_winter_art_assets_versioning_and_cache(application):
         assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'
 
 
-def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
+@pytest.mark.parametrize('url', ['https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555', 'https://www.sberbank.ru/ru/choise_bank?requisiteNumber=79990000000&bankCode=100000000000'])
+def test_voluntary_support_fail_closed_and_qr(application, monkeypatch, url):
     from app import UI_VERSION
     from cloud import support
     import hashlib
     import struct
 
-    url='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
+    from html import escape
     key=support.qr_key(url)
     path='/api/support/qr/'+key
     client=application.test_client()
@@ -4194,7 +4195,7 @@ def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
     assert client.get(path).status_code==404
     monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','1')
     for bad in (url+'&phone=123',url+'#x',url.replace('https','http'),
-                url.replace('vtb.paymo.ru','vtb.paymo.ru.invalid'),'',url+'\n'):
+                url.replace('https://','https://invalid.example/'),'',url+'\n'):
         monkeypatch.setenv('SHURSH_SUPPORT_URL',bad)
         assert support.configured_url() is None
         assert 'shursh-support-url' not in client.get('/profile').get_data(as_text=True)
@@ -4202,7 +4203,7 @@ def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
     monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
     enabled=client.get('/')
     assert enabled.headers['Cache-Control']=='no-store'
-    assert f'<meta name="shursh-support-url" content="{url}">' in enabled.get_data(as_text=True)
+    assert f'<meta name="shursh-support-url" content="{escape(url)}">' in enabled.get_data(as_text=True)
     assert f'<meta name="shursh-support-qr" content="{path}">' in enabled.get_data(as_text=True)
     qr=client.get(path)
     assert qr.status_code==200 and qr.mimetype=='image/png'

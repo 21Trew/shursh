@@ -11,7 +11,7 @@ const isPreview = window.location.protocol === 'file:' || window.location.pathna
 const supportConfig=(()=>{
  const url=document.querySelector('meta[name="shursh-support-url"]')?.content||'';
  const qr=document.querySelector('meta[name="shursh-support-qr"]')?.content||'';
- if(isPreview||!/^https:\/\/vtb\.paymo\.ru\/collect-money\/qr\/\?transaction=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(url)||!/^\/api\/support\/qr\/[a-f0-9]{20}$/.test(qr))return null;
+ if(isPreview||!/^(?:https:\/\/vtb\.paymo\.ru\/collect-money\/qr\/\?transaction=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https:\/\/www\.sberbank\.ru\/ru\/choise_bank\?requisiteNumber=7[0-9]{10}&bankCode=[0-9]{12})$/.test(url)||!/^\/api\/support\/qr\/[a-f0-9]{20}$/.test(qr))return null;
  return Object.freeze({url,qr});
 })();
 let supportOpener=null;
