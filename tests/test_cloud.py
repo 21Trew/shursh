@@ -4222,6 +4222,67 @@ def test_voluntary_support_fail_closed_and_qr(application, monkeypatch, url):
     assert url not in client.get('/').get_data(as_text=True)
 
 
+def test_managed_support_auth_preview_revision_and_disable(application,monkeypatch):
+    from cloud import db,support
+    monkeypatch.setenv('SHURSH_SUPPORT_MANAGED','1')
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','1')
+    legacy='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
+    monkeypatch.setenv('SHURSH_SUPPORT_URL',legacy)
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    path='/api/admin/support'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM site_support_settings')
+    try:
+        initial=call(manager,'GET',path).json['settings']
+        assert initial['revision']==0 and initial['url']==legacy
+        assert call(guest,'GET','/api/support/config').json['url']==legacy
+        html=call(guest,'GET','/').get_data(as_text=True)
+        assert 'shursh-support-managed' in html and legacy not in html
+        call(guest,'GET',path,status=401)
+        call(member,'GET',path,status=403)
+        url='https://donate.example.org/pay?ref='+'0123456789abcdef'*9
+        payload={'enabled':True,'provider':'Example','url':url,'revision':0,
+                 'current_password':'valid-password','confirmed_public':True}
+        call(member,'PATCH',path,payload,403)
+        call(member,'POST',path+'/preview',{'url':url},403)
+        call(manager,'PATCH',path,payload,403,headers={'Origin':'https://evil.example'})
+        for bad in ('http://example.org','https://user@example.org','https://127.0.0.1/x','https://localhost/x','https://example.org:443/x','https://example.org/%0a','https://example.org/'+('x'*200),'javascript:alert(1)'):
+            assert not support.valid_public_url(bad)
+            call(manager,'POST',path+'/preview',{'url':bad},400)
+        preview=call(manager,'POST',path+'/preview',{'url':url}).json
+        assert preview['host']=='donate.example.org' and preview['modules']>49
+        assert base64.b64decode(preview['image'].split(',',1)[1])==support.qr_png(url)
+        call(manager,'PATCH',path,{**payload,'confirmed_public':False},400)
+        call(manager,'PATCH',path,{**payload,'current_password':'wrong-password'},401)
+        state=call(manager,'PATCH',path,payload).json['settings']
+        assert state['revision']==1 and state['url']==url
+        public=call(guest,'GET','/api/support/config')
+        assert public.headers['Cache-Control']=='no-store' and public.json['url']==url
+        qr=public.json['qr']
+        assert call(guest,'GET',qr).data==support.qr_png(url)
+        call(guest,'GET','/api/support/qr/'+support.qr_key(legacy),status=404)
+        call(manager,'PATCH',path,payload,409)
+        disabled=call(manager,'PATCH',path,{**payload,'enabled':False,'revision':1}).json['settings']
+        assert disabled['revision']==2 and not disabled['enabled']
+        assert call(guest,'GET','/api/support/config').json=={'enabled':False}
+        call(guest,'GET',qr,status=404)
+        with db.transaction() as con:
+            events=con.execute("SELECT event,object_id,category FROM admin_audit_events WHERE event IN ('admin.support_settings_changed','admin.support_settings_rejected')").fetchall()
+            assert any(r['event']=='admin.support_settings_changed' and r['object_id']==2 for r in events)
+            assert all(r['category'] is None for r in events)
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            for role in ('anon','authenticated'):
+                for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                    assert not con.execute("SELECT has_table_privilege(%s,'public.site_support_settings',%s)",(role,privilege)).fetchone()[0]
+            assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.site_support_settings'::regclass").fetchone()[0]
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM site_support_settings')
+
+
 def test_santa_progress_api_authority_and_concurrency(application):
     """Real Flask/session middleware and disposable PostgreSQL; only upstream Auth is stubbed."""
     owner=login(application)
