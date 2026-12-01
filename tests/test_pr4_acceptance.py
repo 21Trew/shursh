@@ -4877,3 +4877,111 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
         with db.transaction(write=True) as con:
             con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_mobile_footer_feedback_clear_of_scroll_top(browser_https,engine):
+    """Use actual footer, navigation and feedback modal, never submit feedback.
+    navigator.standalone is simulated; native OS installation is outside CI.
+    """
+    out=OUTPUT/'mobile-footer-scroll-top';out.mkdir(parents=True,exist_ok=True)
+    records=[]
+    def scroll_to_stable_end(page):
+        # Viewport changes and late layout can invalidate the first scroll target.
+        # Reissue the setup scroll only when document/viewport geometry changes.
+        # Require the original <=2px end condition on consecutive stable frames.
+        result=page.evaluate("""async()=>{
+          if(document.fonts?.ready)await document.fonts.ready;
+          let previous='',stable=0,attempted='';
+          const deadline=performance.now()+4000;
+          let sample;
+          while(performance.now()<deadline){
+            const root=document.documentElement;
+            const geometry=[root.scrollHeight,innerHeight,innerWidth].join(':');
+            if(geometry!==attempted){
+              scrollTo({top:root.scrollHeight,behavior:'instant'});
+              attempted=geometry;
+            }
+            await new Promise(r=>requestAnimationFrame(r));
+            const height=root.scrollHeight,viewport=innerHeight,y=scrollY;
+            const key=[height,viewport,innerWidth,y].join(':');
+            sample={height,viewport,y,remaining:height-viewport-y};
+            if(Math.abs(sample.remaining)<=2&&key===previous)stable++;
+            else stable=0;
+            if(stable>=3)return {...sample,settled:true};
+            previous=key;
+          }
+          return {...sample,settled:false};
+        }""")
+        assert result['settled'] and abs(result['remaining'])<=2,result
+        return result
+
+    with sync_playwright() as play:
+        browser=getattr(play,engine).launch(headless=True)
+        try:
+            for standalone in (False,True):
+                for mode in ('panel','island','radial'):
+                    ctx=browser.new_context(viewport={'width':390,'height':844},
+                        has_touch=True,is_mobile=True,ignore_https_errors=True,reduced_motion='reduce')
+                    try:
+                        ctx.add_init_script(
+                            "Object.defineProperty(navigator,'standalone',{get:()=>"+json.dumps(standalone)+"});"
+                            "localStorage.setItem('shursh-mobile-navigation-v1',"+json.dumps(json.dumps({'mode':mode,'side':'right','ratio':.72})) + ");"
+                            "localStorage.setItem('shursh-cookie-notice-v1','yes');")
+                        page=ctx.new_page()
+                        errors=[]
+                        page.on('pageerror',lambda error:errors.append(str(error)))
+                        page.goto(browser_https+'/')
+                        browser_login(page)
+                        root=page.locator('#mobile-nav')
+                        expect(root).to_be_visible()
+                        expect(root).to_have_attribute('data-mode',mode)
+                        feedback=page.locator('.footer-developer')
+                        arrow=page.locator('#scroll-to-top')
+                        install=page.locator('[data-pwa-install]')
+                        if standalone:expect(install).to_be_hidden()
+                        else:expect(install).to_be_visible()
+                        # A short account may not otherwise exceed the actual
+                        # 440px visibility threshold. Preserve real footer CSS.
+                        page.locator('#page-view').evaluate("e=>e.style.minHeight='1800px'")
+                        for width,height in ((320,568),(375,667),(390,844),(430,932),(760,844)):
+                            page.set_viewport_size({'width':width,'height':height})
+                            expect(root).to_be_visible()
+                            scroll_to_stable_end(page)
+                            expect(arrow).to_have_class(re.compile(r'\bis-visible\b'))
+                            page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                            report=page.evaluate("""()=>{
+                              const arrow=document.querySelector('#scroll-to-top');
+                              const feedback=document.querySelector('.footer-developer');
+                              const nav=document.querySelector('#mobile-nav');
+                              const a=arrow.getBoundingClientRect(),b=feedback.getBoundingClientRect();
+                              const n=nav.querySelector('.mobile-nav-handle,.mobile-nav-bar').getBoundingClientRect();
+                              const overlaps=(x,y)=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top;
+                              const hit=(e,r)=>e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                              return {gap:b.top-a.bottom,feedbackOverlap:overlaps(a,b),navOverlap:overlaps(a,n),
+                                feedbackHit:hit(feedback,b),arrowHit:hit(arrow,a),
+                                overflow:document.documentElement.scrollWidth-innerWidth,
+                                atEnd:Math.abs(document.documentElement.scrollHeight-innerHeight-scrollY)<=2,
+                                scrollHeight:document.documentElement.scrollHeight,innerHeight,scrollY,
+                                remaining:document.documentElement.scrollHeight-innerHeight-scrollY};
+                            }""")
+                            assert report['atEnd'] and report['gap']>=4 and not report['feedbackOverlap'],(engine,width,height,mode,standalone,report)
+                            assert not report['navOverlap'] and report['feedbackHit'] and report['arrowHit'],report
+                            assert report['overflow']<=1,report
+                            if width==390:
+                                page.screenshot(path=str(out/f'{engine}-{mode}-{standalone}.png'),animations='disabled')
+                            feedback.click()
+                            expect(page.locator('.modal')).to_contain_text('Написать разработчику')
+                            page.keyboard.press('Escape')
+                            expect(page.locator('.modal')).to_have_count(0)
+                            expect(root).to_be_visible()
+                            scroll_to_stable_end(page)
+                            expect(arrow).to_have_class(re.compile(r'\bis-visible\b'))
+                            arrow.click()
+                            page.wait_for_function("scrollY<=1")
+                            records.append({'width':width,'mode':mode,'standalone_simulated':standalone,**report})
+                        assert not errors,errors
+                    finally:ctx.close()
+        finally:browser.close()
+    (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')

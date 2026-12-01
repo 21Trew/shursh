@@ -1282,9 +1282,11 @@ html.pwa-install-available .pwa-install{display:inline-flex;align-items:center;m
 .page-hero{margin-bottom:28px}
 .footer{padding-block:36px 30px;gap:20px}
 @media(max-width:760px){
+ /* Keep the floating arrow above the footer feedback link on mobile. */
+ .scroll-to-top{bottom:calc(max(25px,env(safe-area-inset-bottom)) + var(--notice-cookie-height) + var(--notice-visual-bottom) + 48px)}
  #app>.cookie-notice{max-width:calc(100% - 20px)}
  #toast-root:not(:empty){right:max(12px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + var(--notice-cookie-height) + var(--notice-visual-bottom))}
- body:has(.scroll-to-top.is-visible) #toast-root{bottom:calc(max(76px,env(safe-area-inset-bottom) + 60px) + var(--notice-cookie-height) + var(--notice-visual-bottom))}
+ body:has(.scroll-to-top.is-visible) #toast-root{bottom:calc(max(76px,env(safe-area-inset-bottom) + 60px) + var(--notice-cookie-height) + var(--notice-visual-bottom) + 48px)}
  .hero{padding-block:32px 36px}
  .hero-copy{padding-bottom:0}
  .hero-description{margin-bottom:20px}
@@ -1366,8 +1368,8 @@ html.pwa-install-available .pwa-install{display:inline-flex;align-items:center;m
  html.mobile-nav-active .site-header .topbar:before,html.mobile-nav-active .site-header .topbar:after{content:none!important}
  html.mobile-nav-active #app>.cookie-notice{bottom:calc(max(12px,env(safe-area-inset-bottom)) + var(--mobile-nav-offset) + var(--notice-visual-bottom))}
  html.mobile-nav-active #toast-root:not(:empty){bottom:calc(max(12px,env(safe-area-inset-bottom)) + var(--mobile-nav-offset) + var(--notice-cookie-height) + var(--notice-visual-bottom))}
- html.mobile-nav-active body:has(.scroll-to-top.is-visible) #toast-root{bottom:calc(max(76px,env(safe-area-inset-bottom) + 60px) + var(--mobile-nav-offset) + var(--notice-cookie-height) + var(--notice-visual-bottom))}
- html.mobile-nav-active .scroll-to-top{bottom:calc(max(25px,env(safe-area-inset-bottom)) + var(--mobile-nav-offset) + var(--notice-cookie-height) + var(--notice-visual-bottom))}
+ html.mobile-nav-active body:has(.scroll-to-top.is-visible) #toast-root{bottom:calc(max(76px,env(safe-area-inset-bottom) + 60px) + var(--mobile-nav-offset) + var(--notice-cookie-height) + var(--notice-visual-bottom) + 48px)}
+ html.mobile-nav-active .scroll-to-top{bottom:calc(max(25px,env(safe-area-inset-bottom)) + var(--mobile-nav-offset) + var(--notice-cookie-height) + var(--notice-visual-bottom) + 48px)}
  html.mobile-nav-active{scroll-padding-bottom:calc(var(--mobile-nav-offset) + var(--notice-cookie-height) + 12px)}
  html.mobile-nav-active.mobile-nav-open #app>.cookie-notice{display:none}
  html.mobile-nav-active .mobile-nav-admin{display:inline-flex;margin-top:12px}
@@ -1404,7 +1406,7 @@ html.pwa-install-available .pwa-install{display:inline-flex;align-items:center;m
 }
 
 @media(max-width:760px){
- html.mobile-nav-active[data-mobile-nav-mode=radial]:not(.mobile-nav-open) #toast-root:not(:empty){bottom:calc(max(76px,env(safe-area-inset-bottom) + 60px) + var(--mobile-nav-offset) + var(--notice-cookie-height) + var(--notice-visual-bottom))}
+ html.mobile-nav-active[data-mobile-nav-mode=radial]:not(.mobile-nav-open) #toast-root:not(:empty){bottom:calc(max(76px,env(safe-area-inset-bottom) + 60px) + var(--mobile-nav-offset) + var(--notice-cookie-height) + var(--notice-visual-bottom) + 48px)}
 }
 
 @media(max-width:760px){html.mobile-nav-active[data-mobile-nav-mode=radial] #toast-root{transition:none!important}}
