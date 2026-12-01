@@ -9,6 +9,7 @@
       "perf/incremental-render-pass2-20261129": false,
       "feat/christmas-mode-20261130": false,
       "feat/voluntary-support-20261201": false,
+      "fix/support-sber-20261201": false,
       "feat/santa-progress-integrated-20261201": false
     }
   },

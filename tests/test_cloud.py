@@ -27,8 +27,9 @@ def db_setup():
         con.execute('CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY)')
         for migration in sorted((ROOT/'supabase/migrations').glob('*.sql')):
             con.execute(migration.read_text())
-        # Test-only additive migration. Never put this in the live migration chain.
-        con.execute((ROOT/'tests/santa_progress_migration.sql').read_text())
+        # Exact reviewed release-candidate SQL, only on the guarded disposable CI DB.
+        with con.transaction():
+            con.execute((ROOT/'docs/migrations/santa_gift_progress.up.sql').read_text())
         for uid in IDS.values():
             con.execute('INSERT INTO auth.users(id) VALUES(%s)', (uid,))
     yield
@@ -4178,13 +4179,14 @@ def test_winter_art_assets_versioning_and_cache(application):
         assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'
 
 
-def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
+@pytest.mark.parametrize('url', ['https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555', 'https://www.sberbank.ru/ru/choise_bank?requisiteNumber=79990000000&bankCode=100000000000'])
+def test_voluntary_support_fail_closed_and_qr(application, monkeypatch, url):
     from app import UI_VERSION
     from cloud import support
     import hashlib
     import struct
 
-    url='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
+    from html import escape
     key=support.qr_key(url)
     path='/api/support/qr/'+key
     client=application.test_client()
@@ -4196,7 +4198,7 @@ def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
     assert client.get(path).status_code==404
     monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','1')
     for bad in (url+'&phone=123',url+'#x',url.replace('https','http'),
-                url.replace('vtb.paymo.ru','vtb.paymo.ru.invalid'),'',url+'\n'):
+                url.replace('https://','https://invalid.example/'),'',url+'\n'):
         monkeypatch.setenv('SHURSH_SUPPORT_URL',bad)
         assert support.configured_url() is None
         assert 'shursh-support-url' not in client.get('/profile').get_data(as_text=True)
@@ -4204,7 +4206,7 @@ def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
     monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
     enabled=client.get('/')
     assert enabled.headers['Cache-Control']=='no-store'
-    assert f'<meta name="shursh-support-url" content="{url}">' in enabled.get_data(as_text=True)
+    assert f'<meta name="shursh-support-url" content="{escape(url)}">' in enabled.get_data(as_text=True)
     assert f'<meta name="shursh-support-qr" content="{path}">' in enabled.get_data(as_text=True)
     qr=client.get(path)
     assert qr.status_code==200 and qr.mimetype=='image/png'
@@ -4344,7 +4346,7 @@ def test_santa_progress_revoked_legacy_link_and_rls(application):
         assert call(member,'GET',f'/api/member/{eid}/roster').json['progress']['joined']==2
         with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
             assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.santa_gift_progress'::regclass").fetchone()[0]
-            for role in ('anon','authenticated'):
+            for role in ('anon','authenticated','service_role'):
                 for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
                     assert not con.execute("SELECT has_table_privilege(%s,'public.santa_gift_progress',%s)",(role,privilege)).fetchone()[0]
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -4360,6 +4362,41 @@ def test_santa_progress_revoked_legacy_link_and_rls(application):
                 assert con.execute('SELECT revision FROM public.santa_gift_progress WHERE participant_id=%s',(pid,)).fetchone()[0]==0
                 con.execute('DELETE FROM public.santa_gift_progress WHERE participant_id=%s',(pid,))
                 con.execute('RESET ROLE')
+    finally:
+        call(owner,'DELETE',base,{})
+
+
+def test_santa_progress_release_sql_rollback(application):
+    """Run actual release SQL only on the guarded disposable CI database."""
+    dsn=os.environ['SHURSH_DATABASE_URL']
+    cfg=conninfo_to_dict(dsn)
+    assert cfg.get('host') in ('localhost','127.0.0.1') and cfg.get('dbname')=='shursh_ci'
+    owner=login(application)
+    eid=call(owner,'POST','/api/santas',{'title':'Progress rollback probe'},201).json['id']
+    base=f'/api/santas/{eid}'
+    forward=(ROOT/'docs/migrations/santa_gift_progress.up.sql').read_text()
+    rollback=(ROOT/'docs/migrations/santa_gift_progress.down.sql').read_text()
+    class RestoreProbe(Exception):
+        pass
+    try:
+        with psycopg.connect(dsn) as con:
+            pid=con.execute('SELECT id FROM public.participants WHERE event_id=%s ORDER BY id LIMIT 1',(eid,)).fetchone()[0]
+            con.execute('INSERT INTO public.santa_gift_progress(participant_id) VALUES(%s)',(pid,))
+            with pytest.raises(psycopg.errors.RaiseException,match='is not empty'):
+                with con.transaction():
+                    con.execute(rollback)
+            assert con.execute('SELECT revision FROM public.santa_gift_progress WHERE participant_id=%s',(pid,)).fetchone()[0]==0
+            # All deletions and DDL below are within a savepoint that must roll back.
+            with pytest.raises(RestoreProbe):
+                with con.transaction():
+                    con.execute('DELETE FROM public.santa_gift_progress')
+                    con.execute(rollback)
+                    assert con.execute("SELECT to_regclass('public.santa_gift_progress')").fetchone()[0] is None
+                    con.execute(forward)
+                    assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.santa_gift_progress'::regclass").fetchone()[0]
+                    assert con.execute('SELECT count(*) FROM public.santa_gift_progress').fetchone()[0]==0
+                    raise RestoreProbe()
+            assert con.execute('SELECT revision FROM public.santa_gift_progress WHERE participant_id=%s',(pid,)).fetchone()[0]==0
     finally:
         call(owner,'DELETE',base,{})
 

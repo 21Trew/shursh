@@ -415,7 +415,7 @@ def frontend(route=''):
         support_url=support.configured_url()
         if support_url:
             html=html.replace('</head>',
-                f'<meta name="shursh-support-url" content="{support_url}">'
+                f'<meta name="shursh-support-url" content="{support_url.replace(chr(38), chr(38)+"amp;")}">'
                 f'<meta name="shursh-support-qr" content="/api/support/qr/{support.qr_key(support_url)}"></head>',1)
         reply=Response(html,mimetype='text/html')
         if fresh:

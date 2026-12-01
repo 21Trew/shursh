@@ -5157,14 +5157,14 @@ def test_compact_landscape_overlay_lanes(browser_https,engine):
 
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
-def test_voluntary_support_responsive_and_qr(browser_https,application,engine,monkeypatch):
-    """Real shell and shared modal; synthetic PAYMO UUID, no bank navigation."""
+@pytest.mark.parametrize('url', ['https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555', 'https://www.sberbank.ru/ru/choise_bank?requisiteNumber=79990000000&bankCode=100000000000'], ids=['paymo','sber'])
+def test_voluntary_support_responsive_and_qr(browser_https,application,engine,monkeypatch,url):
+    """Real shell and shared modal; synthetic PAYMO and Sber QR URLs, no bank navigation."""
     from io import BytesIO
     from PIL import Image
     import zxingcpp
     from test_cloud import login,call,IDS
 
-    url='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
     monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
     monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
     monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
@@ -5178,7 +5178,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
     if state['active']!='winter':
         state=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':state['revision']}).json['theme']
     sizes=((1440,900),(1024,768),(768,1024),(760,600),(430,932),(390,844),(360,640),(320,568),(844,390))
-    out=OUTPUT/'voluntary-support';out.mkdir(parents=True,exist_ok=True)
+    out=OUTPUT/'voluntary-support'/('sber' if 'sberbank.ru' in url else 'paymo');out.mkdir(parents=True,exist_ok=True)
     try:
         with sync_playwright() as play:
             browser=getattr(play,engine).launch(headless=True)
@@ -5441,6 +5441,30 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                         assert len(data['rows'])==5 and not any(r['clipped'] for r in data['rows']),data
                         assert all(r['h']>=44 for r in data['controls']),data
                         card.screenshot(path=str(out/f'{engine}-{theme}-{width}.png'),animations='disabled')
+                        if width==320:
+                            # The card is taller than the viewport. An element screenshot may
+                            # scroll its top under the fixed header; verify real scroll access.
+                            reachability={}
+                            for name,selector in (('mascot','.sp-mascot'),('last-step','.sp-step:last-child .sp-step-content')):
+                                target=card.locator(selector)
+                                probe=target.evaluate("""async el=>{
+                                  const header=document.querySelector('.site-header');
+                                  const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                                  for(let i=0;i<5;i++){
+                                    const y=el.getBoundingClientRect().top+scrollY-header.getBoundingClientRect().bottom-12;
+                                    window.scrollTo({top:Math.max(0,y),behavior:'instant'});
+                                    await settle();
+                                  }
+                                  const r=el.getBoundingClientRect(),h=header.getBoundingClientRect();
+                                  const hit=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
+                                  return {headerBottom:h.bottom,top:r.top,bottom:r.bottom,
+                                    headerFixed:['fixed','sticky'].includes(getComputedStyle(header).position)&&Math.abs(h.top)<=1&&h.bottom>0,
+                                    reachable:r.top>=h.bottom-1&&r.bottom<=innerHeight+1&&el.contains(hit)};
+                                }""")
+                                assert probe['headerFixed'] and probe['reachable'],(engine,theme,name,probe)
+                                reachability[name]=probe
+                                page.screenshot(path=str(out/f'{engine}-{theme}-{width}-header-{name}.png'),animations='disabled')
+                            data['headerReachability']=reachability
                         records.append({'theme':theme,**data})
                 assert not errors,errors
                 assert sum(m=='PATCH' and p==base+'/progress' for m,p in requests)==patch_count+2
