@@ -5153,3 +5153,146 @@ def test_compact_landscape_overlay_lanes(browser_https,engine):
                 finally:ctx.close()
         finally:browser.close()
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_santa_game_progress_real_app_polling_and_themes(browser_https,application,engine,monkeypatch):
+    """Real game renderer, auth cookies, PATCH and scheduled roster polling."""
+    from test_cloud import call,login,IDS
+    from cloud import db
+    from uuid import uuid4
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    owner=login(application)
+    member=login(application,'other@example.test')
+    uid=IDS['owner@example.test']
+    theme_path=f'/api/admin/users/{uid}/themes'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+    eid=call(owner,'POST','/api/santas',{'title':'Прогресс '+uuid4().hex[:8]},201).json['id']
+    base=f'/api/santas/{eid}'
+    member_base=f'/api/member/{eid}'
+    key=call(owner,'GET',base).json['event']['invite_key']
+    call(member,'POST',f'/api/invites/{key}/join',{'name':'Участник'},201)
+    call(owner,'POST',base+'/participants',{'name':'Гость'},201)
+    call(owner,'POST',base+'/draw',{})
+    call(owner,'PATCH',theme_path,{'theme':'winter','enabled':True,'revision':0})
+    call(owner,'PATCH','/api/profile/theme',{'theme':'base','revision':1})
+    out=OUTPUT/'santa-game-progress';out.mkdir(parents=True,exist_ok=True)
+    records=[]
+    try:
+        with sync_playwright() as play:
+            browser=getattr(play,engine).launch(headless=True)
+            ctx=browser.new_context(viewport={'width':1440,'height':900},
+                ignore_https_errors=True,service_workers='block',reduced_motion='reduce')
+            try:
+                page=ctx.new_page()
+                page.set_default_timeout(15000)
+                errors=[];requests=[]
+                page.on('pageerror',lambda e:errors.append(str(e)))
+                page.on('request',lambda r:requests.append((r.method,urlsplit(r.url).path)))
+                page.goto(browser_https+'/')
+                browser_login(page)
+                cookie=page.locator('.cookie-notice button')
+                if cookie.is_visible():cookie.click()
+                page.goto(browser_https+f'/santa/{eid}')
+                card=page.locator('[data-santa-progress]')
+                expect(card).to_be_visible()
+                expect(card.locator('.steps>li')).to_have_count(5)
+                expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Рассказали о своих желаниях')
+                assert card.locator('[data-render-key="progress-joined"] .count b').inner_text()=='—'
+                sent=page.locator('[data-santa-progress-action="sent"]')
+                received=page.locator('[data-santa-progress-action="received"]')
+                expect(sent).to_have_attribute('aria-disabled','true')
+                expect(received).to_have_attribute('aria-disabled','false')
+                expect(sent).to_have_attribute('aria-pressed','false')
+                page.locator('[data-action="reveal"]').click()
+                expect(sent).to_have_attribute('aria-disabled','false')
+                expect(card.locator('[data-render-key="progress-revealed"] .track')).to_have_attribute('aria-valuenow','1')
+                page.evaluate("""()=>{
+                  window.__progressRefs={main:document.querySelector('#page-view>main'),
+                    card:document.querySelector('[data-santa-progress]'),
+                    img:document.querySelector('[data-santa-progress] img'),
+                    roster:document.querySelector('[data-santa-roster]'),
+                    controls:document.querySelector('[data-santa-progress-controls]'),
+                    sent:document.querySelector('[data-santa-progress-action=sent]'),
+                    chat:document.querySelector('#game-chat-input')};
+                }""")
+                patch_count=sum(m=='PATCH' and p==base+'/progress' for m,p in requests)
+                detail_count=sum(m=='GET' and p==base for m,p in requests)
+                sent.focus()
+                sent.press('Space')
+                expect(sent).to_have_attribute('aria-pressed','true')
+                expect(sent).to_have_attribute('aria-disabled','false')
+                expect(card.locator('[data-render-key="progress-sent"] .track')).to_have_attribute('aria-valuenow','1')
+                assert page.evaluate('document.activeElement===window.__progressRefs.sent')
+                sent.click()
+                expect(sent).to_have_attribute('aria-pressed','false')
+                expect(sent).to_have_attribute('aria-disabled','false')
+                expect(card.locator('[data-render-key="progress-sent"] .track')).to_have_attribute('aria-valuenow','0')
+                assert sum(m=='PATCH' and p==base+'/progress' for m,p in requests)==patch_count+2
+                assert sum(m=='GET' and p==base for m,p in requests)==detail_count
+                chat=page.locator('#game-chat-input')
+                chat.fill('Черновик не должен исчезнуть')
+                chat.focus()
+                page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                before_scroll=page.evaluate('scrollY')
+                poll_count=sum(m=='GET' and p==base+'/roster' for m,p in requests)
+                # Same roster signature, changed aggregate. Wait for the real
+                # scheduler, not a manually called refresh or a mocked response.
+                changed=call(member,'PATCH',member_base+'/progress',{'field':'received','value':True,'revision':0}).json
+                assert changed['progress']['received']==1 and changed['progress']['sent']==0
+                expect(card.locator('[data-render-key="progress-received"] .track')).to_have_attribute('aria-valuenow','1',timeout=70000)
+                assert sum(m=='GET' and p==base+'/roster' for m,p in requests)>poll_count
+                assert page.evaluate("""()=>{const r=window.__progressRefs;
+                  return r.main===document.querySelector('#page-view>main')&&r.card===document.querySelector('[data-santa-progress]')&&
+                    r.img===document.querySelector('[data-santa-progress] img')&&r.roster===document.querySelector('[data-santa-roster]')&&
+                    r.controls===document.querySelector('[data-santa-progress-controls]')&&r.sent===document.querySelector('[data-santa-progress-action=sent]')&&
+                    r.chat===document.querySelector('#game-chat-input')&&document.activeElement===r.chat;
+                }""")
+                expect(chat).to_have_value('Черновик не должен исчезнуть')
+                assert abs(page.evaluate('scrollY')-before_scroll)<=2
+                expect(received).to_have_attribute('aria-pressed','false')
+                expect(received).to_have_attribute('aria-disabled','false')
+                # Snapshot original app geometry under both account-owned themes.
+                for theme in ('base','winter'):
+                    if theme=='winter':
+                        reply=page.evaluate("""async()=>await api('/api/profile/theme',{method:'PATCH',body:{theme:'winter',revision:2}})""")
+                        assert reply['theme']['active']=='winter'
+                        expect(page.locator('html')).to_have_attribute('data-christmas','')
+                    else:
+                        assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
+                    for width,height in ((320,568),(390,844),(1440,900)):
+                        page.set_viewport_size({'width':width,'height':height})
+                        page.evaluate("""async()=>{
+                          await document.fonts.ready;
+                          await document.querySelector('[data-santa-progress] img').decode();
+                          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                        }""")
+                        data=card.evaluate("""el=>{
+                          const image=el.querySelector('img'),mascot=el.querySelector('.mascot'),summary=el.querySelector('.summary');
+                          const b=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}};
+                          const a=b(mascot),c=b(summary),box=b(el);
+                          const overlap=Math.min(a.right,c.right)-Math.max(a.x,c.x)>.5&&Math.min(a.bottom,c.bottom)-Math.max(a.y,c.y)>.5;
+                          const rows=[...el.querySelectorAll('.step-content')].map(e=>({clipped:e.scrollWidth>e.clientWidth+1,box:b(e)}));
+                          return {width:innerWidth,height:innerHeight,card:box,mascot:a,summary:c,overlap,
+                            imageWidth:image.naturalWidth,imageHeight:image.naturalHeight,rows,
+                            overflow:document.documentElement.scrollWidth-innerWidth,
+                            controls:[...document.querySelectorAll('[data-santa-progress-action]')].map(b)};
+                        }""")
+                        assert data['imageWidth']==1254 and data['imageHeight']==1254,data
+                        assert not data['overlap'] and data['overflow']<=2,data
+                        assert len(data['rows'])==5 and not any(r['clipped'] for r in data['rows']),data
+                        assert all(r['h']>=44 for r in data['controls']),data
+                        card.screenshot(path=str(out/f'{engine}-{theme}-{width}.png'),animations='disabled')
+                        records.append({'theme':theme,**data})
+                assert not errors,errors
+                assert sum(m=='PATCH' and p==base+'/progress' for m,p in requests)==patch_count+2
+            finally:
+                ctx.close()
+                browser.close()
+        (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+    finally:
+        call(owner,'DELETE',base,{})
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
