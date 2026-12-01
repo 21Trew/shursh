@@ -5331,7 +5331,7 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                 expect(card).to_be_visible()
                 expect(card.locator('.sp-steps>li')).to_have_count(5)
                 expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Рассказали о своих желаниях')
-                assert card.locator('[data-render-key="progress-joined"] .count b').inner_text()=='—'
+                assert card.locator('[data-render-key="progress-joined"] .sp-count b').inner_text()=='—'
                 sent=page.locator('[data-santa-progress-action="sent"]')
                 received=page.locator('[data-santa-progress-action="received"]')
                 expect(sent).to_have_attribute('aria-disabled','true')
@@ -5418,6 +5418,10 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                           });
                           const isolated=timeline.length===5&&
                             !el.querySelector('.steps,.step,.mascot,.summary,.step-content,.step-icon,.step-head,.step-sub,.track,.percent,.count,.done,.unknown');
+                          const wordPolicy=timeline.every(step=>{
+                            const s=getComputedStyle(step.querySelector('strong'));
+                            return s.overflowWrap==='normal'&&s.wordBreak==='normal'&&s.hyphens==='none';
+                          });
                           const brokenWords=[];
                           for(const step of timeline){
                             const text=step.querySelector('strong').firstChild;
@@ -5426,14 +5430,14 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                               if(new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size>1)brokenWords.push(match[0]);
                             }
                           }
-                          return {width:innerWidth,height:innerHeight,card:box,mascot:a,summary:c,overlap,columns,ordered,unpadded,isolated,brokenWords,
+                          return {width:innerWidth,height:innerHeight,card:box,mascot:a,summary:c,overlap,columns,ordered,unpadded,isolated,wordPolicy,brokenWords,
                             imageWidth:image.naturalWidth,imageHeight:image.naturalHeight,rows,
                             overflow:document.documentElement.scrollWidth-innerWidth,
                             controls:[...document.querySelectorAll('[data-santa-progress-action]')].map(b)};
                         }""")
                         assert data['imageWidth']==1254 and data['imageHeight']==1254,data
                         assert not data['overlap'] and data['overflow']<=2,data
-                        assert data['columns']==1 and data['ordered'] and data['unpadded'] and data['isolated'] and not data['brokenWords'],data
+                        assert data['columns']==1 and data['ordered'] and data['unpadded'] and data['isolated'] and data['wordPolicy'] and not data['brokenWords'],data
                         assert len(data['rows'])==5 and not any(r['clipped'] for r in data['rows']),data
                         assert all(r['h']>=44 for r in data['controls']),data
                         card.screenshot(path=str(out/f'{engine}-{theme}-{width}.png'),animations='disabled')
