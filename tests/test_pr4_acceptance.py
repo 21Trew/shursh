@@ -5213,6 +5213,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             expect(page.locator('html')).to_have_attribute('data-christmas','')
                             page.evaluate("nav('/profile')")
                             expect(page.locator('.profile-support')).to_be_visible()
+                            expect(page.locator('.profile-support h2')).to_have_text('сделать доброе дело')
                             trigger=page.locator('.profile-support [data-action="support-project"]')
                         else:
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
@@ -5221,6 +5222,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                         trigger.click()
                         dialog=page.locator('.support-modal')
                         expect(dialog).to_be_visible()
+                        expect(dialog).to_have_attribute('aria-label','сделать доброе дело')
                         expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
                         expect(dialog.locator('.support-bank-link')).to_have_attribute('rel','noopener noreferrer')
                         assert 'Через Сбер или Т-Банк' not in dialog.inner_text()
@@ -5284,3 +5286,137 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
             call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':now['revision']})
         elif now['active']!=prior['active']:
             call(member,'PATCH','/api/profile/theme',{'theme':prior['active'],'revision':now['revision']})
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_managed_support_admin_preview_save_and_disable(browser_https,application,engine,monkeypatch):
+    from cloud import db
+    from io import BytesIO
+    from PIL import Image
+    import zxingcpp
+    monkeypatch.setenv('SHURSH_SUPPORT_MANAGED','1')
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    url='https://donate.example.org/pay?ref='+'0123456789abcdef'*9
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM site_support_settings')
+    try:
+        with sync_playwright() as play:
+            browser=getattr(play,engine).launch(headless=True)
+            context=browser.new_context(ignore_https_errors=True,viewport={'width':390,'height':844},reduced_motion='reduce',service_workers='block',device_scale_factor=1)
+            external=[]
+            def guard(route):
+                if urlsplit(route.request.url).hostname not in ('localhost','127.0.0.1'):
+                    external.append(urlsplit(route.request.url).hostname)
+                    route.abort()
+                else:
+                    route.continue_()
+            context.route('**/*',guard)
+            try:
+                page=context.new_page()
+                page.goto(browser_https+'/')
+                expect(page.locator('.hero-copy h1')).to_be_visible()
+                expect(page.locator('.footer-support')).to_be_hidden()
+                cookie=page.locator('.cookie-notice button')
+                if cookie.is_visible():cookie.click()
+                browser_login(page,'owner@example.test')
+                page.evaluate("nav('/admin')")
+                entry=page.locator('.admin-hub-support')
+                expect(entry).to_be_visible()
+                entry.click()
+                form=page.locator('#admin-support-form')
+                expect(form).to_be_visible()
+                form.locator('[name=provider]').fill('Example')
+                form.locator('[name=url]').fill(url)
+                form.locator('[data-support-preview]').click()
+                img=form.locator('[data-support-preview-result] img')
+                expect(img).to_be_visible()
+                page.evaluate("()=>document.querySelector('[data-support-preview-result] img').decode()")
+                with Image.open(BytesIO(img.screenshot(animations='disabled'))) as image:
+                    assert any(code.text==url for code in zxingcpp.read_barcodes(image))
+                form.locator('[name=enabled]').check(force=True)
+                form.locator('[name=confirmed_public]').check(force=True)
+                form.locator('[name=current_password]').fill('valid-password')
+                form.locator('[type=submit]').click()
+                footer=page.locator('.footer-support')
+                expect(footer).to_be_visible()
+                page.evaluate("nav('/profile')")
+                trigger=page.locator('.profile-support [data-action="support-project"]')
+                expect(trigger).to_be_visible()
+                trigger.scroll_into_view_if_needed()
+                expect(page.locator('.profile-support h2')).to_have_text('сделать доброе дело')
+                # Hold the real public config request; a later modal must not be overwritten.
+                page.evaluate("""()=>{
+                    window.__supportOriginalFetch=window.fetch.bind(window);
+                    window.fetch=(input,init)=>input==='/api/support/config'&&window.__holdSupport?
+                        new Promise(resolve=>{window.__releaseSupport=()=>resolve(window.__supportOriginalFetch(input,init))}):
+                        window.__supportOriginalFetch(input,init);
+                    window.__holdSupport=true;
+                }""")
+                trigger.click()
+                page.wait_for_function("typeof window.__releaseSupport==='function'")
+                page.evaluate("modal({title:'Контрольный диалог',content:'<p>Проверка</p>'})")
+                control=page.get_by_role('dialog',name='Контрольный диалог')
+                expect(control).to_be_visible()
+                page.evaluate("""async()=>{
+                    const pending=supportConfigPending;
+                    window.__holdSupport=false;
+                    window.__releaseSupport();
+                    await pending;
+                    await new Promise(requestAnimationFrame);
+                    window.fetch=window.__supportOriginalFetch;
+                }""")
+                expect(control).to_be_visible()
+                expect(page.locator('.support-modal')).to_have_count(0)
+                control.locator('.modal-close').click()
+                expect(control).to_have_count(0)
+                # Out-of-order public reads must join the latest result, not return old data.
+                result=page.evaluate("""async()=>{
+                    const original=window.fetch;
+                    const responders=[];
+                    window.fetch=(input,init)=>input==='/api/support/config'?
+                        new Promise(resolve=>responders.push(resolve)):original(input,init);
+                    const current=supportConfig;
+                    try{
+                        const first=refreshSupportConfig({force:true}),second=refreshSupportConfig({force:true});
+                        let done=false;
+                        void first.then(()=>{done=true});
+                        const stale={enabled:true,url:'https://stale.example.org/pay',qr:current.qr,modules:current.modules};
+                        responders[0](new Response(JSON.stringify(stale),{status:200}));
+                        await new Promise(resolve=>setTimeout(resolve,30));
+                        const premature=done;
+                        responders[1](new Response(JSON.stringify({enabled:true,...current}),{status:200}));
+                        const [a,b]=await Promise.all([first,second]);
+                        return {premature,first:a.url,second:b.url,current:supportConfig.url};
+                    }finally{window.fetch=original;}
+                }""")
+                assert result=={'premature':False,'first':url,'second':url,'current':url},result
+                trigger.click()
+                dialog=page.locator('.support-modal')
+                expect(dialog).to_be_visible()
+                expect(dialog).to_have_attribute('aria-label','сделать доброе дело')
+                expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
+                frame=dialog.locator('.support-qr-frame')
+                frame.scroll_into_view_if_needed()
+                page.evaluate("()=>document.querySelector('.support-qr-frame img').decode()")
+                with Image.open(BytesIO(frame.screenshot(animations='disabled'))) as image:
+                    assert any(code.text==url for code in zxingcpp.read_barcodes(image))
+                out=OUTPUT/'managed-support';out.mkdir(parents=True,exist_ok=True)
+                page.screenshot(path=str(out/f'{engine}-dense-mobile.png'),animations='disabled')
+                dialog.locator('.modal-close').click()
+                expect(dialog).to_have_count(0)
+                page.evaluate("nav('/admin/support')")
+                expect(form.locator('[name=enabled]')).to_be_checked()
+                form.locator('[name=enabled]').uncheck(force=True)
+                form.locator('[name=confirmed_public]').check(force=True)
+                form.locator('[name=current_password]').fill('valid-password')
+                form.locator('[type=submit]').click()
+                expect(footer).to_be_hidden()
+                assert not external,external
+            finally:
+                context.close()
+                browser.close()
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM site_support_settings')

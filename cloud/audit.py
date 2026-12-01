@@ -10,9 +10,9 @@ CATEGORIES={
  'organized':("SELECT e.id,e.title,e.created_at,e.status FROM santa_events e WHERE e.owner_id=? ORDER BY e.id DESC",),
  'joined':("SELECT e.id,e.title,p.created_at,e.status FROM participants p JOIN santa_events e ON e.id=p.event_id WHERE p.user_id=? ORDER BY p.id DESC",),
 }
-IMPORTANT_EVENTS=frozenset(('auth.confirmed','auth.sessions_revoked','wishlist.deleted','gift.deleted','santa.created','santa.deleted','santa.drawn','santa.finished','santa.photo_deleted','feedback.created','feedback.updated','invite.revoked','admin.user_details','admin.visibility_changed','admin.visibility_rejected','admin.theme_access_changed'))
+IMPORTANT_EVENTS=frozenset(('auth.confirmed','auth.sessions_revoked','wishlist.deleted','gift.deleted','santa.created','santa.deleted','santa.drawn','santa.finished','santa.photo_deleted','feedback.created','feedback.updated','invite.revoked','admin.user_details','admin.visibility_changed','admin.visibility_rejected','admin.theme_access_changed','admin.support_settings_changed','admin.support_settings_rejected'))
 # Keep administrator access to sensitive details and account-security events.
-IMPORTANT_SQL="(a.event IN ('auth.confirmed','auth.sessions_revoked','wishlist.deleted','gift.deleted','santa.created','santa.deleted','santa.drawn','santa.finished','santa.photo_deleted','feedback.created','feedback.updated','invite.revoked','admin.user_details','admin.visibility_changed','admin.visibility_rejected','admin.theme_access_changed') OR (a.audience='admins' AND a.event='auth.login'))"
+IMPORTANT_SQL="(a.event IN ('auth.confirmed','auth.sessions_revoked','wishlist.deleted','gift.deleted','santa.created','santa.deleted','santa.drawn','santa.finished','santa.photo_deleted','feedback.created','feedback.updated','invite.revoked','admin.user_details','admin.visibility_changed','admin.visibility_rejected','admin.theme_access_changed','admin.support_settings_changed','admin.support_settings_rejected') OR (a.audience='admins' AND a.event='auth.login'))"
 MUTATIONS=(
  ('POST',r'/api/lists','wishlist.created'),
  ('PATCH',r'/api/lists/(\d+)','wishlist.updated'),
