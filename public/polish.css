@@ -1298,7 +1298,7 @@ html.pwa-install-available .pwa-install{display:inline-flex;align-items:center;m
  /* Reserve a horizontal lane for the fixed 48px back-to-top control.
     The footer link remains reachable at every scroll position, including PWA. */
  .scroll-to-top{right:max(15px,env(safe-area-inset-right))}
- .footer-credit{--footer-scroll-top-lane:calc(48px + max(15px,env(safe-area-inset-right)) + 10px);max-width:calc(100% - var(--footer-scroll-top-lane));margin-inline-end:var(--footer-scroll-top-lane)}
+ .footer-credit{--footer-scroll-top-lane:calc(48px + max(15px,env(safe-area-inset-right)) + 10px);box-sizing:border-box;max-width:100%;padding-inline-end:var(--footer-scroll-top-lane)}
  .page{padding-block:16px 28px}
  .page-hero{margin-bottom:16px}
  .dashboard-page{padding-block:18px 28px}
