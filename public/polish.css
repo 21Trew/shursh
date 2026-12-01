@@ -1543,7 +1543,6 @@ html[data-christmas] #app .hero .hero-stage::after{content:"";position:absolute;
 html[data-christmas] #app .hero .hero-stage .hero-layer{visibility:hidden;animation:none!important}
 html[data-christmas] #app .hero .tiny-bubble{background:#fff5eb;color:#563944;border-color:#e9d7c8;box-shadow:0 3px 12px rgba(25,20,39,.2)}
 html[data-christmas] #app .dashboard-welcome .welcome-name{color:var(--winter-gold)}
-html[data-christmas] #app .dashboard-welcome-art{background:var(--winter-hero) center/contain no-repeat;border-radius:14px}
 html[data-christmas] #app .dashboard-welcome-art>.service-art{visibility:hidden}
 html[data-christmas] #app .dashboard-welcome .dashboard-new-list{background:#fff4e9!important;border-color:#ead4c3!important;color:#49313b!important}
 html[data-christmas] #app .dashboard-welcome .dashboard-new-list:hover{background:#f2dfd1!important}
@@ -1591,12 +1590,11 @@ html[data-christmas] #app .footer::before{content:"";position:absolute;inset:0;z
  html[data-christmas] #app :is(.page-hero,.social-page-heading){border-radius:19px}
  html[data-christmas] #app :is(.hero,.dashboard-welcome,.page-hero,.social-page-heading)::after{background-size:87px auto,106px auto;background-position:right 10px top -1px,right -18px bottom -10px}
  html[data-christmas] #app .dashboard-welcome{border-radius:22px}
- html[data-christmas] #app .dashboard-welcome-art{background:var(--winter-dashboard) center 50%/cover no-repeat;border-radius:13px;box-shadow:none}
  html[data-christmas] #app .profile-emoji::after{top:-10px;height:37px;max-width:45px}
  html[data-christmas] #modal-root .modal-fixed-header{background-size:auto,82px auto}
  .theme-choices{gap:8px}.theme-choices .theme-choice{font-size:13px;padding:7px}.theme-choices .theme-choice::before{height:55px}
 }
-@media(max-width:360px){html[data-christmas] #app .dashboard-welcome-art{background-size:cover} .theme-choices .theme-choice{font-size:12px}}
+@media(max-width:360px){.theme-choices .theme-choice{font-size:12px}}
 @media(prefers-reduced-motion:reduce){html[data-christmas] #app :is(.hero,.dashboard-welcome,.page-hero,.social-page-heading)::before{animation:none;transform:none}.theme-choice{transition:none}}
 
 /* Winter Evening Magic: composition refinement. Keep artwork in dedicated
