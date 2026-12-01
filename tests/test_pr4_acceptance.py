@@ -5153,3 +5153,134 @@ def test_compact_landscape_overlay_lanes(browser_https,engine):
                 finally:ctx.close()
         finally:browser.close()
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_voluntary_support_responsive_and_qr(browser_https,application,engine,monkeypatch):
+    """Real shell and shared modal; synthetic PAYMO UUID, no bank navigation."""
+    from io import BytesIO
+    from PIL import Image
+    import zxingcpp
+    from test_cloud import login,call,IDS
+
+    url='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
+    monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    path='/api/admin/users/'+str(IDS['other@example.test'])+'/themes'
+    prior=call(manager,'GET',path).json['theme']
+    state=prior
+    if 'winter' not in state['available']:
+        state=call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':state['revision']}).json['theme']
+    if state['active']!='winter':
+        state=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':state['revision']}).json['theme']
+    sizes=((1440,900),(1024,768),(768,1024),(760,600),(430,932),(390,844),(360,640),(320,568),(844,390))
+    out=OUTPUT/'voluntary-support';out.mkdir(parents=True,exist_ok=True)
+    try:
+        with sync_playwright() as play:
+            browser=getattr(play,engine).launch(headless=True)
+            try:
+                for theme in ('base','winter'):
+                    context=browser.new_context(ignore_https_errors=True,viewport={'width':1440,'height':900},
+                        reduced_motion='reduce',service_workers='block',device_scale_factor=1)
+                    external=[]
+                    errors=[]
+                    def guard(route):
+                        if urlsplit(route.request.url).hostname not in ('localhost','127.0.0.1'):
+                            external.append(urlsplit(route.request.url).hostname)
+                            route.abort()
+                        else:
+                            route.continue_()
+                    context.route('**/*',guard)
+                    try:
+                        page=context.new_page()
+                        page.on('pageerror',lambda err:errors.append(str(err)))
+                        if theme=='base':
+                            page.goto(browser_https+'/')
+                            expect(page.locator('.hero-copy h1')).to_be_visible()
+                            expect(page.locator('[data-action="support-project"]')).to_have_count(0)
+                            assert url not in page.content()
+                        monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','1')
+                        page.goto(browser_https+'/')
+                        expect(page.locator('.hero-copy h1')).to_be_visible()
+                        cookie=page.locator('.cookie-notice button')
+                        if cookie.is_visible():cookie.click()
+                        if theme=='winter':
+                            browser_login(page,'other@example.test')
+                            expect(page.locator('html')).to_have_attribute('data-christmas','')
+                            page.evaluate("nav('/profile')")
+                            expect(page.locator('.profile-support')).to_be_visible()
+                            trigger=page.locator('.profile-support [data-action="support-project"]')
+                        else:
+                            assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
+                            trigger=page.locator('.footer-support')
+                        trigger.scroll_into_view_if_needed()
+                        trigger.click()
+                        dialog=page.locator('.support-modal')
+                        expect(dialog).to_be_visible()
+                        expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
+                        expect(dialog.locator('.support-bank-link')).to_have_attribute('rel','noopener noreferrer')
+                        assert 'Через Сбер или Т-Банк' not in dialog.inner_text()
+                        assert not dialog.locator('input').count()
+                        expect(dialog.locator('.modal-close')).to_be_focused()
+                        page.keyboard.press('Shift+Tab')
+                        expect(dialog.locator('.support-bank-link')).to_be_focused()
+                        page.keyboard.press('Tab')
+                        expect(dialog.locator('.modal-close')).to_be_focused()
+                        page.evaluate("document.fonts.ready")
+                        for width,height in sizes:
+                            page.set_viewport_size({'width':width,'height':height})
+                            page.evaluate("()=>Promise.all([...document.querySelectorAll('.support-modal img')].map(i=>i.decode()))")
+                            layout=dialog.evaluate("""d=>{
+                                const r=e=>{const b=e.getBoundingClientRect();return [b.x,b.y,b.right,b.bottom,b.width,b.height]};
+                                const q=s=>d.querySelector(s), b=q('.modal-scroll-area');
+                                b.scrollTop=0;
+                                return {d:r(d),h:r(q('.modal-fixed-header')),b:r(b),f:r(q('.modal-fixed-footer')),
+                                c:r(q('.support-bank-link')),overflow:b.scrollWidth-b.clientWidth,
+                                cols:getComputedStyle(q('.support-grid')).gridTemplateColumns.split(' ').length,
+                                qr:q('.support-qr-frame img').naturalWidth,mascot:q('.support-mascot').naturalWidth};
+                            }""")
+                            assert layout['overflow']<=1 and layout['d'][0]>=-1 and layout['d'][2]<=width+1,layout
+                            assert layout['d'][1]>=-1 and layout['d'][3]<=height+1,layout
+                            assert layout['h'][3]<=layout['b'][1]+1 and layout['b'][3]<=layout['f'][1]+1,layout
+                            assert layout['c'][5]>=44 and layout['c'][3]<=layout['d'][3]+1,layout
+                            assert layout['cols']==(1 if width<=359 else 2) and layout['qr']==588 and layout['mascot']==1448,layout
+                            frame=dialog.locator('.support-qr-frame')
+                            frame.scroll_into_view_if_needed()
+                            with Image.open(BytesIO(frame.screenshot(animations='disabled'))) as image:
+                                assert any(code.text==url for code in zxingcpp.read_barcodes(image)),(engine,theme,width,height)
+                            if width in (1440,390,320):
+                                page.screenshot(path=str(out/f'{engine}-{theme}-{width}.png'),animations='disabled')
+                        page.set_viewport_size({'width':390,'height':844})
+                        page.evaluate("""()=>{window.__supportHref=null;document.querySelector('.support-bank-link').addEventListener('click',e=>{e.preventDefault();window.__supportHref=e.currentTarget.href},{once:true});}""")
+                        dialog.locator('.support-bank-link').click()
+                        assert page.evaluate('window.__supportHref')==url
+                        page.keyboard.press('Escape')
+                        expect(dialog).to_have_count(0)
+                        expect(trigger).to_be_focused()
+                        if theme=='winter':
+                            for route,selector in (('/',' .dashboard-welcome'),('/lists','.wishlists-page'),('/santas','.santa-actions-row'),('/friends','.social-page')):
+                                page.evaluate("p=>nav(p)",route)
+                                expect(page.locator(selector.strip()).first).to_be_visible()
+                                expect(page.locator('html')).to_have_attribute('data-christmas','')
+                                footer=page.locator('.footer-support')
+                                footer.scroll_into_view_if_needed()
+                                footer.click()
+                                expect(dialog).to_be_visible()
+                                expect(dialog.locator('.support-mascot')).to_be_visible()
+                                dialog.locator('.modal-close').click()
+                                expect(dialog).to_have_count(0)
+                        assert not external and not errors,(external,errors)
+                    finally:
+                        context.close()
+            finally:
+                browser.close()
+    finally:
+        now=call(manager,'GET',path).json['theme']
+        if 'winter' not in prior['available'] and 'winter' in now['available']:
+            call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':now['revision']})
+        elif now['active']!=prior['active']:
+            call(member,'PATCH','/api/profile/theme',{'theme':prior['active'],'revision':now['revision']})
