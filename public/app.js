@@ -276,8 +276,25 @@ function cacheableOwnerRead(path){
   path==='/api/profile/me'||
   /^\/api\/(?:lists|santas)\/\d+$/.test(path));
 }
+let ownerLogoutPending=null;
 function resetOwnerSession(){
+ // A revoked session read may race the successful logout response. Let the
+ // explicit logout finish its route transition instead of reopening login
+ // on the protected route and invalidating the pending POST's epoch.
+ if(ownerLogoutPending){ownerLogoutPending.resetRequested=true;return;}
  clearOwnerDataCache();currentUser=null;renderStarted=false;closeModal({immediate:true});loading();void render();
+}
+async function logoutOwner(){
+ if(ownerLogoutPending)return;
+ const pending={resetRequested:false};ownerLogoutPending=pending;
+ try{
+  await api('/api/logout',{method:'POST',body:{}});
+  clearPendingGameClaim();clearOwnerDataCache();currentUser=null;
+  closeModal({immediate:true});broadcastSessionChange();nav('/',{force:true});notice('Ты вышел из аккаунта');
+ }finally{
+  ownerLogoutPending=null;
+  if(pending.resetRequested&&currentUser)resetOwnerSession();
+ }
 }
 function verifyOwnerViewer(response,identity){
  // Local standalone server does not supply the cloud UI/version header.
@@ -2959,7 +2976,7 @@ async function dispatch(action,el){const epoch=toastRouteEpoch;try{
  }
  if(action==='connect-game'){connectGameModal();return;}
  if(action==='reset-preview'){window.SHURSH_PREVIEW_RESET?.();return;}
- if(action==='logout'){await api('/api/logout',{method:'POST',body:{}});clearPendingGameClaim();clearOwnerDataCache();currentUser=null;broadcastSessionChange();nav('/',{force:true});notice('Ты вышел из аккаунта');}
+ if(action==='logout'){await logoutOwner();}
  if(action==='demo-login'){const r=await api('/api/demo-login',{method:'POST',body:{}});currentUser=r.user;closeModal();nav('/lists');notice('Демо-аккаунт открыт');}
  if(action==='sample-list'){if(!isDemo){listModal();return;}if(!currentUser){const r=await api('/api/demo-login',{method:'POST',body:{}});currentUser=r.user;}const {lists}=await api('/api/lists');if(lists.length)nav(`/w/${lists[lists.length-1].share_key}`);else nav('/lists');}
  if(action==='copy')await clipboard(el.dataset.url);

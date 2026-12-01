@@ -225,7 +225,7 @@ function gameGiftModal(edit=null){
 }
 function setupSantaBoard(state){
  const grid=document.querySelector('.santa-detail-layout');if(!grid||!grid.parentElement)return;
- const main=grid.parentElement,defaultOrder=['progress','participants','event','wishes','exclusions','recipient','memory','link','chat'];
+ const main=grid.parentElement,defaultOrder=['progress','participants','event','memory','wishes','exclusions','recipient','link','chat'];
  const cards=new Map([...main.querySelectorAll('[data-santa-block]')].map(card=>[card.dataset.santaBlock,card]));
  if(!cards.has('participants')||!cards.has('progress'))return;
  const order=defaultOrder.filter(id=>cards.has(id)),wideDefault=order.filter(id=>id==='progress'||id==='chat');

@@ -1948,7 +1948,8 @@ def test_chat_marker_exclusive_across_resolutions_and_pointer_types(browser_http
                                     tab.click()
                                 # Inactive brushes disappear immediately, even
                                 # before the new selected brush finishes drawing.
-                                expect(page.locator('#game-chat [aria-pressed="true"]')).to_have_count(1)
+                                expect(page.locator('#game-chat [data-chat-room][aria-pressed="true"]')).to_have_count(1)
+                                expect(tab).to_have_attribute('aria-pressed','true')
                                 assert tabs.evaluate_all("""bs=>bs.filter(b=>b.getAttribute('aria-pressed')!=='true').every(b=>getComputedStyle(b,'::before').content==='none')""")
                                 page.wait_for_function(marker_visible,arg=room)
                                 expect(page.locator('.game-chat-messages')).to_contain_text('Marker '+room)
@@ -3874,6 +3875,45 @@ def test_photo_fallback_and_adaptive_santa_layout(browser_https,engine):
             page.set_viewport_size({'width':390,'height':844})
             expect(page.locator('[data-santa-board]>#game-chat')).to_have_count(1)
             expect(page.locator('#game-chat input')).to_have_value('черновик')
+            if engine=='chromium':
+                # Native touch input on the existing isolated board fixture.
+                page.set_viewport_size({'width':390,'height':1000})
+                page.locator('[data-board-edit]').click()
+                page.evaluate("""()=>{window.__boardTouchNode=document.querySelector('#game-chat input');
+                  window.__boardTouchTypes=[];
+                  document.addEventListener('pointerdown',e=>window.__boardTouchTypes.push(e.pointerType),true);
+                }""")
+                source=page.locator('[data-board-handle="event"]')
+                target=page.locator('[data-santa-block="participants"]')
+                target.evaluate("""async el=>{
+                  for(let i=0;i<3;i++){
+                    const bottom=document.querySelector('.site-header').getBoundingClientRect().bottom;
+                    scrollTo({top:Math.max(0,scrollY+el.getBoundingClientRect().top-bottom-20),behavior:'instant'});
+                    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                  }
+                }""")
+                a=source.bounding_box();b=target.bounding_box()
+                assert a and b
+                x=a['x']+a['width']/2;y=a['y']+a['height']/2
+                tx=b['x']+b['width']/2;ty=b['y']+b['height']/2
+                assert page.evaluate("""([x,y,tx,ty])=>document.elementFromPoint(x,y)?.closest('[data-board-handle="event"]')&&document.elementFromPoint(tx,ty)?.closest('[data-santa-block="participants"]')!==null""",[x,y,tx,ty])
+                client=page.context.new_cdp_session(page)
+                try:
+                    client.send('Emulation.setTouchEmulationEnabled',{'enabled':True,'maxTouchPoints':1})
+                    client.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
+                    for i in range(1,13):
+                        client.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+(tx-x)*i/12,'y':y+(ty-y)*i/12}]})
+                    client.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+                    page.wait_for_function("""()=>{const ids=[...document.querySelectorAll('[data-santa-board]>[data-santa-block]')].map(n=>n.dataset.santaBlock);
+                      return ids.indexOf('event')<ids.indexOf('participants');}""")
+                    assert page.evaluate("window.__boardTouchTypes.includes('touch')&&window.__boardTouchNode===document.querySelector('#game-chat input')")
+                    expect(page.locator('#game-chat input')).to_have_value('черновик')
+                finally:
+                    client.send('Emulation.setTouchEmulationEnabled',{'enabled':False})
+                    client.detach()
+                page.locator('[data-board-cancel]').click()
+                expect(page.locator('[data-santa-board]>[data-santa-block]').first).to_have_attribute('data-santa-block','chat')
+                expect(page.locator('#game-chat input')).to_have_value('черновик')
         finally:
             browser.close()
 
@@ -4838,6 +4878,8 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             old_theme=page.evaluate("()=>({id:currentUser.id,revision:currentUser.theme.revision})")
                             page.locator('header [data-action="logout"]').click()
                             expect(page.locator('header [data-open="login"]')).to_be_visible()
+                            expect(page).to_have_url(browser_https+'/')
+                            expect(page.locator('#modal-root .modal-backdrop')).to_have_count(0)
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                             browser_login(page,'owner@example.test')
                             page.evaluate("nav('/profile')")
@@ -4853,8 +4895,35 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             }""",old_theme)
                             assert page.evaluate("!document.documentElement.hasAttribute('data-christmas') && currentUser.theme.active==='base'")
                             expect(panel).to_be_hidden()
+                            # Exercise the actual race deterministically: the server has
+                            # revoked the session, while the browser has not yet delivered
+                            # the successful POST response to api(). A concurrent cached
+                            # owner read must not strand logout on the protected profile.
+                            page.evaluate("""()=>{
+                              const nativeFetch=window.fetch;
+                              window.__logoutRace=[];
+                              window.fetch=async (url,options)=>{
+                                const response=await nativeFetch.call(window,url,options);
+                                if(url==='/api/profile/me')window.__logoutRace.push('profile:'+response.status);
+                                if(url==='/api/logout'&&options?.method==='POST'){
+                                  window.__logoutRace.push('logout:'+response.status);
+                                  if(response.ok){
+                                    dropOwnerRead('/api/profile/me');
+                                    try{await api('/api/profile/me');window.__logoutRace.push('unexpected-success');}
+                                    catch(error){window.__logoutRace.push(error.name);}
+                                  }
+                                }
+                                return response;
+                              };
+                              window.__restoreLogoutFetch=()=>{window.fetch=nativeFetch;};
+                            }""")
                             page.locator('header [data-action="logout"]').click()
+                            expect(page).to_have_url(browser_https+'/')
                             expect(page.locator('header [data-open="login"]')).to_be_visible()
+                            expect(page.locator('#modal-root .modal-backdrop')).to_have_count(0)
+                            race=page.evaluate("window.__logoutRace")
+                            assert 'logout:200' in race and 'profile:401' in race and 'AbortError' in race and 'unexpected-success' not in race,race
+                            page.evaluate("window.__restoreLogoutFetch()")
                             browser_login(page,'other@example.test')
                             expect(page.locator('html')).to_have_attribute('data-christmas','')
                             assert page.evaluate("currentUser.theme.active==='winter'")
@@ -5682,6 +5751,28 @@ def test_santa_board_edit_and_all_viewers(browser_https,application,engine):
                             chat.fill('Несохранённый черновик')
                             page.evaluate("window.__boardRefs=[document.querySelector('[data-santa-progress]'),document.querySelector('#game-chat-input'),document.querySelector('[data-santa-roster]')]")
                             page.locator('[data-board-edit]').click()
+                            # Native mouse drag between the two adjacent desktop cards.
+                            handle=page.locator('[data-board-handle="event"]')
+                            target=grid.locator('[data-santa-block="participants"] h2')
+                            handle.evaluate("""async el=>{
+                              for(let i=0;i<3;i++){
+                                const bottom=document.querySelector('.site-header').getBoundingClientRect().bottom;
+                                scrollTo({top:Math.max(0,scrollY+el.getBoundingClientRect().top-bottom-20),behavior:'instant'});
+                                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                              }
+                            }""")
+                            source_box=handle.bounding_box();target_box=target.bounding_box()
+                            assert source_box and target_box
+                            x=source_box['x']+source_box['width']/2;y=source_box['y']+source_box['height']/2
+                            tx=target_box['x']+target_box['width']/2;ty=target_box['y']+target_box['height']/2
+                            assert page.evaluate("""([x,y,tx,ty])=>document.elementFromPoint(x,y)?.closest('[data-board-handle="event"]')&&document.elementFromPoint(tx,ty)?.closest('[data-santa-block="participants"]')!==null""",[x,y,tx,ty])
+                            page.mouse.move(x,y);page.mouse.down()
+                            page.mouse.move(tx,ty,steps=12);page.mouse.up()
+                            expect(grid.locator(':scope > [data-santa-block]').nth(original.index('participants'))).to_have_attribute('data-santa-block','event')
+                            assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
+                            expect(chat).to_have_value('Несохранённый черновик')
+                            page.locator('[data-board-reset]').click()
+                            assert order()==original
                             page.locator('[data-board-handle="event"]').press('Home')
                             assert order()[0]=='event'
                             page.locator('[data-board-width="event"]').click()
