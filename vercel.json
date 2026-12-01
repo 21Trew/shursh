@@ -9,7 +9,8 @@
       "perf/incremental-render-pass2-20261129": false,
       "feat/christmas-mode-20261130": false,
       "feat/voluntary-support-20261201": false,
-      "fix/support-sber-20261201": false
+      "fix/support-sber-20261201": false,
+      "feat/support-admin-20261201": false
     }
   },
   "framework": "flask",

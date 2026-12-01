@@ -13,7 +13,7 @@ from pathlib import Path
 from flask import Flask, Response, request, send_from_directory, redirect, render_template
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from cloud import db, auth, password_policy, activity, audit, themes, support
+from cloud import db, auth, password_policy, activity, audit, themes, support, support_settings
 from cloud.backend import CloudRequest, serialize, valid_auth_email
 from server import ApiError, LIMIT_BYTES
 
@@ -201,6 +201,32 @@ def api(route):
         if path == '/api/auth/resend' and request.method == 'POST':
             result=handler.resend_confirmation()
             return response(result[1],result[0],result[2])
+        if path=='/api/admin/support' and request.method=='PATCH':
+            support_settings.require_managed()
+            with db.transaction() as con:
+                actor=handler.is_site_admin(con)
+                audit.require_ready(con)
+            next_state,password=support_settings.parse_update(handler.body())
+            handler.throttled('admin-support',8,600)
+            handler.throttled('admin-support:'+str(actor['id']),5,600)
+            db.close_request_connection()
+            try:
+                verified=auth.auth_request('login',email=actor['email'],password=password)
+                if str((verified.get('user') or {}).get('id'))!=str(actor['id']) or not verified.get('access_token'):
+                    raise ApiError(401,'Текущий пароль неверный')
+            except ApiError as exc:
+                if exc.status in (400,401,403):
+                    with db.transaction(write=True) as con:
+                        fresh=CloudRequest(request).is_site_admin(con)
+                        audit.record(con,fresh,'admin.support_settings_rejected',success=False,required=True)
+                    raise ApiError(401,'Текущий пароль неверный') from None
+                raise
+            with db.transaction(write=True) as con:
+                fresh=CloudRequest(request).is_site_admin(con)
+                if fresh['id']!=actor['id']: raise ApiError(403,'Недостаточно прав')
+                audit.require_ready(con)
+                state=support_settings.save(con,fresh,next_state)
+            return response({'settings':state})
         visibility=re.fullmatch(r'/api/admin/users/([0-9a-fA-F-]{36})/discoverable',path)
         if visibility and request.method=='PATCH':
             # Verify administrator before upstream auth, and again in a fresh
@@ -318,7 +344,9 @@ def api(route):
         with db.transaction(write=write,rate_limit=separate) as con:
             method='GET' if request.method=='HEAD' else request.method
             if path=='/api/logout' and method=='POST': handler.user(con)
-            result=audit.handle(handler,method,path,con) if path.startswith('/api/admin/') else None
+            result=support_settings.handle(handler,method,path,con) if path.startswith('/api/admin/support') else None
+            if result is None:
+                result=audit.handle(handler,method,path,con) if path.startswith('/api/admin/') else None
             if result is None:
                 result=handler.handle_api(method,path,con)
                 if write: audit.after_mutation(con,handler,method,path,result)
@@ -377,12 +405,35 @@ def versioned_ui_asset(version,asset):
     return send_from_directory(ROOT/'public',asset)
 
 
+def public_support_state():
+    if support_settings.managed():
+        with db.transaction() as con:
+            return support_settings.public_state(support_settings.read(con))
+    return support_settings.public_state(support_settings.legacy_state())
+
+
+@app.get('/api/support/config')
+def support_config():
+    try:
+        return response(public_support_state())
+    except Exception as exc:
+        # The optional feature must fail closed, never block the application.
+        app.logger.error('Support configuration unavailable: %s',type(exc).__name__)
+        return response({'enabled':False},503)
+
+
 @app.get('/api/support/qr/<key>')
 def support_qr(key):
-    url = support.configured_url()
-    if not url or key != support.qr_key(url):
+    if not re.fullmatch(r'[a-f0-9]{20}',key):
         return response({'error':'Поддержка недоступна'},404)
-    return Response(support.qr_png(url),mimetype='image/png')
+    try:
+        state=public_support_state()
+        if not state['enabled'] or key != support.qr_key(state['url']):
+            return response({'error':'Поддержка недоступна'},404)
+        return Response(support.qr_png(state['url']),mimetype='image/png')
+    except Exception as exc:
+        app.logger.error('Support QR unavailable: %s',type(exc).__name__)
+        return response({'error':'Поддержка недоступна'},503)
 
 
 @app.get('/')
@@ -399,7 +450,7 @@ def frontend(route=''):
     if route in LANDING_ART_ASSETS + SUPPORT_ART_ASSETS:
         return send_from_directory(ROOT/'public',route)
     # Serve only known app routes; never include the simulator or repository files.
-    if route in ('','index.html','lists','santas','friends','profile','notifications','admin','admin/users','admin/feedback','admin/audit') or re.fullmatch(r'(?:list|santa)/[0-9]{1,16}|(?:w|r|join|p)/[A-Za-z0-9_-]{1,128}|join/p/[A-Za-z0-9_-]{43}|i/[A-Za-z0-9_-]{24}|users/[0-9a-fA-F-]{36}|u/[A-Za-z0-9_]{3,20}',route):
+    if route in ('','index.html','lists','santas','friends','profile','notifications','admin','admin/users','admin/feedback','admin/audit','admin/support') or re.fullmatch(r'(?:list|santa)/[0-9]{1,16}|(?:w|r|join|p)/[A-Za-z0-9_-]{1,128}|join/p/[A-Za-z0-9_-]{43}|i/[A-Za-z0-9_-]{24}|users/[0-9a-fA-F-]{36}|u/[A-Za-z0-9_]{3,20}',route):
         # Reuse the per-browser token across tabs. Never use the session cookie
         # as a CSRF token. HTML is no-store; the meta value is same-origin only.
         csrf=request.cookies.get('__Host-shursh_login_csrf','')
@@ -411,7 +462,9 @@ def frontend(route=''):
             html=html.replace(f'"/{asset}"',f'"/ui/{UI_VERSION}/{asset}"')
         html=html.replace('</head>',f'<meta name="shursh-login-csrf" content="{csrf}"></head>',1)
         # Fail closed: no banking URL or QR capability in disabled HTML.
-        support_url=support.configured_url()
+        support_url=None if support_settings.managed() else support.configured_url()
+        if support_settings.managed():
+            html=html.replace('</head>','<meta name="shursh-support-managed" content="1"></head>',1)
         if support_url:
             html=html.replace('</head>',
                 f'<meta name="shursh-support-url" content="{support_url.replace(chr(38), chr(38)+"amp;")}">'

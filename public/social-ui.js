@@ -154,7 +154,7 @@ async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
   '<div class="profile-actions"><button class="btn btn-soft btn-small" data-social-action="change-email">Изменить почту</button>'+
   '<button class="btn btn-soft btn-small" data-social-action="change-password">Изменить пароль</button></div></section>'+
   (window.shurshNavigation?.settingsMarkup()||'')+themeSettingsMarkup()+
-  (supportConfig?'<section class="panel profile-support" data-render-key="profile-support"><h2>Поддержать Шурш!</h2><p class="note">Если тебе здесь нравится, можешь поддержать проект</p><button class="btn btn-soft btn-small" type="button" data-action="support-project">'+ico('heart',18)+' Поддержать проект</button></section>':'')+
+  ((supportConfig||supportManaged)?'<section class="panel profile-support" data-render-key="profile-support"'+(supportConfig?'':' hidden')+'><h2>Поддержать Шурш!</h2><p class="note">Если тебе здесь нравится, можешь поддержать проект</p><button class="btn btn-soft btn-small" type="button" data-action="support-project">'+ico('heart',18)+' Поддержать проект</button></section>':'')+
   socialSessionsMarkup(data)+
   '<section class="panel profile-notifications"><h2>Какие уведомления получать</h2><p class="note">Настрой события, которые появляются в колокольчике</p>'+
   '<form id="notification-settings-form" class="notification-settings-list">'+
@@ -409,7 +409,7 @@ async function socialAdminDetails(uid,category,offset=0,source=null){
  const dialog=modalRoot.querySelector('.modal');
  if(dialog){dialog.dataset.adminDetailScope=scope;dialog.dataset.adminDetailOffset=String(offset);}
 }
-const adminEventNames={'auth.sessions_revoked':'Завершены сеансы','auth.login':'Вход в аккаунт','auth.confirmed':'Подтверждён аккаунт','auth.logout':'Выход из аккаунта','wishlist.created':'Создан вишлист','wishlist.updated':'Изменён вишлист','wishlist.deleted':'Удалён вишлист','gift.created':'Добавлен подарок','gift.updated':'Изменён подарок','gift.deleted':'Удалён подарок','santa.created':'Создан Тайный Санта','santa.updated':'Изменена игра','santa.deleted':'Удалена игра','santa.drawn':'Проведена жеребьёвка','santa.finished':'Завершена игра','santa.photo_saved':'Сохранено фото','santa.photo_deleted':'Удалено фото','santa.joined':'Вступление в игру','profile.updated':'Изменён профиль','friend.requested':'Запрос в друзья','friend.updated':'Изменена заявка в друзья','friend.removed':'Удалён друг','feedback.created':'Создано обращение','feedback.updated':'Изменено обращение','invite.revoked':'Отозвано приглашение','admin.user_details':'Просмотр сведений пользователя','admin.visibility_changed':'Изменена видимость профиля','admin.visibility_rejected':'Неудачное подтверждение пароля','admin.theme_access_changed':'Изменён доступ к зимней теме'};
+const adminEventNames={'auth.sessions_revoked':'Завершены сеансы','auth.login':'Вход в аккаунт','auth.confirmed':'Подтверждён аккаунт','auth.logout':'Выход из аккаунта','wishlist.created':'Создан вишлист','wishlist.updated':'Изменён вишлист','wishlist.deleted':'Удалён вишлист','gift.created':'Добавлен подарок','gift.updated':'Изменён подарок','gift.deleted':'Удалён подарок','santa.created':'Создан Тайный Санта','santa.updated':'Изменена игра','santa.deleted':'Удалена игра','santa.drawn':'Проведена жеребьёвка','santa.finished':'Завершена игра','santa.photo_saved':'Сохранено фото','santa.photo_deleted':'Удалено фото','santa.joined':'Вступление в игру','profile.updated':'Изменён профиль','friend.requested':'Запрос в друзья','friend.updated':'Изменена заявка в друзья','friend.removed':'Удалён друг','feedback.created':'Создано обращение','feedback.updated':'Изменено обращение','invite.revoked':'Отозвано приглашение','admin.user_details':'Просмотр сведений пользователя','admin.visibility_changed':'Изменена видимость профиля','admin.visibility_rejected':'Неудачное подтверждение пароля','admin.theme_access_changed':'Изменён доступ к зимней теме','admin.support_settings_changed':'Изменены настройки поддержки','admin.support_settings_rejected':'Неудачное подтверждение настроек поддержки'};
 let adminAuditRequest=0;
 async function socialLoadAudit(audience='admins',offset=0){
  const root=document.querySelector('[data-admin-audit-content]');if(!root)return;
@@ -542,7 +542,54 @@ async function socialAdminPage(marker=lastRenderToken){
   '<div class="admin-hub-card-top"><span class="admin-hub-icon">'+ico('mail',25)+'</span><span class="admin-hub-arrow">'+ico('arrow')+'</span></div>'+
   '<strong>Обращения</strong><p>Вопросы, ошибки и предложения пользователей</p><span class="admin-hub-metric">'+Number(stats.new_feedback||0)+' новых</span></a>'+
   '<a class="panel admin-hub-card admin-hub-audit" href="/admin/audit" data-nav="/admin/audit"><div class="admin-hub-card-top"><span class="admin-hub-icon">'+ico('info',25)+'</span><span class="admin-hub-arrow">'+ico('arrow')+'</span></div><strong>Журнал событий</strong><p>Действия администраторов и пользователей</p></a>'+
+  (supportManaged?'<a class="panel admin-hub-card admin-hub-support" href="/admin/support" data-nav="/admin/support"><div class="admin-hub-card-top"><span class="admin-hub-icon">'+ico('heart',25)+'</span><span class="admin-hub-arrow">'+ico('arrow')+'</span></div><strong>Поддержка проекта</strong><p>Банк, ссылка, QR и доступность переводов</p></a>':'')+
   '</div></main>');
+}
+async function socialAdminSupportPage(marker=lastRenderToken){
+ if(!currentUser?.is_admin||!supportManaged){errorView(new Error('Управление поддержкой недоступно'));return;}
+ const epoch=ownerSessionEpoch;
+ let {settings}=await api('/api/admin/support');
+ if(marker!==lastRenderToken||epoch!==ownerSessionEpoch)return;
+ shell('<main class="container page social-page admin-page"><div class="admin-section-back"><a href="/admin" data-nav="/admin" class="text-link">'+ico('back',18)+' Все разделы</a></div>'+
+ '<div class="page-hero"><div><h1>Поддержка проекта</h1><p>Настройки действуют на обоих доменах без нового деплоя</p></div></div>'+
+ '<section class="panel"><form class="form" id="admin-support-form">'+
+ shurshCheckbox('enabled','Показывать поддержку пользователям',settings.enabled)+
+ field('Банк или сервис','provider','Сбер, ВТБ или другой сервис','text',settings.provider,false,'maxlength="60"')+
+ field('Публичная ссылка','url','https://...','url',settings.url,false,'maxlength="200" autocomplete="off"')+
+ '<p class="note">QR формируется автоматически из ссылки. Проверь реквизиты и получателя на стороне банка. Некоторые ссылки содержат телефон или другие личные данные</p>'+
+ '<button type="button" class="btn btn-soft" data-support-preview>'+ico('qr',20)+' Предпросмотр QR</button><div class="admin-support-preview" data-support-preview-result hidden></div>'+
+ shurshCheckbox('confirmed_public','Подтверждаю правильность получателя и публичность ссылки',false)+
+ field('Текущий пароль','current_password','','password','',true,'autocomplete="current-password" maxlength="200"')+
+ '<div class="form-actions"><button type="submit" class="btn btn-dark">Сохранить настройки</button></div></form></section></main>');
+ const form=document.getElementById('admin-support-form'),preview=form.querySelector('[data-support-preview]'),output=form.querySelector('[data-support-preview-result]'),save=form.querySelector('[type=submit]');
+ let previewSequence=0;
+ const stillCurrent=()=>form.isConnected&&marker===lastRenderToken&&epoch===ownerSessionEpoch&&currentUser?.is_admin;
+ form.elements.url.addEventListener('input',()=>{previewSequence++;output.hidden=true;output.replaceChildren();});
+ preview.addEventListener('click',async()=>{
+  const sequence=++previewSequence,url=form.elements.url.value.trim();preview.disabled=true;
+  try{
+   const data=await api('/api/admin/support/preview',{method:'POST',body:{url}});
+   if(!stillCurrent()||sequence!==previewSequence)return;
+   if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data.image||''))throw new Error('QR недоступен');
+   const img=document.createElement('img');img.src=data.image;img.alt='QR-код для проверки';
+   const host=document.createElement('p');host.className='note';host.textContent='Домен: '+data.host;
+   output.replaceChildren(img,host);output.hidden=false;
+  }catch(error){if(stillCurrent()&&sequence===previewSequence)notice(error.message,true);}
+  finally{if(form.isConnected)preview.disabled=false;}
+ });
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(save.disabled)return;save.disabled=true;
+  const payload={enabled:form.elements.enabled.checked,provider:form.elements.provider.value.trim(),url:form.elements.url.value.trim(),revision:settings.revision,current_password:form.elements.current_password.value,confirmed_public:form.elements.confirmed_public.checked};
+  try{
+   const result=await api('/api/admin/support',{method:'PATCH',body:payload});
+   settings=result.settings;
+   await refreshSupportConfig({force:true});
+   if(!stillCurrent())return;
+   form.elements.current_password.value='';form.elements.confirmed_public.checked=false;
+   notice('Настройки поддержки сохранены');
+  }catch(error){if(stillCurrent())notice(error.message,true);}
+  finally{if(form.isConnected)save.disabled=false;}
+ });
 }
 async function socialAdminUsersPage(marker=lastRenderToken){
  if(!currentUser?.is_admin){errorView(new Error('Доступ только администратору'));return;}
