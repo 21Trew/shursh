@@ -223,24 +223,68 @@ function gameGiftModal(edit=null){
  fixWishModalLayout();
   const desc=modalRoot.querySelector('#fld-description');if(desc)desc.maxLength=800;
 }
-function setupSantaChatLayout(){
- const grid=document.querySelector('.santa-detail-layout'),chat=document.querySelector('#game-chat');
- if(!grid||!chat)return;
- const [left,right]=grid.children,home=grid.parentElement;if(!left||!right)return;
- const panels=()=>[...left.children].filter(el=>el!==chat&&el.getClientRects().length);
- const extent=()=>{const items=panels();return items.length?items[items.length-1].getBoundingClientRect().bottom-left.getBoundingClientRect().top:0;};
- let frame=0;
- const update=()=>{frame=0;if(!grid.isConnected)return;
-  const wide=grid.clientWidth>=1000,gap=right.getBoundingClientRect().height-extent(),inLeft=chat.parentElement===left;
-  const desired=wide&&(inLeft?gap>=220:gap>=300);
-  if(desired===inLeft||chat.contains(document.activeElement))return;
-  if(desired)left.append(chat);else home.insertBefore(chat,grid.nextSibling);
+function setupSantaBoard(state){
+ const grid=document.querySelector('.santa-detail-layout');if(!grid||!grid.parentElement)return;
+ const main=grid.parentElement,defaultOrder=['progress','participants','event','memory','wishes','exclusions','recipient','link','chat'];
+ const cards=new Map([...main.querySelectorAll('[data-santa-block]')].map(card=>[card.dataset.santaBlock,card]));
+ if(!cards.has('participants')||!cards.has('progress'))return;
+ const order=defaultOrder.filter(id=>cards.has(id)),wideDefault=order.filter(id=>id==='progress'||id==='chat');
+ const identity=state.currentUserId?'u:'+state.currentUserId:'g:'+state.memberId;
+ const key='shursh-santa-layout-v1:'+identity+':'+state.event.id;
+ const defaults=()=>({order:[...order],wide:[...wideDefault]});
+ const normalize=value=>{
+  if(!value||!Array.isArray(value.order)||!Array.isArray(value.wide))return defaults();
+  const valid=ids=>[...new Set(ids.filter(id=>typeof id==='string'&&cards.has(id)))];
+  const saved=valid(value.order);return {order:[...saved,...order.filter(id=>!saved.includes(id))],wide:[...new Set([...valid(value.wide),...wideDefault.filter(id=>!saved.includes(id))])]};
  };
- const queue=()=>{if(!frame)frame=requestAnimationFrame(update);};
- const observer=new ResizeObserver(queue);observer.observe(grid);observer.observe(right);for(const p of panels())observer.observe(p);
- chat.addEventListener('focusout',queue);window.addEventListener('resize',queue);queue();
- gameLifecycleCleanup.push(()=>{observer.disconnect();cancelAnimationFrame(frame);chat.removeEventListener('focusout',queue);window.removeEventListener('resize',queue);});
+ let saved=defaults();try{saved=normalize(JSON.parse(localStorage.getItem(key)));}catch(_){}
+ let layout=normalize(saved),editing=false,drag=null,frame=0,disposed=false;
+ const toolbar=document.createElement('div');toolbar.className='santa-board-toolbar';
+ toolbar.innerHTML='<button type="button" class="btn btn-soft btn-small" data-board-edit aria-expanded="false">Настроить расположение</button><div class="santa-board-actions" data-board-actions hidden><button type="button" class="btn btn-dark btn-small" data-board-save>Готово</button><button type="button" class="btn btn-soft btn-small" data-board-cancel>Отмена</button><button type="button" class="btn btn-soft btn-small" data-board-reset>Сбросить</button></div><p class="note" data-board-hint hidden>Перетащи блок за ручку или используй стрелки на клавиатуре. Ширину можно изменить отдельно.</p><span class="sr-only" role="status" data-board-status></span>';
+ const oldColumns=[...grid.children];main.insertBefore(toolbar,grid);grid.dataset.santaBoard='';
+ const labels={progress:'Прогресс игры',participants:'Участники',event:'О событии',wishes:'Мои пожелания',exclusions:'Исключения',recipient:'Жеребьёвка и получатель',memory:'Фото на память',link:'Личная ссылка',chat:'Чаты игры'};
+ const controls=new Map();
+ for(const id of order){const card=cards.get(id);const bar=document.createElement('div');bar.className='santa-board-card-tools';bar.hidden=true;
+  const handle=document.createElement('button');handle.type='button';handle.className='btn btn-soft btn-small santa-board-handle';handle.dataset.boardHandle=id;handle.setAttribute('aria-label','Переместить: '+labels[id]);handle.title='Перетащить или нажать стрелки';handle.textContent='⠿ Переместить';
+  const width=document.createElement('button');width.type='button';width.className='btn btn-soft btn-small santa-board-width';width.dataset.boardWidth=id;width.setAttribute('aria-label','На всю ширину: '+labels[id]);width.textContent='На всю ширину';
+  bar.append(handle,width);card.prepend(bar);controls.set(id,{bar,handle,width});
+ }
+ for(const id of order)grid.append(cards.get(id));
+ for(const col of oldColumns)if(!col.children.length)col.remove();
+ const edit=toolbar.querySelector('[data-board-edit]'),actions=toolbar.querySelector('[data-board-actions]'),hint=toolbar.querySelector('[data-board-hint]'),status=toolbar.querySelector('[data-board-status]');
+ const announce=value=>{status.textContent=value;};
+ const apply=()=>{
+  for(let i=0;i<layout.order.length;i++){const card=cards.get(layout.order[i]);if(grid.children[i]!==card)grid.insertBefore(card,grid.children[i]||null);}
+  for(const id of layout.order){const full=layout.wide.includes(id);cards.get(id).dataset.wide=String(full);controls.get(id).width.setAttribute('aria-pressed',String(full));}
+ };
+ const setEditing=value=>{editing=value;grid.classList.toggle('is-board-editing',value);edit.hidden=value;edit.setAttribute('aria-expanded',String(value));actions.hidden=!value;hint.hidden=!value;for(const c of controls.values())c.bar.hidden=!value;};
+ const move=(id,to)=>{
+  const from=layout.order.indexOf(id);if(from<0||to<0||to>=layout.order.length||to===from)return;
+  layout.order.splice(from,1);layout.order.splice(to,0,id);apply();controls.get(id).handle.focus({preventScroll:true});announce(labels[id]+': позиция '+(to+1)+' из '+layout.order.length);
+ };
+ const hit=()=>{if(!drag)return;const card=document.elementFromPoint(drag.x,drag.y)?.closest('[data-santa-block]');const id=card?.parentElement===grid?card.dataset.santaBlock:null;const next=id!==drag.id&&cards.has(id)?id:null;
+  if(drag.target!==next){if(drag.target)cards.get(drag.target).removeAttribute('data-board-drop');drag.target=next;if(next)cards.get(next).dataset.boardDrop='';}
+ };
+ const tick=()=>{frame=0;if(!drag?.moved||disposed)return;const top=Math.max(0,document.querySelector('.site-header')?.getBoundingClientRect().bottom||0);const edge=64;
+  const dy=drag.y<top+edge?-Math.min(18,Math.max(0,(top+edge-drag.y)/4)):drag.y>innerHeight-edge?Math.min(18,(drag.y-innerHeight+edge)/4):0;
+  if(dy)window.scrollBy({top:dy,behavior:'instant'});hit();frame=requestAnimationFrame(tick);
+ };
+ const end=commit=>{if(!drag)return;const {id,target,handle,pointer,moved}=drag;drag=null;cancelAnimationFrame(frame);frame=0;cards.get(id).removeAttribute('data-board-drag');if(target)cards.get(target).removeAttribute('data-board-drop');if(handle.hasPointerCapture(pointer))handle.releasePointerCapture(pointer);if(commit&&moved&&target)move(id,layout.order.indexOf(target));};
+ const down=e=>{const handle=e.target.closest('[data-board-handle]');if(!editing||!handle||!grid.contains(handle)||drag||!e.isPrimary||e.button!==0)return;e.preventDefault();handle.focus({preventScroll:true});drag={id:handle.dataset.boardHandle,handle,pointer:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,target:null};handle.setPointerCapture(e.pointerId);};
+ const motion=e=>{if(!drag||e.pointerId!==drag.pointer)return;drag.x=e.clientX;drag.y=e.clientY;if(!drag.moved&&Math.hypot(drag.x-drag.startX,drag.y-drag.startY)>=6){drag.moved=true;cards.get(drag.id).dataset.boardDrag='';frame=requestAnimationFrame(tick);}if(drag.moved){e.preventDefault();hit();}};
+ const up=e=>{if(drag&&e.pointerId===drag.pointer){drag.x=e.clientX;drag.y=e.clientY;hit();end(true);}};
+ const cancel=e=>{if(drag&&e.pointerId===drag.pointer)end(false);};
+ const keyboard=e=>{const handle=e.target.closest('[data-board-handle]');if(!editing||!handle)return;const id=handle.dataset.boardHandle,i=layout.order.indexOf(id),to={ArrowLeft:i-1,ArrowUp:i-1,ArrowRight:i+1,ArrowDown:i+1,Home:0,End:layout.order.length-1}[e.key];if(to!==undefined){e.preventDefault();end(false);move(id,to);}else if(e.key==='Escape'){e.preventDefault();end(false);}};
+ const toggle=e=>{const button=e.target.closest('[data-board-width]');if(!editing||!button)return;const id=button.dataset.boardWidth;if(layout.wide.includes(id))layout.wide=layout.wide.filter(x=>x!==id);else layout.wide.push(id);apply();};
+ edit.addEventListener('click',()=>{layout=normalize(saved);setEditing(true);apply();controls.get(layout.order[0]).handle.focus({preventScroll:true});});
+ toolbar.querySelector('[data-board-save]').addEventListener('click',()=>{end(false);saved=normalize(layout);let stored=true;try{localStorage.setItem(key,JSON.stringify(saved));}catch(_){stored=false;}setEditing(false);edit.focus({preventScroll:true});if(!stored)notice('Расположение сохранено только до обновления страницы',true);else announce('Расположение сохранено');});
+ toolbar.querySelector('[data-board-cancel]').addEventListener('click',()=>{end(false);layout=normalize(saved);apply();setEditing(false);edit.focus({preventScroll:true});});
+ toolbar.querySelector('[data-board-reset]').addEventListener('click',()=>{end(false);layout=defaults();apply();announce('Восстановлено исходное расположение');});
+ grid.addEventListener('pointerdown',down);grid.addEventListener('pointermove',motion);grid.addEventListener('pointerup',up);grid.addEventListener('pointercancel',cancel);grid.addEventListener('lostpointercapture',cancel);grid.addEventListener('keydown',keyboard);grid.addEventListener('click',toggle);
+ apply();setEditing(false);
+ gameLifecycleCleanup.push(()=>{disposed=true;end(false);grid.removeEventListener('pointerdown',down);grid.removeEventListener('pointermove',motion);grid.removeEventListener('pointerup',up);grid.removeEventListener('pointercancel',cancel);grid.removeEventListener('lostpointercapture',cancel);grid.removeEventListener('keydown',keyboard);grid.removeEventListener('click',toggle);});
 }
+
 function setupGameChat(state){
  const root=document.querySelector('#game-chat');if(!root)return;
  let room='general',displayedRoom=null,displayedRevision=-1,disposed=false,delay=15000;
@@ -392,8 +436,8 @@ function santaRosterPerson(p,state){
 }
 /* Santa game progress: server aggregates + viewer's own confirmation only. */
 const santaProgressSteps=Object.freeze([
- ['joined','Присоединились','#71966e','<path d="m5 12 4 4L19 6"/>'],
- ['wishes','Рассказали о своих желаниях','#b59248','<rect height="16" rx="3" width="18" x="3" y="4"/><circle cx="8.5" cy="9" r="1.7"/><path d="M5.5 15c.4-3 5.6-3 6 0M14 9h4m-4 4h4"/>'],
+ ['joined','Участники игры','#71966e','<path d="m5 12 4 4L19 6"/>'],
+ ['wishes','Указали предпочтения','#b59248','<rect height="16" rx="3" width="18" x="3" y="4"/><circle cx="8.5" cy="9" r="1.7"/><path d="M5.5 15c.4-3 5.6-3 6 0M14 9h4m-4 4h4"/>'],
  ['revealed','Узнали подопечного','#9277ad','<path d="M2 12s3.7-6.5 10-6.5S22 12 22 12s-3.7 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.7"/>'],
  ['sent','Отправили подарок','#ca8068','<path d="m3 4 18 7-8 3-3 7-7-17Zm10 10 8-3M3 4l10 10"/>'],
  ['received','Получили подарок','#739b9d','<rect height="4" rx="1" width="18" x="3" y="8"/><path d="M5 12v8h14v-8M12 8v12M12 8c-6 0-7-5-3-5 2 0 3 3 3 5Zm0 0c6 0 7-5 3-5-2 0-3 3-3 5Z"/>']
@@ -408,13 +452,17 @@ function projectSantaProgress(payload){
   {sent:m.sent,received:m.received,revision:m.revision,can_send:m.can_send,can_receive:m.can_receive}:null;
  return {progress,my_progress:own};
 }
+function initialSantaProgress(participants){
+ const total=Array.isArray(participants)?participants.length:0;
+ return {progress:{total,joined:null,wishes:null,revealed:null,sent:null,received:null},my_progress:null};
+}
 function santaProgressInner(value){
  const p=value.progress;
  return `<div class="sp-mascot"><img alt="" aria-hidden="true" width="1254" height="1254" src="${landingArtPrefix}santa-progress.webp" decoding="async"></div><div class="sp-summary"><h2 id="santa-progress-title">Прогресс игры</h2><ol class="sp-steps">${santaProgressSteps.map(([key,label,color,icon])=>{
-  const count=p[key],known=count!==null,determinate=known&&p.total>0,done=determinate&&count===p.total;
+  const roster=key==='joined',count=roster?p.total:p[key],known=count!==null,determinate=!roster&&known&&p.total>0,done=determinate&&count===p.total;
   const percent=determinate?Math.round(count/p.total*100):null;
   const aria=determinate?`role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${count}"`:`role="img" aria-label="${label} — ${known?'нет участников':'нет данных'}"`;
-  return `<li data-render-key="progress-${key}" class="sp-step${done?' sp-done':''}${determinate?'':' sp-unknown'}" style="--accent:${color}"><div class="sp-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">${icon}</svg></div><div class="sp-step-content"><div class="sp-step-head"><strong>${label}</strong><span class="sp-count"><b>${known?count:'—'}</b><span>/${p.total}</span></span></div><div class="sp-step-sub"><div class="sp-track" ${aria}><span style="width:${determinate?count/p.total*100:0}%"></span></div><span class="sp-percent">${percent===null?'—':percent+'%'}</span></div></div></li>`;
+  return `<li data-render-key="progress-${key}" class="sp-step${roster?' sp-participants':done?' sp-done':determinate?'':' sp-unknown'}" style="--accent:${color}"><div class="sp-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">${icon}</svg></div><div class="sp-step-content"><div class="sp-step-head"><strong>${label}</strong><span class="sp-count"><b>${known?count:'—'}</b>${roster?'':`<span>/${p.total}</span>`}</span></div>${roster?'':`<div class="sp-step-sub"><div class="sp-track" ${aria}><span style="width:${determinate?count/p.total*100:0}%"></span></div><span class="sp-percent">${percent===null?'—':percent+'%'}</span></div>`}</div></li>`;
  }).join('')}</ol></div>`;
 }
 function santaProgressControls(state){

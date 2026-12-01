@@ -45,8 +45,8 @@ def snapshot(con, eid, pid, ready):
     join = 'LEFT JOIN santa_gift_progress g ON g.participant_id=p.id' if ready else ''
     sql = f'''WITH facts AS (
         SELECT p.id,p.user_id,
-        CASE WHEN TRIM(COALESCE(p.wanted,''))<>'' OR TRIM(COALESCE(p.unwanted,''))<>'' OR
-            EXISTS(SELECT 1 FROM participant_wishes w WHERE w.participant_id=p.id) THEN 1 ELSE 0 END AS wished,
+        -- API key wishes is retained for compatibility; count only participant preferences.
+        CASE WHEN TRIM(COALESCE(p.wanted,''))<>'' OR TRIM(COALESCE(p.unwanted,''))<>'' THEN 1 ELSE 0 END AS wished,
         EXISTS(SELECT 1 FROM assignments a JOIN participants r ON r.id=a.receiver_id AND r.event_id=p.event_id
             WHERE a.event_id=p.event_id AND a.giver_id=p.id AND a.revealed_at IS NOT NULL) AS revealed,
         EXISTS(SELECT 1 FROM assignments a JOIN participants s ON s.id=a.giver_id AND s.event_id=p.event_id

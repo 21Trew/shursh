@@ -4313,7 +4313,17 @@ def test_santa_progress_api_authority_and_concurrency(application):
         guest_base='/api/participant/'+token
         call(member,'PATCH',member_base+'/preferences',{'wanted':'Книги','unwanted':''})
         call(guest,'POST',guest_base+'/wishes',{'title':'Подарок'},201)
-        assert projection(call(owner,'GET',base+'/roster').json)==dict(total=3,joined=None,wishes=2,revealed=0,sent=0,received=0)
+        assert projection(call(owner,'GET',base+'/roster').json)==dict(total=3,joined=None,wishes=1,revealed=0,sent=0,received=0)
+        # A gift alone does not count. Both text fields count a participant only once.
+        call(guest,'PATCH',guest_base+'/preferences',{'wanted':'   ','unwanted':'\t  '})
+        assert projection(call(guest,'GET',guest_base).json)['wishes']==1
+        call(guest,'PATCH',guest_base+'/preferences',{'wanted':'','unwanted':'Сладкое'})
+        call(member,'PATCH',member_base+'/preferences',{'wanted':'Книги','unwanted':'Одежда'})
+        for client,path in ((owner,base),(member,member_base),(guest,guest_base)):
+            assert projection(call(client,'GET',path).json)['wishes']==2
+            assert projection(call(client,'GET',path+'/roster').json)['wishes']==2
+        call(guest,'PATCH',guest_base+'/preferences',{'wanted':'','unwanted':''})
+        assert projection(call(owner,'GET',base).json)['wishes']==1
         call(owner,'POST',base+'/draw',{})
         for client,path in ((owner,base),(member,member_base),(guest,guest_base)):
             data=call(client,'GET',path+'/roster').json
