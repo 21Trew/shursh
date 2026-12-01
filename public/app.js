@@ -44,7 +44,8 @@ async function refreshSupportConfig({force=false}={}){
    if(sequence===supportConfigGeneration)applySupportConfig(config);
   }catch{if(sequence===supportConfigGeneration)applySupportConfig(null);}
   finally{clearTimeout(timer);if(sequence===supportConfigGeneration){supportLastCheck=Date.now();supportConfigPending=null;}}
-  return supportConfig;
+  // A superseded response must not release an opener with stale payment data.
+  return sequence!==supportConfigGeneration&&supportConfigPending?supportConfigPending:supportConfig;
  })();
  supportConfigPending=task;return task;
 }
@@ -801,13 +802,13 @@ function restoreSupportFocus(dialog){
  if(opener?.isConnected&&!modalRoot.firstElementChild)opener.focus({preventScroll:true});
 }
 async function supportModal(opener){
- if(modalRoot.querySelector('.support-modal'))return;
+ if(modalRoot.firstElementChild)return;
  const marker=lastRenderToken,epoch=ownerSessionEpoch;
  if(supportManaged)await refreshSupportConfig({force:true});
- if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||!opener?.isConnected||modalRoot.querySelector('.support-modal'))return;
+ if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||!opener?.isConnected||modalRoot.firstElementChild)return;
  if(!supportConfig){if(supportManaged)notice('Поддержка временно недоступна',true);return;}
  const modules=supportConfig.modules||49,desktop=Math.floor(196/modules)*modules,mobile=Math.floor(147/modules)*modules;
- modal({title:'Поддержать Шурш!',size:'support',
+ modal({title:'сделать доброе дело',size:'support',
   content:'<div class="support-grid"><div class="support-qr"><div class="support-qr-frame" style="--support-qr-desktop:'+desktop+'px;--support-qr-mobile:'+mobile+'px"><img src="'+attr(supportConfig.qr)+'" alt="QR-код для добровольного перевода" width="'+(modules*12)+'" height="'+(modules*12)+'"></div><span class="support-qr-label">Отсканируй QR-код</span></div>'+
    '<div class="support-copy"><img class="support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086"><h3>Любая комфортная сумма</h3><p>Твоя поддержка помогает Шуршу развиваться и оставаться бесплатным и без рекламы</p><p class="support-sum-note">Укажи сумму при переводе</p></div></div>',
   footer:'<div class="support-footer-grid"><p class="support-foot-left">Поддержка добровольная. Спасибо, что ты с нами!</p><a class="btn btn-dark support-bank-link" href="'+attr(supportConfig.url)+'" target="_blank" rel="noopener noreferrer">Поддержать '+ico('heart',18)+'</a></div>'});

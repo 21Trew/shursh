@@ -154,7 +154,7 @@ async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
   '<div class="profile-actions"><button class="btn btn-soft btn-small" data-social-action="change-email">Изменить почту</button>'+
   '<button class="btn btn-soft btn-small" data-social-action="change-password">Изменить пароль</button></div></section>'+
   (window.shurshNavigation?.settingsMarkup()||'')+themeSettingsMarkup()+
-  ((supportConfig||supportManaged)?'<section class="panel profile-support" data-render-key="profile-support"'+(supportConfig?'':' hidden')+'><h2>Поддержать Шурш!</h2><p class="note">Если тебе здесь нравится, можешь поддержать проект</p><button class="btn btn-soft btn-small" type="button" data-action="support-project">'+ico('heart',18)+' Поддержать проект</button></section>':'')+
+  ((supportConfig||supportManaged)?'<section class="panel profile-support" data-render-key="profile-support"'+(supportConfig?'':' hidden')+'><h2>сделать доброе дело</h2><p class="note">Если тебе здесь нравится, можешь поддержать проект</p><button class="btn btn-soft btn-small" type="button" data-action="support-project">'+ico('heart',18)+' Поддержать проект</button></section>':'')+
   socialSessionsMarkup(data)+
   '<section class="panel profile-notifications"><h2>Какие уведомления получать</h2><p class="note">Настрой события, которые появляются в колокольчике</p>'+
   '<form id="notification-settings-form" class="notification-settings-list">'+

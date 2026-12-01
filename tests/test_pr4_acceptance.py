@@ -5213,6 +5213,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             expect(page.locator('html')).to_have_attribute('data-christmas','')
                             page.evaluate("nav('/profile')")
                             expect(page.locator('.profile-support')).to_be_visible()
+                            expect(page.locator('.profile-support h2')).to_have_text('сделать доброе дело')
                             trigger=page.locator('.profile-support [data-action="support-project"]')
                         else:
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
@@ -5221,6 +5222,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                         trigger.click()
                         dialog=page.locator('.support-modal')
                         expect(dialog).to_be_visible()
+                        expect(dialog).to_have_attribute('aria-label','сделать доброе дело')
                         expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
                         expect(dialog.locator('.support-bank-link')).to_have_attribute('rel','noopener noreferrer')
                         assert 'Через Сбер или Т-Банк' not in dialog.inner_text()
@@ -5343,9 +5345,57 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 trigger=page.locator('.profile-support [data-action="support-project"]')
                 expect(trigger).to_be_visible()
                 trigger.scroll_into_view_if_needed()
+                expect(page.locator('.profile-support h2')).to_have_text('сделать доброе дело')
+                # Hold the real public config request; a later modal must not be overwritten.
+                page.evaluate("""()=>{
+                    window.__supportOriginalFetch=window.fetch.bind(window);
+                    window.fetch=(input,init)=>input==='/api/support/config'&&window.__holdSupport?
+                        new Promise(resolve=>{window.__releaseSupport=()=>resolve(window.__supportOriginalFetch(input,init))}):
+                        window.__supportOriginalFetch(input,init);
+                    window.__holdSupport=true;
+                }""")
+                trigger.click()
+                page.wait_for_function("typeof window.__releaseSupport==='function'")
+                page.evaluate("modal({title:'Контрольный диалог',content:'<p>Проверка</p>'})")
+                control=page.get_by_role('dialog',name='Контрольный диалог')
+                expect(control).to_be_visible()
+                page.evaluate("""async()=>{
+                    const pending=supportConfigPending;
+                    window.__holdSupport=false;
+                    window.__releaseSupport();
+                    await pending;
+                    await new Promise(requestAnimationFrame);
+                    window.fetch=window.__supportOriginalFetch;
+                }""")
+                expect(control).to_be_visible()
+                expect(page.locator('.support-modal')).to_have_count(0)
+                control.locator('.modal-close').click()
+                expect(control).to_have_count(0)
+                # Out-of-order public reads must join the latest result, not return old data.
+                result=page.evaluate("""async()=>{
+                    const original=window.fetch;
+                    const responders=[];
+                    window.fetch=(input,init)=>input==='/api/support/config'?
+                        new Promise(resolve=>responders.push(resolve)):original(input,init);
+                    const current=supportConfig;
+                    try{
+                        const first=refreshSupportConfig({force:true}),second=refreshSupportConfig({force:true});
+                        let done=false;
+                        void first.then(()=>{done=true});
+                        const stale={enabled:true,url:'https://stale.example.org/pay',qr:current.qr,modules:current.modules};
+                        responders[0](new Response(JSON.stringify(stale),{status:200}));
+                        await new Promise(resolve=>setTimeout(resolve,30));
+                        const premature=done;
+                        responders[1](new Response(JSON.stringify({enabled:true,...current}),{status:200}));
+                        const [a,b]=await Promise.all([first,second]);
+                        return {premature,first:a.url,second:b.url,current:supportConfig.url};
+                    }finally{window.fetch=original;}
+                }""")
+                assert result=={'premature':False,'first':url,'second':url,'current':url},result
                 trigger.click()
                 dialog=page.locator('.support-modal')
                 expect(dialog).to_be_visible()
+                expect(dialog).to_have_attribute('aria-label','сделать доброе дело')
                 expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
                 frame=dialog.locator('.support-qr-frame')
                 frame.scroll_into_view_if_needed()
