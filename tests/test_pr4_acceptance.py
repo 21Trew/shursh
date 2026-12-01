@@ -4887,6 +4887,36 @@ def test_mobile_footer_feedback_clear_of_scroll_top(browser_https,engine):
     """
     out=OUTPUT/'mobile-footer-scroll-top';out.mkdir(parents=True,exist_ok=True)
     records=[]
+    def scroll_to_stable_end(page):
+        # Viewport changes and late layout can invalidate the first scroll target.
+        # Reissue the setup scroll only when document/viewport geometry changes.
+        # Require the original <=2px end condition on consecutive stable frames.
+        result=page.evaluate("""async()=>{
+          if(document.fonts?.ready)await document.fonts.ready;
+          let previous='',stable=0,attempted='';
+          const deadline=performance.now()+4000;
+          let sample;
+          while(performance.now()<deadline){
+            const root=document.documentElement;
+            const geometry=[root.scrollHeight,innerHeight,innerWidth].join(':');
+            if(geometry!==attempted){
+              scrollTo({top:root.scrollHeight,behavior:'instant'});
+              attempted=geometry;
+            }
+            await new Promise(r=>requestAnimationFrame(r));
+            const height=root.scrollHeight,viewport=innerHeight,y=scrollY;
+            const key=[height,viewport,innerWidth,y].join(':');
+            sample={height,viewport,y,remaining:height-viewport-y};
+            if(Math.abs(sample.remaining)<=2&&key===previous)stable++;
+            else stable=0;
+            if(stable>=3)return {...sample,settled:true};
+            previous=key;
+          }
+          return {...sample,settled:false};
+        }""")
+        assert result['settled'] and abs(result['remaining'])<=2,result
+        return result
+
     with sync_playwright() as play:
         browser=getattr(play,engine).launch(headless=True)
         try:
@@ -4918,7 +4948,7 @@ def test_mobile_footer_feedback_clear_of_scroll_top(browser_https,engine):
                         for width,height in ((320,568),(375,667),(390,844),(430,932),(760,844)):
                             page.set_viewport_size({'width':width,'height':height})
                             expect(root).to_be_visible()
-                            page.evaluate("scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'})")
+                            scroll_to_stable_end(page)
                             expect(arrow).to_have_class(re.compile(r'\bis-visible\b'))
                             page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
                             report=page.evaluate("""()=>{
@@ -4932,9 +4962,11 @@ def test_mobile_footer_feedback_clear_of_scroll_top(browser_https,engine):
                               return {gap:b.top-a.bottom,feedbackOverlap:overlaps(a,b),navOverlap:overlaps(a,n),
                                 feedbackHit:hit(feedback,b),arrowHit:hit(arrow,a),
                                 overflow:document.documentElement.scrollWidth-innerWidth,
-                                atEnd:Math.abs(document.documentElement.scrollHeight-innerHeight-scrollY)<=2};
+                                atEnd:Math.abs(document.documentElement.scrollHeight-innerHeight-scrollY)<=2,
+                                scrollHeight:document.documentElement.scrollHeight,innerHeight,scrollY,
+                                remaining:document.documentElement.scrollHeight-innerHeight-scrollY};
                             }""")
-                            assert report['atEnd'] and report['gap']>=4 and not report['feedbackOverlap'],report
+                            assert report['atEnd'] and report['gap']>=4 and not report['feedbackOverlap'],(engine,width,height,mode,standalone,report)
                             assert not report['navOverlap'] and report['feedbackHit'] and report['arrowHit'],report
                             assert report['overflow']<=1,report
                             if width==390:
@@ -4944,7 +4976,7 @@ def test_mobile_footer_feedback_clear_of_scroll_top(browser_https,engine):
                             page.keyboard.press('Escape')
                             expect(page.locator('.modal')).to_have_count(0)
                             expect(root).to_be_visible()
-                            page.evaluate("scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'})")
+                            scroll_to_stable_end(page)
                             expect(arrow).to_have_class(re.compile(r'\bis-visible\b'))
                             arrow.click()
                             page.wait_for_function("scrollY<=1")
