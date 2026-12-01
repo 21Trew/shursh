@@ -293,6 +293,10 @@ class CloudRequest(Handler):
                  'is_admin':is_admin}, **({'invite_path':invite_path} if invite_path else {})}, self.send_cookie(value,ttl)
 
     def handle_api(self, method, path, con):
+        from cloud.santa_progress import dispatch
+        return dispatch(self, self._handle_api_without_progress, method, path, con, ApiError, token_hash)
+
+    def _handle_api_without_progress(self, method, path, con):
         if path=='/api/feedback' and method=='POST':
             if not getattr(self,'_feedback_rate_checked',False):
                 self.throttled('feedback',5,600)

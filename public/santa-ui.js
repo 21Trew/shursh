@@ -390,6 +390,98 @@ function santaRosterPerson(p,state){
   '<button type="button" class="btn btn-soft btn-small" aria-label="Убрать участника" data-tooltip="Убрать участника" data-action="remove-player" data-id="'+p.id+'">'+ico('trash')+'</button></div>':'')+
   '</div>';
 }
+/* Santa game progress: server aggregates + viewer's own confirmation only. */
+const santaProgressSteps=Object.freeze([
+ ['joined','Присоединились','#71966e','<path d="m5 12 4 4L19 6"/>'],
+ ['wishes','Рассказали о своих желаниях','#b59248','<rect height="16" rx="3" width="18" x="3" y="4"/><circle cx="8.5" cy="9" r="1.7"/><path d="M5.5 15c.4-3 5.6-3 6 0M14 9h4m-4 4h4"/>'],
+ ['revealed','Узнали подопечного','#9277ad','<path d="M2 12s3.7-6.5 10-6.5S22 12 22 12s-3.7 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.7"/>'],
+ ['sent','Отправили подарок','#ca8068','<path d="m3 4 18 7-8 3-3 7-7-17Zm10 10 8-3M3 4l10 10"/>'],
+ ['received','Получили подарок','#739b9d','<rect height="4" rx="1" width="18" x="3" y="8"/><path d="M5 12v8h14v-8M12 8v12M12 8c-6 0-7-5-3-5 2 0 3 3 3 5Zm0 0c6 0 7-5 3-5-2 0-3 3-3 5Z"/>']
+]);
+function projectSantaProgress(payload){
+ const valid=n=>Number.isSafeInteger(n)&&n>=0;
+ if(!payload?.progress||!valid(payload.progress.total))return null;
+ const p=payload.progress,total=p.total,progress={total};
+ for(const [key] of santaProgressSteps)progress[key]=valid(p[key])&&p[key]<=total?p[key]:null;
+ const m=payload.my_progress;
+ const own=m&&valid(m.revision)&&['sent','received','can_send','can_receive'].every(k=>typeof m[k]==='boolean')?
+  {sent:m.sent,received:m.received,revision:m.revision,can_send:m.can_send,can_receive:m.can_receive}:null;
+ return {progress,my_progress:own};
+}
+function santaProgressInner(value){
+ const p=value.progress;
+ return `<div class="mascot"><img alt="" aria-hidden="true" width="1254" height="1254" src="${landingArtPrefix}santa-progress.webp" decoding="async"></div><div class="summary"><h2 id="santa-progress-title">Прогресс игры</h2><ol class="steps">${santaProgressSteps.map(([key,label,color,icon])=>{
+  const count=p[key],known=count!==null,determinate=known&&p.total>0,done=determinate&&count===p.total;
+  const percent=determinate?Math.round(count/p.total*100):null;
+  const aria=determinate?`role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${count}"`:`role="img" aria-label="${label} — ${known?'нет участников':'нет данных'}"`;
+  return `<li data-render-key="progress-${key}" class="step${done?' done':''}${determinate?'':' unknown'}" style="--accent:${color}"><div class="step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">${icon}</svg></div><div class="step-content"><div class="step-head"><strong>${label}</strong><span class="count"><b>${known?count:'—'}</b><span>/${p.total}</span></span></div><div class="step-sub"><div class="track" ${aria}><span style="width:${determinate?count/p.total*100:0}%"></span></div><span class="percent">${percent===null?'—':percent+'%'}</span></div></div></li>`;
+ }).join('')}</ol></div>`;
+}
+function santaProgressControls(state){
+ const m=state.progressSnapshot?.my_progress;
+ if(!m)return '';
+ const locked=state.progressBusy||state.progressNeedsRefresh;
+ return ['sent','received'].map(field=>{
+  const allowed=m[field==='sent'?'can_send':'can_receive'],on=m[field];
+  const label=field==='sent'?(on?'Отменить отметку отправки':'Отметить отправку подарка'):(on?'Отменить отметку получения':'Отметить получение подарка');
+  return `<button type="button" class="btn btn-soft btn-small" data-render-key="progress-own-${field}" data-santa-progress-action="${field}" aria-pressed="${on}" aria-disabled="${!!(locked||!allowed)}">${label}</button>`;
+ }).join('');
+}
+function santaProgressMarkup(state){
+ const v=state.progressSnapshot;
+ if(!v)return '';
+ const m=v.my_progress,show=!!m&&state.event.status!=='open';
+ return `<section class="postcard santa-progress" data-santa-progress data-render-key="santa-progress" aria-labelledby="santa-progress-title">${santaProgressInner(v)}</section><div class="santa-my-progress" data-santa-progress-controls data-render-key="santa-progress-controls" aria-label="Мои отметки подарков" role="group"${show?'':' hidden'}>${santaProgressControls(state)}</div>`;
+}
+function patchSantaProgressControls(state){
+ const root=document.querySelector('[data-santa-progress-controls]');
+ if(!root||activeGameContext!==state||state.progressDisposed)return;
+ root.hidden=!state.progressSnapshot?.my_progress||state.event.status==='open';
+ patchRenderedMarkup(root,santaProgressControls(state));
+}
+function acceptSantaProgress(state,payload){
+ if(activeGameContext!==state||state.progressDisposed)return false;
+ const next=projectSantaProgress(payload),root=document.querySelector('[data-santa-progress]');
+ if(!next||!root?.isConnected)return false;
+ const prev=state.progressSnapshot;
+ // A stale own revision never replaces more recent confirmed UI state.
+ if(prev?.my_progress&&next.my_progress&&next.my_progress.revision<prev.my_progress.revision)return false;
+ const changed=JSON.stringify(prev)!==JSON.stringify(next),unlock=!!state.progressNeedsRefresh;
+ state.progressSnapshot=next;state.progressNeedsRefresh=false;
+ if(changed)patchRenderedMarkup(root,santaProgressInner(next));
+ if(changed||unlock)patchSantaProgressControls(state);
+ return changed;
+}
+async function changeSantaProgress(state,field){
+ if(activeGameContext!==state||state.progressDisposed||state.progressBusy||state.progressNeedsRefresh||!['sent','received'].includes(field))return;
+ const own=state.progressSnapshot?.my_progress;
+ if(!own||!own[field==='sent'?'can_send':'can_receive'])return;
+ // Explicit desired value, not server-side toggle. A single flight per game.
+ state.progressEpoch=(state.progressEpoch||0)+1;state.progressBusy=true;
+ patchSantaProgressControls(state);
+ try{
+  const result=await api(state.base+'/progress',{method:'PATCH',body:{field,value:!own[field],revision:own.revision}});
+  if(activeGameContext!==state||state.progressDisposed)return;
+  const next=projectSantaProgress(result);
+  if(!next?.my_progress||next.my_progress[field]===own[field]||next.my_progress.revision<=own.revision)throw new Error('Не удалось подтвердить отметку');
+  acceptSantaProgress(state,result);notice('Отметка сохранена');
+ }catch(err){
+  if(activeGameContext!==state||state.progressDisposed)return;
+  // Timeout or conflict may mean the server already committed. No optimistic
+  // flip or automatic retry; the next existing roster poll reconciles state.
+  state.progressNeedsRefresh=true;notice(err.message||'Не удалось сохранить отметку',true);
+ }finally{
+  state.progressEpoch=(state.progressEpoch||0)+1;state.progressBusy=false;
+  if(activeGameContext===state&&!state.progressDisposed)patchSantaProgressControls(state);
+ }
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-santa-progress-action]');
+ if(!button||!button.isConnected||button.getAttribute('aria-disabled')==='true')return;
+ event.preventDefault();const state=activeGameContext;
+ if(state)void changeSantaProgress(state,button.dataset.santaProgressAction);
+});
+
 function setupSantaRoster(state){
  const root=document.querySelector('[data-santa-roster]');if(!root)return;
  if(gameRosterTimer){clearTimeout(gameRosterTimer);gameRosterTimer=null;}
@@ -405,6 +497,7 @@ function setupSantaRoster(state){
   if(document.visibilityState==='hidden'||running)return;
   running=true;
   try{
+   const progressEpoch=state.progressEpoch||0;
    const info=await api(route,{signal:controller.signal});
    if(disposed||!root.isConnected||activeGameContext!==state)return;
    failures=0;
@@ -413,8 +506,9 @@ function setupSantaRoster(state){
     await render();
     return;
    }
+   const progressChanged=!state.progressBusy&&(state.progressEpoch||0)===progressEpoch&&acceptSantaProgress(state,info);
    const signature=rosterSignature(info.participants);
-   if(signature===previous){delay=Math.min(60000,delay*2);return;}
+   if(signature===previous){delay=progressChanged?15000:Math.min(60000,delay*2);return;}
    delay=15000;previous=signature;
    const next=root.cloneNode(false);next.innerHTML=info.participants.map(p=>santaRosterPerson(p,state)).join('');patchOwnerNode(root,next);
    document.querySelectorAll('[data-santa-roster-count], [data-santa-event-count]').forEach(node=>{
@@ -435,7 +529,7 @@ function setupSantaRoster(state){
  const schedule=()=>{if(disposed||!root.isConnected)return;clearTimeout(gameRosterTimer);gameRosterTimer=null;if(!document.hidden)gameRosterTimer=setTimeout(async()=>{await update();schedule();},delay);};
  const visibility=()=>{if(disposed)return;if(document.hidden){clearTimeout(gameRosterTimer);gameRosterTimer=null;}else{delay=15000;void update().finally(schedule);}};
  document.addEventListener('visibilitychange',visibility);
- gameLifecycleCleanup.push(()=>{disposed=true;controller.abort();document.removeEventListener('visibilitychange',visibility);});
+ gameLifecycleCleanup.push(()=>{disposed=true;state.progressDisposed=true;controller.abort();document.removeEventListener('visibilitychange',visibility);});
  schedule();
 }
 

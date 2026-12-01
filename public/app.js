@@ -279,7 +279,7 @@ function invalidateOwnerDataForMutation(path){
     ||/^\/api\/(?:public\/[^/]+\/reserve\/\d+|reservations\/[^/]+)$/.test(path)
     ||path==='/api/feedback'||path==='/api/incidents'||/^\/api\/admin\/feedback(?:\/|$)/.test(path))return;
  // Own gift/pref/reveal writes change one game detail, not the global game list.
- const detailMutation=path.match(/^\/api\/(santas\/\d+|member\/\d+|participant\/[^/]+)\/(?:my-wishes(?:\/|$)|wishes(?:\/|$)|preferences$|reveal$|invite-friend\/)/);
+ const detailMutation=path.match(/^\/api\/(santas\/\d+|member\/\d+|participant\/[^/]+)\/(?:my-wishes(?:\/|$)|wishes(?:\/|$)|preferences$|reveal$|progress$|invite-friend\/)/);
  if(detailMutation){
   if(detailMutation[1].startsWith('santas/')){ownerCacheVersion++;dropOwnerRead('/api/'+detailMutation[1]);}
   return;
@@ -1868,9 +1868,10 @@ async function santaGamePage(id,marker=lastRenderToken,participantToken=null){
   const myPrefs=memberView?d.preferences:d.my_preferences;
  activeGameContext={base:memberView?(memberBase||'/api/participant/'+participantToken):'/api/santas/'+id,
   event:e,richEnabled:d.rich_enabled!==false,own:gameWishes,memberView,memberId:memberView?d.participant.id:null,currentUserId:currentUser?.id,recipient:e.status!=='open'?(memberView?d.assignment?.wish_cards:d.my_assignment?.wish_cards)||[]:[],participants:d.participants};
+ activeGameContext.progressSnapshot=projectSantaProgress(d);
  const people=d.participants;
  const selects=(id,label)=>selectField(label,id,people.map(p=>[p.id,p.name]),null);
- shell(`<main class="container page"><div class="guest-topline">${memberView? `${ico('lock')} Личный кабинет участника <span>/</span> <strong>${esc(d.participant.name)}</strong>`:`<button class="text-link" data-nav="/santas">${ico('back')} Все игры</button> <span>/</span> <span>${esc(e.title)}</span>`}</div><div class="page-hero"><div><div class="section-label">${e.status==='finished'?'Игра завершена':e.status==='drawn'?'Жеребьёвка проведена':'Приглашаем участников'}</div><h1>${memberView?esc(e.title):`<button type="button" class="santa-inline-field santa-inline-title" data-action="edit-santa-title" title="Изменить название" data-santa-field="title">${esc(e.title)}</button>`}</h1><p>${memberView?esc(e.description||'Праздник начинается с маленькой тайны'):`<button type="button" class="santa-inline-field santa-inline-description" data-action="edit-santa-description" title="Изменить описание" data-santa-field="description">${esc(e.description||'Праздник начинается с маленькой тайны')}</button>`}</p></div><div class="santa-game-status">${!memberView?'<button type="button" class="btn btn-soft btn-small" data-action="delete-santa">'+ico('trash')+' Удалить игру</button>':''}${!memberView&&e.status!=='finished'?'<button type="button" class="btn btn-soft btn-small" data-action="finish-santa">Завершить игру '+ico('check')+'</button>':''}<span class="chip ${e.status!=='open'?'chip-green':'chip-lilac'}">${ico(e.status!=='open'?'check':'users')} ${e.status==='finished'?'Игра завершена':e.status==='drawn'?'Игра началась':'Приём открыт'}</span></div></div><div class="santa-detail-layout"><div>
+ shell(`<main class="container page"><div class="guest-topline">${memberView? `${ico('lock')} Личный кабинет участника <span>/</span> <strong>${esc(d.participant.name)}</strong>`:`<button class="text-link" data-nav="/santas">${ico('back')} Все игры</button> <span>/</span> <span>${esc(e.title)}</span>`}</div><div class="page-hero"><div><div class="section-label">${e.status==='finished'?'Игра завершена':e.status==='drawn'?'Жеребьёвка проведена':'Приглашаем участников'}</div><h1>${memberView?esc(e.title):`<button type="button" class="santa-inline-field santa-inline-title" data-action="edit-santa-title" title="Изменить название" data-santa-field="title">${esc(e.title)}</button>`}</h1><p>${memberView?esc(e.description||'Праздник начинается с маленькой тайны'):`<button type="button" class="santa-inline-field santa-inline-description" data-action="edit-santa-description" title="Изменить описание" data-santa-field="description">${esc(e.description||'Праздник начинается с маленькой тайны')}</button>`}</p></div><div class="santa-game-status">${!memberView?'<button type="button" class="btn btn-soft btn-small" data-action="delete-santa">'+ico('trash')+' Удалить игру</button>':''}${!memberView&&e.status!=='finished'?'<button type="button" class="btn btn-soft btn-small" data-action="finish-santa">Завершить игру '+ico('check')+'</button>':''}<span class="chip ${e.status!=='open'?'chip-green':'chip-lilac'}">${ico(e.status!=='open'?'check':'users')} ${e.status==='finished'?'Игра завершена':e.status==='drawn'?'Игра началась':'Приём открыт'}</span></div></div>${santaProgressMarkup(activeGameContext)}<div class="santa-detail-layout"><div>
  <div class="panel"><div class="panel-heading-actions"><h2>Участники <span class="chip" data-santa-roster-count>${people.length}</span></h2>${!memberView&&e.status==='open'?'<div class="santa-player-actions"><button class="btn btn-soft btn-small" data-action="add-player">'+ico('plus')+' Личная ссылка</button>'+(isPreview?'':'<button class="btn btn-soft btn-small santa-invite-action" data-social-action="invite-friends">Пригласить друзей</button>')+'</div>':''}</div><div class="person-list" data-santa-roster>${people.map(p=>santaRosterPerson(p,activeGameContext)).join('')}</div>${e.status==='open'?`<div class="santa-share"><p class="note">Общая ссылка для всех: любой зарегистрированный пользователь сможет выбрать имя и присоединиться к игре</p>${inviteShareButtons(getLink('/join/'+e.invite_key),false,e.invite_key)}</div>`:''}</div>
  <div class="panel"><div class="panel-heading-actions"><h2>Мои пожелания</h2>${!memberView||currentUser?`<button class="btn btn-soft btn-small" data-action="import-own-wishes" ${memberView?`data-key="${attr(participantToken||'')}"`:`data-id="${id}"`}>${ico('plus')} Из вишлиста</button>`:''}</div><p class="note">Твои пожелания увидит только твой тайный Санта</p>
   <div class="santa-preferences-display" id="santa-preferences-display">
@@ -2943,6 +2944,7 @@ async function dispatch(action,el){const epoch=toastRouteEpoch;try{
   if(!state?.base||el.disabled||!el.isConnected)return;
   el.disabled=true;
   try{
+   const progressEpoch=state.progressEpoch||0;
    const result=await api(state.base+'/reveal',{method:'POST',body:{}});
    if(activeGameContext!==state||!el.isConnected)return;
    const assignment=result.assignment;
@@ -2954,6 +2956,9 @@ async function dispatch(action,el){const epoch=toastRouteEpoch;try{
    const revealed=template.content.firstElementChild;
    const scrollY=window.scrollY;
    state.recipient=assignment.wish_cards||[];
+   if(!state.progressBusy&&(state.progressEpoch||0)===progressEpoch){
+    state.progressEpoch=progressEpoch+1;acceptSantaProgress(state,result);
+   }
    if(!state.memberView&&loadedSanta?.event.id===state.event.id)loadedSanta.my_assignment=assignment;
    // Update only the secret card. Keep the game, chat, drafts and scroll intact.
    card.replaceWith(revealed);
