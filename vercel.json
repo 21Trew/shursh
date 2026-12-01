@@ -7,7 +7,8 @@
       "feat/personal-mobile-navigation-20261127": false,
       "perf/incremental-render-identity-20261129": false,
       "perf/incremental-render-pass2-20261129": false,
-      "feat/christmas-mode-20261130": false
+      "feat/christmas-mode-20261130": false,
+      "feat/voluntary-support-20261201": false
     }
   },
   "framework": "flask",

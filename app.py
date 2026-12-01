@@ -13,7 +13,7 @@ from pathlib import Path
 from flask import Flask, Response, request, send_from_directory, redirect, render_template
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from cloud import db, auth, password_policy, activity, audit, themes
+from cloud import db, auth, password_policy, activity, audit, themes, support
 from cloud.backend import CloudRequest, serialize, valid_auth_email
 from server import ApiError, LIMIT_BYTES
 
@@ -26,6 +26,7 @@ ERROR_ASSETS=('error-page.js',)
 LANDING_ART_ASSETS=tuple('art/crayon/'+name+'.webp' for name in (
     'hero-accents', 'hero-mail', 'hero-gift', 'hero-mascot', 'step-list', 'step-share', 'step-gift', 'camera', 'cup', 'ticket', 'santa', 'privacy'
 ))
+SUPPORT_ART_ASSETS=('art/crayon/shurshik-support1.webp',)
 WINTER_ART_ASSETS=tuple('art/crayon/'+name for name in (
     'winter-berries.webp',
     'winter-fir.webp',
@@ -47,7 +48,7 @@ WINTER_ART_ASSETS=tuple('art/crayon/'+name for name in (
 _ui_digest=hashlib.sha256()
 _ui_digest.update(b'index.html\0'+(ROOT/'templates'/'index.html').read_bytes())
 _ui_digest.update(b'404.html\0'+(ROOT/'templates'/'404.html').read_bytes())
-for _asset in UI_ASSETS + LANDING_ART_ASSETS + WINTER_ART_ASSETS + ERROR_ASSETS + PWA_ASSETS:
+for _asset in UI_ASSETS + LANDING_ART_ASSETS + WINTER_ART_ASSETS + SUPPORT_ART_ASSETS + ERROR_ASSETS + PWA_ASSETS:
     _ui_digest.update(_asset.encode('ascii')+b'\0'+(ROOT/'public'/_asset).read_bytes())
 UI_VERSION=_ui_digest.hexdigest()[:20]
 app = Flask(__name__, static_folder=None)
@@ -131,8 +132,8 @@ def security_headers(result):
     # Static UI assets are public and identical for every user. Reusing them
     # avoids repeated downloads on reload; HTML, APIs and capability URLs
     # must always remain private and uncached.
-    versioned_asset=(result.status_code in (200,304) and request.path.startswith('/ui/'+UI_VERSION+'/') and request.path[len('/ui/'+UI_VERSION+'/'):] in UI_ASSETS + LANDING_ART_ASSETS + WINTER_ART_ASSETS + ERROR_ASSETS)
-    if result.status_code in (200,304) and (versioned_asset or request.path.lstrip('/') in LANDING_ART_ASSETS + WINTER_ART_ASSETS or request.path in ('/app.js','/santa-ui.js','/social-ui.js','/styles.css','/polish.css','/fonts.css','/favicon.svg','/favicon.ico') or request.path.startswith('/fonts/')):
+    versioned_asset=(result.status_code in (200,304) and request.path.startswith('/ui/'+UI_VERSION+'/') and request.path[len('/ui/'+UI_VERSION+'/'):] in UI_ASSETS + LANDING_ART_ASSETS + WINTER_ART_ASSETS + SUPPORT_ART_ASSETS + ERROR_ASSETS)
+    if result.status_code in (200,304) and (versioned_asset or request.path.lstrip('/') in LANDING_ART_ASSETS + WINTER_ART_ASSETS + SUPPORT_ART_ASSETS or request.path in ('/app.js','/santa-ui.js','/social-ui.js','/styles.css','/polish.css','/fonts.css','/favicon.svg','/favicon.ico') or request.path.startswith('/fonts/')):
         result.headers['Cache-Control'] = 'public, max-age=300, must-revalidate'
     else:
         result.headers['Cache-Control'] = 'no-store'
@@ -369,11 +370,19 @@ def image(filename):
 
 @app.get('/ui/<version>/<path:asset>')
 def versioned_ui_asset(version,asset):
-    if version!=UI_VERSION or asset not in UI_ASSETS + LANDING_ART_ASSETS + WINTER_ART_ASSETS + ERROR_ASSETS:
+    if version!=UI_VERSION or asset not in UI_ASSETS + LANDING_ART_ASSETS + WINTER_ART_ASSETS + SUPPORT_ART_ASSETS + ERROR_ASSETS:
         return response({'error':'Версия интерфейса недоступна. Обнови страницу'},404)
     if asset in WINTER_ART_ASSETS:
         return send_from_directory(ROOT/'public',asset,mimetype='image/webp')
     return send_from_directory(ROOT/'public',asset)
+
+
+@app.get('/api/support/qr/<key>')
+def support_qr(key):
+    url = support.configured_url()
+    if not url or key != support.qr_key(url):
+        return response({'error':'Поддержка недоступна'},404)
+    return Response(support.qr_png(url),mimetype='image/png')
 
 
 @app.get('/')
@@ -387,7 +396,7 @@ def frontend(route=''):
         return send_from_directory(ROOT/'public',route)
     if route in WINTER_ART_ASSETS:
         return send_from_directory(ROOT/'public',route,mimetype='image/webp')
-    if route in LANDING_ART_ASSETS:
+    if route in LANDING_ART_ASSETS + SUPPORT_ART_ASSETS:
         return send_from_directory(ROOT/'public',route)
     # Serve only known app routes; never include the simulator or repository files.
     if route in ('','index.html','lists','santas','friends','profile','notifications','admin','admin/users','admin/feedback','admin/audit') or re.fullmatch(r'(?:list|santa)/[0-9]{1,16}|(?:w|r|join|p)/[A-Za-z0-9_-]{1,128}|join/p/[A-Za-z0-9_-]{43}|i/[A-Za-z0-9_-]{24}|users/[0-9a-fA-F-]{36}|u/[A-Za-z0-9_]{3,20}',route):
@@ -401,6 +410,12 @@ def frontend(route=''):
         for asset in UI_ASSETS:
             html=html.replace(f'"/{asset}"',f'"/ui/{UI_VERSION}/{asset}"')
         html=html.replace('</head>',f'<meta name="shursh-login-csrf" content="{csrf}"></head>',1)
+        # Fail closed: no banking URL or QR capability in disabled HTML.
+        support_url=support.configured_url()
+        if support_url:
+            html=html.replace('</head>',
+                f'<meta name="shursh-support-url" content="{support_url}">'
+                f'<meta name="shursh-support-qr" content="/api/support/qr/{support.qr_key(support_url)}"></head>',1)
         reply=Response(html,mimetype='text/html')
         if fresh:
             reply.set_cookie('__Host-shursh_login_csrf',csrf,secure=True,httponly=True,samesite='Strict',path='/')

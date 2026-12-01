@@ -4174,3 +4174,45 @@ def test_winter_art_assets_versioning_and_cache(application):
     for url in (f'/ui/{"0"*20}/{WINTER_ART_ASSETS[0]}','/art/crayon/winter-missing.webp'):
         reply=client.get(url,base_url=BASE)
         assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'
+
+
+def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
+    from app import UI_VERSION
+    from cloud import support
+    import hashlib
+    import struct
+
+    url='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
+    key=support.qr_key(url)
+    path='/api/support/qr/'+key
+    client=application.test_client()
+    monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
+    monkeypatch.delenv('SHURSH_SUPPORT_ENABLED',raising=False)
+    disabled=client.get('/')
+    assert 'shursh-support-url' not in disabled.get_data(as_text=True)
+    assert url not in disabled.get_data(as_text=True)
+    assert client.get(path).status_code==404
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','1')
+    for bad in (url+'&phone=123',url+'#x',url.replace('https','http'),
+                url.replace('vtb.paymo.ru','vtb.paymo.ru.invalid'),'',url+'\n'):
+        monkeypatch.setenv('SHURSH_SUPPORT_URL',bad)
+        assert support.configured_url() is None
+        assert 'shursh-support-url' not in client.get('/profile').get_data(as_text=True)
+        assert client.get(path).status_code==404
+    monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
+    enabled=client.get('/')
+    assert enabled.headers['Cache-Control']=='no-store'
+    assert f'<meta name="shursh-support-url" content="{url}">' in enabled.get_data(as_text=True)
+    assert f'<meta name="shursh-support-qr" content="{path}">' in enabled.get_data(as_text=True)
+    qr=client.get(path)
+    assert qr.status_code==200 and qr.mimetype=='image/png'
+    assert qr.headers['Cache-Control']=='no-store'
+    assert qr.data.startswith(b'\x89PNG\r\n\x1a\n')
+    assert struct.unpack('!II',qr.data[16:24])==(588,588)
+    assert client.get('/api/support/qr/'+'0'*20).status_code==404
+    art=client.get('/ui/'+UI_VERSION+'/art/crayon/shurshik-support1.webp')
+    assert art.status_code==200 and art.mimetype=='image/webp'
+    assert hashlib.sha256(art.data).hexdigest()=='c117004486df475a835a006023e72c6177244eba1526ee68ae6d69cbe6583800'
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
+    assert client.get(path).status_code==404
+    assert url not in client.get('/').get_data(as_text=True)

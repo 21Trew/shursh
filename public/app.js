@@ -7,6 +7,14 @@ let isDemo = false;
 let lastRenderToken = 0;
 let toastTimeout;
 const isPreview = window.location.protocol === 'file:' || window.location.pathname.endsWith('/shursh-preview.html');
+// Public, opt-in gift configuration is supplied only by the no-store HTML.
+const supportConfig=(()=>{
+ const url=document.querySelector('meta[name="shursh-support-url"]')?.content||'';
+ const qr=document.querySelector('meta[name="shursh-support-qr"]')?.content||'';
+ if(isPreview||!/^https:\/\/vtb\.paymo\.ru\/collect-money\/qr\/\?transaction=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(url)||!/^\/api\/support\/qr\/[a-f0-9]{20}$/.test(qr))return null;
+ return Object.freeze({url,qr});
+})();
+let supportOpener=null;
 const ico = (name, size=20) => `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${({
   plus:'<path d="M12 5v14M5 12h14"/>', arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',
   back:'<path d="m15 18-6-6 6-6M9 12h11"/>', copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -611,7 +619,7 @@ function finishModalExit(){
  if(!modalExit)return;
  const exit=modalExit;modalExit=null;
  for(const a of exit.animations)a.cancel();
- if(exit.backdrop.isConnected){restorePageToast();exit.backdrop.remove();}
+ if(exit.backdrop.isConnected){const supportDialog=exit.backdrop.querySelector('.support-modal');restorePageToast();exit.backdrop.remove();restoreSupportFocus(supportDialog);}
  if(!modalRoot.firstElementChild)document.body.style.overflow='';
 }
 function animateModalEntrance(backdrop,dialog){
@@ -692,6 +700,7 @@ function mountModalRegions(dialog,scroller){
 function modal({title,subtitle='',content='',onSubmit=null,onError=null,submitLabel='Сохранить',size='normal',footer='',authScreen='',nativeSubmit=false }){
  finishModalExit();cancelModalEntrance();restorePageToast();
  const priorDialog=modalRoot.querySelector('.modal');
+ if(priorDialog?.classList.contains('support-modal'))supportOpener=null;
  if(modalRoot.querySelector('.notification-dialog')){
   const bell=app.querySelector('.header-bell');if(bell)setAttrIfChanged(bell,'aria-expanded','false');
  }
@@ -703,7 +712,7 @@ function modal({title,subtitle='',content='',onSubmit=null,onError=null,submitLa
 
  modalContentObserver?.disconnect();modalContentObserver=null;
  closeCalendar();closeUiSelect();
- const markup=`<div class="modal-backdrop" data-backdrop><div class="modal${size==='gift-deck'?' gift-deck-modal':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><button class="modal-close" type="button" data-close aria-label="Закрыть">×</button><div class="modal-scroll-area"><h2>${esc(title)}</h2>${subtitle?`<p class="modal-subtitle">${esc(subtitle)}</p>`:''}<form class="form" id="modal-form">${content}${onSubmit?`<div class="form-actions"><button type="button" class="btn btn-soft" data-close>Отмена</button><button type="submit" class="btn btn-dark">${esc(submitLabel)} ${ico('arrow')}</button></div>`:''}</form>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div></div>`;
+ const markup=`<div class="modal-backdrop" data-backdrop><div class="modal${size==='gift-deck'?' gift-deck-modal':size==='support'?' support-modal':''}" role="dialog" aria-modal="true" aria-label="${attr(title)}"><button class="modal-close" type="button" data-close aria-label="Закрыть">×</button><div class="modal-scroll-area"><h2>${esc(title)}</h2>${subtitle?`<p class="modal-subtitle">${esc(subtitle)}</p>`:''}<form class="form" id="modal-form">${content}${onSubmit?`<div class="form-actions"><button type="button" class="btn btn-soft" data-close>Отмена</button><button type="submit" class="btn btn-dark">${esc(submitLabel)} ${ico('arrow')}</button></div>`:''}</form>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div></div>`;
  if(reuseAuth){
   const template=document.createElement('template');template.innerHTML=markup;
   const fresh=template.content.querySelector('.modal');
@@ -751,6 +760,29 @@ function modal({title,subtitle='',content='',onSubmit=null,onError=null,submitLa
  // password field, silently redirecting keystrokes to email after 10 ms.
  // Fields focus on the first intentional click; avoid noisy autofocus rings.
 }
+function restoreSupportFocus(dialog){
+ if(!dialog?.classList.contains('support-modal'))return;
+ const opener=supportOpener;supportOpener=null;
+ if(opener?.isConnected&&!modalRoot.firstElementChild)opener.focus({preventScroll:true});
+}
+function supportModal(opener){
+ if(!supportConfig||modalRoot.querySelector('.support-modal'))return;
+ modal({title:'Поддержать Шурш!',size:'support',
+  content:'<div class="support-grid"><div class="support-qr"><div class="support-qr-frame"><img src="'+attr(supportConfig.qr)+'" alt="QR-код для добровольного перевода" width="588" height="588"></div><span class="support-qr-label">Отсканируй QR-код</span></div>'+
+   '<div class="support-copy"><img class="support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086"><h3>Любая комфортная сумма</h3><p>Твоя поддержка помогает Шуршу развиваться и оставаться бесплатным и без рекламы.</p><p class="support-sum-note">Укажи сумму при переводе.</p></div></div>',
+  footer:'<div class="support-footer-grid"><p class="support-foot-left">Поддержка добровольная. Спасибо, что ты с нами!</p><a class="btn btn-dark support-bank-link" href="'+attr(supportConfig.url)+'" target="_blank" rel="noopener noreferrer">Поддержать '+ico('heart',18)+'</a></div>'});
+ const dialog=modalRoot.querySelector('.support-modal');
+ if(!dialog)return;
+ supportOpener=opener;
+ const close=dialog.querySelector('.modal-close'),link=dialog.querySelector('.support-bank-link');
+ close.focus({preventScroll:true});
+ dialog.addEventListener('keydown',event=>{
+  if(event.key!=='Tab'||event.altKey||event.ctrlKey||event.metaKey)return;
+  if((event.shiftKey&&document.activeElement===close)||(!event.shiftKey&&document.activeElement===link)){
+   event.preventDefault();(event.shiftKey?link:close).focus({preventScroll:true});
+  }
+ });
+}
 function contactDeveloperModal(){
  const path=currentPath(),route=/^\/(?:list|santa)\/[0-9]{1,10}$/.test(path)?path:incidentRoute();
  modal({title:'Написать разработчику',subtitle:'Есть идея, вопрос или найдена ошибка? Пиши прямо здесь',
@@ -782,7 +814,7 @@ function closeModal({immediate=false}={}){
  for(const input of modalRoot.querySelectorAll('input'))suggestionObservers.get(input)?.disconnect();
  modalContentObserver?.disconnect();modalContentObserver=null;closeCalendar();closeUiSelect();
  if(wasNotifications){const bell=app.querySelector('.header-bell');if(bell){setAttrIfChanged(bell,'aria-expanded','false');bell.focus({preventScroll:true});}}
- if(immediate||motionReduced()||!dialog?.animate){restorePageToast();backdrop.remove();document.body.style.overflow='';return;}
+ if(immediate||motionReduced()||!dialog?.animate){restorePageToast();backdrop.remove();document.body.style.overflow='';restoreSupportFocus(dialog);return;}
  // Do not leave controls or credentials interactive during a closing transition.
  backdrop.inert=true;backdrop.setAttribute('aria-hidden','true');
  dialog.style.setProperty('--auth-dialog-height',height+'px');dialog.classList.add('auth-height-motion');
@@ -1217,7 +1249,7 @@ document.addEventListener('click',async event=>{
 });
 
 function header(){const path=currentPath();return `<header class="site-header"><div class="container topbar"><a class="logo" href="/" data-nav="/" aria-label="Шурш! Главная">шурш<span>!</span></a>${currentUser?`<nav class="nav" aria-label="Главная навигация"><a href="/" data-nav="/" class="${navigationSection(path)==='/'?'active':''}"${navigationSection(path)==='/'?' aria-current="'+(path==='/'?'page':'location')+'"':''}>${currentUser?'Кабинет':'Главная'}</a><a href="/lists" data-nav="/lists" class="${navigationSection(path)==='/lists'?'active':''}"${navigationSection(path)==='/lists'?' aria-current="'+(path==='/lists'?'page':'location')+'"':''}>Вишлисты</a><a href="/santas" data-nav="/santas" class="${navigationSection(path)==='/santas'?'active':''}"${navigationSection(path)==='/santas'?' aria-current="'+(path==='/santas'?'page':'location')+'"':''}>Тайный Санта</a>${!isPreview?`<a href="/friends" data-nav="/friends" class="${navigationSection(path)==='/friends'?'active':''}"${navigationSection(path)==='/friends'?' aria-current="'+(path==='/friends'?'page':'location')+'"':''}>Друзья</a><a href="/profile" data-nav="/profile" class="${navigationSection(path)==='/profile'?'active':''}"${navigationSection(path)==='/profile'?' aria-current="'+(path==='/profile'?'page':'location')+'"':''}>Профиль</a>${currentUser.is_admin?`<a href="/admin" data-nav="/admin" class="${navigationSection(path)==='/admin'?'active':''}"${navigationSection(path)==='/admin'?' aria-current="'+(path==='/admin'?'page':'location')+'"':''}>Админка</a>`:''}`:''}</nav>`:""}<div class="header-actions">${currentUser?`<button class="header-bell ${path==='/notifications'?'active':''}" type="button" data-social-action="open-notifications" aria-haspopup="dialog" aria-expanded="false" title="Уведомления" aria-label="Уведомления">${ico('bell',21)}<span class="nav-unread" data-notification-count hidden></span></button><button class="header-avatar" type="button" data-nav="/profile" aria-label="Открыть профиль" title="Открыть профиль">${esc(currentUser.avatar_emoji||"🎁")}</button><button class="btn btn-ghost" data-action="logout" title="Выйти">${ico('logout')} Выйти</button>`:`<button class="btn btn-ghost" data-open="login">Войти</button>`}</div></div></header>${isPreview?`<div class="preview-ribbon"><div class="container">Интерактивное демо · данные хранятся только в этом браузере · ссылки не работают на других устройствах <button type="button" data-action="reset-preview">Сбросить демо</button></div></div>`:''}`;}
-function footer(){return `<footer class="container footer"><div><a class="logo" data-nav="/" href="/">шурш<span>!</span></a><small>Место для хотелок и сюрпризов</small><button type="button" class="pwa-install" data-pwa-install>Установить Шурш!</button></div><p class="footer-credit">Сделано с заботой о сюрпризах <span aria-hidden="true">·</span> <button class="footer-developer" type="button" data-action="contact-developer">L-code</button></p></footer>`;}
+function footer(){return `<footer class="container footer"><div><a class="logo" data-nav="/" href="/">шурш<span>!</span></a><small>Место для хотелок и сюрпризов</small><button type="button" class="pwa-install" data-pwa-install>Установить Шурш!</button>${supportConfig?`<button type="button" class="footer-support" data-action="support-project">${ico('heart',16)} Поддержать проект</button>`:''}</div><p class="footer-credit">Сделано с заботой о сюрпризах <span aria-hidden="true">·</span> <button class="footer-developer" type="button" data-action="contact-developer">L-code</button></p></footer>`;}
 let shellUserSignature='';
 function syncHeaderAvatar(){
  const avatar=app.querySelector('.header-avatar');
@@ -2888,6 +2920,7 @@ async function dispatch(action,el){const epoch=toastRouteEpoch;try{
  if(action==='demo-login'){const r=await api('/api/demo-login',{method:'POST',body:{}});currentUser=r.user;closeModal();nav('/lists');notice('Демо-аккаунт открыт');}
  if(action==='sample-list'){if(!isDemo){listModal();return;}if(!currentUser){const r=await api('/api/demo-login',{method:'POST',body:{}});currentUser=r.user;}const {lists}=await api('/api/lists');if(lists.length)nav(`/w/${lists[lists.length-1].share_key}`);else nav('/lists');}
  if(action==='copy')await clipboard(el.dataset.url);
+ if(action==='support-project'){supportModal(el);return;}
  if(action==='contact-developer')contactDeveloperModal();
   if(action==='admin-feedback-status'){
    const marker=lastRenderToken,session=ownerSessionEpoch;
