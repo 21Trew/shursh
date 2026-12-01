@@ -5157,14 +5157,14 @@ def test_compact_landscape_overlay_lanes(browser_https,engine):
 
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
-def test_voluntary_support_responsive_and_qr(browser_https,application,engine,monkeypatch):
+@pytest.mark.parametrize('url', ['https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555', 'https://www.sberbank.ru/ru/choise_bank?requisiteNumber=79990000000&bankCode=100000000000'], ids=['paymo','sber'])
+def test_voluntary_support_responsive_and_qr(browser_https,application,engine,monkeypatch,url):
     """Real shell and shared modal; synthetic PAYMO UUID, no bank navigation."""
     from io import BytesIO
     from PIL import Image
     import zxingcpp
     from test_cloud import login,call,IDS
 
-    url='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
     monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
     monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
     monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
@@ -5178,7 +5178,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
     if state['active']!='winter':
         state=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':state['revision']}).json['theme']
     sizes=((1440,900),(1024,768),(768,1024),(760,600),(430,932),(390,844),(360,640),(320,568),(844,390))
-    out=OUTPUT/'voluntary-support';out.mkdir(parents=True,exist_ok=True)
+    out=OUTPUT/'voluntary-support'/('sber' if 'sberbank.ru' in url else 'paymo');out.mkdir(parents=True,exist_ok=True)
     try:
         with sync_playwright() as play:
             browser=getattr(play,engine).launch(headless=True)
