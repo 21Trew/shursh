@@ -74,7 +74,16 @@
   const safeBottom=parseFloat(getComputedStyle(root).paddingBottom)||0;
   let bottom=H-35-safeBottom;
   for(const n of [document.querySelector('.cookie-notice'),document.querySelector('#toast-root:not(:empty)')]){
-   if(n&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden')bottom=Math.min(bottom,n.getBoundingClientRect().top-32);
+   if(n&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'){
+    const r=n.getBoundingClientRect();
+    // In compact landscape the toast has its own horizontal lane. It must
+    // not displace a closed edge handle if their horizontal bounds differ.
+    if(!open&&n.id==='toast-root'&&matchMedia('(max-width:760px) and (max-height:480px) and (orientation:landscape)').matches){
+     const handle=root.querySelector('.mobile-nav-handle');
+     if(handle){const h=handle.getBoundingClientRect();if(r.right<=h.left||r.left>=h.right)continue;}
+    }
+    bottom=Math.min(bottom,r.top-32);
+   }
   }
   // Reserve the untransformed scroll-button slot even when it is hidden.
   // Its visibility threshold and hover animation must not move the handle.
