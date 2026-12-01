@@ -5157,14 +5157,14 @@ def test_compact_landscape_overlay_lanes(browser_https,engine):
 
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
-def test_voluntary_support_responsive_and_qr(browser_https,application,engine,monkeypatch):
+@pytest.mark.parametrize('url', ['https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555', 'https://www.sberbank.ru/ru/choise_bank?requisiteNumber=79990000000&bankCode=100000000000'], ids=['paymo','sber'])
+def test_voluntary_support_responsive_and_qr(browser_https,application,engine,monkeypatch,url):
     """Real shell and shared modal; synthetic PAYMO UUID, no bank navigation."""
     from io import BytesIO
     from PIL import Image
     import zxingcpp
     from test_cloud import login,call,IDS
 
-    url='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
     monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
     monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
     monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
@@ -5178,7 +5178,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
     if state['active']!='winter':
         state=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':state['revision']}).json['theme']
     sizes=((1440,900),(1024,768),(768,1024),(760,600),(430,932),(390,844),(360,640),(320,568),(844,390))
-    out=OUTPUT/'voluntary-support';out.mkdir(parents=True,exist_ok=True)
+    out=OUTPUT/'voluntary-support'/('sber' if 'sberbank.ru' in url else 'paymo');out.mkdir(parents=True,exist_ok=True)
     try:
         with sync_playwright() as play:
             browser=getattr(play,engine).launch(headless=True)
@@ -5213,6 +5213,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             expect(page.locator('html')).to_have_attribute('data-christmas','')
                             page.evaluate("nav('/profile')")
                             expect(page.locator('.profile-support')).to_be_visible()
+                            expect(page.locator('.profile-support h2')).to_have_text('сделать доброе дело')
                             trigger=page.locator('.profile-support [data-action="support-project"]')
                         else:
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
@@ -5221,6 +5222,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                         trigger.click()
                         dialog=page.locator('.support-modal')
                         expect(dialog).to_be_visible()
+                        expect(dialog).to_have_attribute('aria-label','сделать доброе дело')
                         expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
                         expect(dialog.locator('.support-bank-link')).to_have_attribute('rel','noopener noreferrer')
                         assert 'Через Сбер или Т-Банк' not in dialog.inner_text()
@@ -5284,3 +5286,329 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
             call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':now['revision']})
         elif now['active']!=prior['active']:
             call(member,'PATCH','/api/profile/theme',{'theme':prior['active'],'revision':now['revision']})
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_managed_support_admin_preview_save_and_disable(browser_https,application,engine,monkeypatch):
+    from cloud import db
+    from io import BytesIO
+    from PIL import Image
+    import zxingcpp
+    monkeypatch.setenv('SHURSH_SUPPORT_MANAGED','1')
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    url='https://donate.example.org/pay?ref='+'0123456789abcdef'*9
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM site_support_settings')
+    try:
+        with sync_playwright() as play:
+            browser=getattr(play,engine).launch(headless=True)
+            context=browser.new_context(ignore_https_errors=True,viewport={'width':390,'height':844},reduced_motion='reduce',service_workers='block',device_scale_factor=1)
+            external=[]
+            def guard(route):
+                if urlsplit(route.request.url).hostname not in ('localhost','127.0.0.1'):
+                    external.append(urlsplit(route.request.url).hostname)
+                    route.abort()
+                else:
+                    route.continue_()
+            context.route('**/*',guard)
+            try:
+                page=context.new_page()
+                page.goto(browser_https+'/')
+                expect(page.locator('.hero-copy h1')).to_be_visible()
+                expect(page.locator('.footer-support')).to_be_hidden()
+                cookie=page.locator('.cookie-notice button')
+                if cookie.is_visible():cookie.click()
+                browser_login(page,'owner@example.test')
+                page.evaluate("nav('/admin')")
+                entry=page.locator('.admin-hub-support')
+                expect(entry).to_be_visible()
+                entry.click()
+                form=page.locator('#admin-support-form')
+                expect(form).to_be_visible()
+                form.locator('[name=provider]').fill('Example')
+                form.locator('[name=url]').fill(url)
+                form.locator('[data-support-preview]').click()
+                img=form.locator('[data-support-preview-result] img')
+                expect(img).to_be_visible()
+                page.evaluate("()=>document.querySelector('[data-support-preview-result] img').decode()")
+                with Image.open(BytesIO(img.screenshot(animations='disabled'))) as image:
+                    assert any(code.text==url for code in zxingcpp.read_barcodes(image))
+                form.locator('[name=enabled]').check(force=True)
+                form.locator('[name=confirmed_public]').check(force=True)
+                form.locator('[name=current_password]').fill('valid-password')
+                form.locator('[type=submit]').click()
+                footer=page.locator('.footer-support')
+                expect(footer).to_be_visible()
+                page.evaluate("nav('/profile')")
+                trigger=page.locator('.profile-support [data-action="support-project"]')
+                expect(trigger).to_be_visible()
+                trigger.scroll_into_view_if_needed()
+                expect(page.locator('.profile-support h2')).to_have_text('сделать доброе дело')
+                # Hold the real public config request; a later modal must not be overwritten.
+                page.evaluate("""()=>{
+                    window.__supportOriginalFetch=window.fetch.bind(window);
+                    window.fetch=(input,init)=>input==='/api/support/config'&&window.__holdSupport?
+                        new Promise(resolve=>{window.__releaseSupport=()=>resolve(window.__supportOriginalFetch(input,init))}):
+                        window.__supportOriginalFetch(input,init);
+                    window.__holdSupport=true;
+                }""")
+                trigger.click()
+                page.wait_for_function("typeof window.__releaseSupport==='function'")
+                page.evaluate("modal({title:'Контрольный диалог',content:'<p>Проверка</p>'})")
+                control=page.get_by_role('dialog',name='Контрольный диалог')
+                expect(control).to_be_visible()
+                page.evaluate("""async()=>{
+                    const pending=supportConfigPending;
+                    window.__holdSupport=false;
+                    window.__releaseSupport();
+                    await pending;
+                    await new Promise(requestAnimationFrame);
+                    window.fetch=window.__supportOriginalFetch;
+                }""")
+                expect(control).to_be_visible()
+                expect(page.locator('.support-modal')).to_have_count(0)
+                control.locator('.modal-close').click()
+                expect(control).to_have_count(0)
+                # Out-of-order public reads must join the latest result, not return old data.
+                result=page.evaluate("""async()=>{
+                    const original=window.fetch;
+                    const responders=[];
+                    window.fetch=(input,init)=>input==='/api/support/config'?
+                        new Promise(resolve=>responders.push(resolve)):original(input,init);
+                    const current=supportConfig;
+                    try{
+                        const first=refreshSupportConfig({force:true}),second=refreshSupportConfig({force:true});
+                        let done=false;
+                        void first.then(()=>{done=true});
+                        const stale={enabled:true,url:'https://stale.example.org/pay',qr:current.qr,modules:current.modules};
+                        responders[0](new Response(JSON.stringify(stale),{status:200}));
+                        await new Promise(resolve=>setTimeout(resolve,30));
+                        const premature=done;
+                        responders[1](new Response(JSON.stringify({enabled:true,...current}),{status:200}));
+                        const [a,b]=await Promise.all([first,second]);
+                        return {premature,first:a.url,second:b.url,current:supportConfig.url};
+                    }finally{window.fetch=original;}
+                }""")
+                assert result=={'premature':False,'first':url,'second':url,'current':url},result
+                trigger.click()
+                dialog=page.locator('.support-modal')
+                expect(dialog).to_be_visible()
+                expect(dialog).to_have_attribute('aria-label','сделать доброе дело')
+                expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
+                frame=dialog.locator('.support-qr-frame')
+                frame.scroll_into_view_if_needed()
+                page.evaluate("()=>document.querySelector('.support-qr-frame img').decode()")
+                with Image.open(BytesIO(frame.screenshot(animations='disabled'))) as image:
+                    assert any(code.text==url for code in zxingcpp.read_barcodes(image))
+                out=OUTPUT/'managed-support';out.mkdir(parents=True,exist_ok=True)
+                page.screenshot(path=str(out/f'{engine}-dense-mobile.png'),animations='disabled')
+                dialog.locator('.modal-close').click()
+                expect(dialog).to_have_count(0)
+                page.evaluate("nav('/admin/support')")
+                expect(form.locator('[name=enabled]')).to_be_checked()
+                form.locator('[name=enabled]').uncheck(force=True)
+                form.locator('[name=confirmed_public]').check(force=True)
+                form.locator('[name=current_password]').fill('valid-password')
+                form.locator('[type=submit]').click()
+                expect(footer).to_be_hidden()
+                assert not external,external
+            finally:
+                context.close()
+                browser.close()
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM site_support_settings')
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_santa_game_progress_real_app_polling_and_themes(browser_https,application,engine,monkeypatch):
+    """Real game renderer, auth cookies, PATCH and scheduled roster polling."""
+    from test_cloud import call,login,IDS
+    from cloud import db
+    from uuid import uuid4
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    owner=login(application)
+    member=login(application,'other@example.test')
+    uid=IDS['owner@example.test']
+    theme_path=f'/api/admin/users/{uid}/themes'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+    eid=call(owner,'POST','/api/santas',{'title':'Прогресс '+uuid4().hex[:8]},201).json['id']
+    base=f'/api/santas/{eid}'
+    member_base=f'/api/member/{eid}'
+    key=call(owner,'GET',base).json['event']['invite_key']
+    call(member,'POST',f'/api/invites/{key}/join',{'name':'Участник'},201)
+    call(owner,'POST',base+'/participants',{'name':'Гость'},201)
+    call(owner,'POST',base+'/draw',{})
+    call(owner,'PATCH',theme_path,{'theme':'winter','enabled':True,'revision':0})
+    call(owner,'PATCH','/api/profile/theme',{'theme':'base','revision':1})
+    out=OUTPUT/'santa-game-progress';out.mkdir(parents=True,exist_ok=True)
+    records=[]
+    try:
+        with sync_playwright() as play:
+            browser=getattr(play,engine).launch(headless=True)
+            ctx=browser.new_context(viewport={'width':1440,'height':900},
+                ignore_https_errors=True,service_workers='block',reduced_motion='reduce')
+            try:
+                page=ctx.new_page()
+                page.set_default_timeout(15000)
+                errors=[];requests=[]
+                page.on('pageerror',lambda e:errors.append(str(e)))
+                page.on('request',lambda r:requests.append((r.method,urlsplit(r.url).path)))
+                page.goto(browser_https+'/')
+                browser_login(page)
+                cookie=page.locator('.cookie-notice button')
+                if cookie.is_visible():cookie.click()
+                page.goto(browser_https+f'/santa/{eid}')
+                card=page.locator('[data-santa-progress]')
+                expect(card).to_be_visible()
+                expect(card.locator('.sp-steps>li')).to_have_count(5)
+                expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Рассказали о своих желаниях')
+                assert card.locator('[data-render-key="progress-joined"] .sp-count b').inner_text()=='—'
+                sent=page.locator('[data-santa-progress-action="sent"]')
+                received=page.locator('[data-santa-progress-action="received"]')
+                expect(sent).to_have_attribute('aria-disabled','true')
+                expect(received).to_have_attribute('aria-disabled','false')
+                expect(sent).to_have_attribute('aria-pressed','false')
+                page.locator('[data-action="reveal"]').click()
+                expect(sent).to_have_attribute('aria-disabled','false')
+                expect(card.locator('[data-render-key="progress-revealed"] .sp-track')).to_have_attribute('aria-valuenow','1')
+                page.evaluate("""()=>{
+                  window.__progressRefs={main:document.querySelector('#page-view>main'),
+                    card:document.querySelector('[data-santa-progress]'),
+                    img:document.querySelector('[data-santa-progress] img'),
+                    roster:document.querySelector('[data-santa-roster]'),
+                    controls:document.querySelector('[data-santa-progress-controls]'),
+                    sent:document.querySelector('[data-santa-progress-action=sent]'),
+                    chat:document.querySelector('#game-chat-input')};
+                }""")
+                patch_count=sum(m=='PATCH' and p==base+'/progress' for m,p in requests)
+                detail_count=sum(m=='GET' and p==base for m,p in requests)
+                sent.focus()
+                sent.press('Space')
+                expect(sent).to_have_attribute('aria-pressed','true')
+                expect(sent).to_have_attribute('aria-disabled','false')
+                expect(card.locator('[data-render-key="progress-sent"] .sp-track')).to_have_attribute('aria-valuenow','1')
+                assert page.evaluate('document.activeElement===window.__progressRefs.sent')
+                sent.click()
+                expect(sent).to_have_attribute('aria-pressed','false')
+                expect(sent).to_have_attribute('aria-disabled','false')
+                expect(card.locator('[data-render-key="progress-sent"] .sp-track')).to_have_attribute('aria-valuenow','0')
+                assert sum(m=='PATCH' and p==base+'/progress' for m,p in requests)==patch_count+2
+                assert sum(m=='GET' and p==base for m,p in requests)==detail_count
+                chat=page.locator('#game-chat-input')
+                chat.fill('Черновик не должен исчезнуть')
+                chat.focus()
+                page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                before_scroll=page.evaluate('scrollY')
+                poll_count=sum(m=='GET' and p==base+'/roster' for m,p in requests)
+                # Same roster signature, changed aggregate. Wait for the real
+                # scheduler, not a manually called refresh or a mocked response.
+                changed=call(member,'PATCH',member_base+'/progress',{'field':'received','value':True,'revision':0}).json
+                assert changed['progress']['received']==1 and changed['progress']['sent']==0
+                expect(card.locator('[data-render-key="progress-received"] .sp-track')).to_have_attribute('aria-valuenow','1',timeout=70000)
+                assert sum(m=='GET' and p==base+'/roster' for m,p in requests)>poll_count
+                assert page.evaluate("""()=>{const r=window.__progressRefs;
+                  return r.main===document.querySelector('#page-view>main')&&r.card===document.querySelector('[data-santa-progress]')&&
+                    r.img===document.querySelector('[data-santa-progress] img')&&r.roster===document.querySelector('[data-santa-roster]')&&
+                    r.controls===document.querySelector('[data-santa-progress-controls]')&&r.sent===document.querySelector('[data-santa-progress-action=sent]')&&
+                    r.chat===document.querySelector('#game-chat-input')&&document.activeElement===r.chat;
+                }""")
+                expect(chat).to_have_value('Черновик не должен исчезнуть')
+                assert abs(page.evaluate('scrollY')-before_scroll)<=2
+                expect(received).to_have_attribute('aria-pressed','false')
+                expect(received).to_have_attribute('aria-disabled','false')
+                # Snapshot original app geometry under both account-owned themes.
+                for theme in ('base','winter'):
+                    if theme=='winter':
+                        reply=page.evaluate("""async()=>await api('/api/profile/theme',{method:'PATCH',body:{theme:'winter',revision:2}})""")
+                        assert reply['theme']['active']=='winter'
+                        expect(page.locator('html')).to_have_attribute('data-christmas','')
+                    else:
+                        assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
+                    for width,height in ((320,568),(390,844),(650,844),(651,844),(768,1024),(1024,900),(1440,900)):
+                        page.set_viewport_size({'width':width,'height':height})
+                        page.evaluate("""async()=>{
+                          await document.fonts.ready;
+                          await document.querySelector('[data-santa-progress] img').decode();
+                          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                        }""")
+                        data=card.evaluate("""el=>{
+                          const image=el.querySelector('img'),mascot=el.querySelector('.sp-mascot'),summary=el.querySelector('.sp-summary');
+                          const b=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}};
+                          const a=b(mascot),c=b(summary),box=b(el);
+                          const overlap=Math.min(a.right,c.right)-Math.max(a.x,c.x)>.5&&Math.min(a.bottom,c.bottom)-Math.max(a.y,c.y)>.5;
+                          const rows=[...el.querySelectorAll('.sp-step-content')].map(e=>({clipped:e.scrollWidth>e.clientWidth+1,box:b(e)}));
+                          const timeline=[...el.querySelectorAll('.sp-steps > .sp-step')];
+                          const lane=timeline.map(b);
+                          const columns=new Set(lane.map(r=>Math.round(r.x))).size;
+                          const ordered=lane.every((r,i)=>i===0||lane[i-1].bottom<=r.y+.5);
+                          const unpadded=timeline.every(e=>{
+                            const s=getComputedStyle(e);
+                            return s.padding==='0px'&&s.minHeight==='0px'&&
+                              ['Top','Right','Bottom','Left'].every(side=>parseFloat(s['border'+side+'Width'])===0)&&
+                              s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.backgroundImage==='none';
+                          });
+                          const isolated=timeline.length===5&&
+                            !el.querySelector('.steps,.step,.mascot,.summary,.step-content,.step-icon,.step-head,.step-sub,.track,.percent,.count,.done,.unknown');
+                          const wordPolicy=timeline.every(step=>{
+                            const s=getComputedStyle(step.querySelector('strong'));
+                            return s.overflowWrap==='normal'&&s.wordBreak==='normal'&&s.hyphens==='none';
+                          });
+                          const brokenWords=[];
+                          for(const step of timeline){
+                            const text=step.querySelector('strong').firstChild;
+                            for(const match of text.textContent.matchAll(/\S+/g)){
+                              const range=document.createRange();range.setStart(text,match.index);range.setEnd(text,match.index+match[0].length);
+                              if(new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size>1)brokenWords.push(match[0]);
+                            }
+                          }
+                          return {width:innerWidth,height:innerHeight,card:box,mascot:a,summary:c,overlap,columns,ordered,unpadded,isolated,wordPolicy,brokenWords,
+                            imageWidth:image.naturalWidth,imageHeight:image.naturalHeight,rows,
+                            overflow:document.documentElement.scrollWidth-innerWidth,
+                            controls:[...document.querySelectorAll('[data-santa-progress-action]')].map(b)};
+                        }""")
+                        assert data['imageWidth']==1254 and data['imageHeight']==1254,data
+                        assert not data['overlap'] and data['overflow']<=2,data
+                        assert data['columns']==1 and data['ordered'] and data['unpadded'] and data['isolated'] and data['wordPolicy'] and not data['brokenWords'],data
+                        assert len(data['rows'])==5 and not any(r['clipped'] for r in data['rows']),data
+                        assert all(r['h']>=44 for r in data['controls']),data
+                        card.screenshot(path=str(out/f'{engine}-{theme}-{width}.png'),animations='disabled')
+                        if width==320:
+                            # The card is taller than the viewport. An element screenshot may
+                            # scroll its top under the fixed header; verify real scroll access.
+                            reachability={}
+                            for name,selector in (('mascot','.sp-mascot'),('last-step','.sp-step:last-child .sp-step-content')):
+                                target=card.locator(selector)
+                                probe=target.evaluate("""async el=>{
+                                  const header=document.querySelector('.site-header');
+                                  const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                                  for(let i=0;i<5;i++){
+                                    const y=el.getBoundingClientRect().top+scrollY-header.getBoundingClientRect().bottom-12;
+                                    window.scrollTo({top:Math.max(0,y),behavior:'instant'});
+                                    await settle();
+                                  }
+                                  const r=el.getBoundingClientRect(),h=header.getBoundingClientRect();
+                                  const hit=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
+                                  return {headerBottom:h.bottom,top:r.top,bottom:r.bottom,
+                                    headerFixed:['fixed','sticky'].includes(getComputedStyle(header).position)&&Math.abs(h.top)<=1&&h.bottom>0,
+                                    reachable:r.top>=h.bottom-1&&r.bottom<=innerHeight+1&&el.contains(hit)};
+                                }""")
+                                assert probe['headerFixed'] and probe['reachable'],(engine,theme,name,probe)
+                                reachability[name]=probe
+                                page.screenshot(path=str(out/f'{engine}-{theme}-{width}-header-{name}.png'),animations='disabled')
+                            data['headerReachability']=reachability
+                        records.append({'theme':theme,**data})
+                assert not errors,errors
+                assert sum(m=='PATCH' and p==base+'/progress' for m,p in requests)==patch_count+2
+            finally:
+                ctx.close()
+                browser.close()
+        (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+    finally:
+        call(owner,'DELETE',base,{})
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))

@@ -27,6 +27,9 @@ def db_setup():
         con.execute('CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY)')
         for migration in sorted((ROOT/'supabase/migrations').glob('*.sql')):
             con.execute(migration.read_text())
+        # Exact reviewed release-candidate SQL, only on the guarded disposable CI DB.
+        with con.transaction():
+            con.execute((ROOT/'docs/migrations/santa_gift_progress.up.sql').read_text())
         for uid in IDS.values():
             con.execute('INSERT INTO auth.users(id) VALUES(%s)', (uid,))
     yield
@@ -4176,13 +4179,14 @@ def test_winter_art_assets_versioning_and_cache(application):
         assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'
 
 
-def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
+@pytest.mark.parametrize('url', ['https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555', 'https://www.sberbank.ru/ru/choise_bank?requisiteNumber=79990000000&bankCode=100000000000'])
+def test_voluntary_support_fail_closed_and_qr(application, monkeypatch, url):
     from app import UI_VERSION
     from cloud import support
     import hashlib
     import struct
 
-    url='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
+    from html import escape
     key=support.qr_key(url)
     path='/api/support/qr/'+key
     client=application.test_client()
@@ -4194,7 +4198,7 @@ def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
     assert client.get(path).status_code==404
     monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','1')
     for bad in (url+'&phone=123',url+'#x',url.replace('https','http'),
-                url.replace('vtb.paymo.ru','vtb.paymo.ru.invalid'),'',url+'\n'):
+                url.replace('https://','https://invalid.example/'),'',url+'\n'):
         monkeypatch.setenv('SHURSH_SUPPORT_URL',bad)
         assert support.configured_url() is None
         assert 'shursh-support-url' not in client.get('/profile').get_data(as_text=True)
@@ -4202,7 +4206,7 @@ def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
     monkeypatch.setenv('SHURSH_SUPPORT_URL',url)
     enabled=client.get('/')
     assert enabled.headers['Cache-Control']=='no-store'
-    assert f'<meta name="shursh-support-url" content="{url}">' in enabled.get_data(as_text=True)
+    assert f'<meta name="shursh-support-url" content="{escape(url)}">' in enabled.get_data(as_text=True)
     assert f'<meta name="shursh-support-qr" content="{path}">' in enabled.get_data(as_text=True)
     qr=client.get(path)
     assert qr.status_code==200 and qr.mimetype=='image/png'
@@ -4216,3 +4220,324 @@ def test_voluntary_support_fail_closed_and_qr(application, monkeypatch):
     monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
     assert client.get(path).status_code==404
     assert url not in client.get('/').get_data(as_text=True)
+
+
+def test_managed_support_auth_preview_revision_and_disable(application,monkeypatch):
+    from cloud import db,support
+    monkeypatch.setenv('SHURSH_SUPPORT_MANAGED','1')
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','1')
+    legacy='https://vtb.paymo.ru/collect-money/qr/?transaction=11111111-2222-4333-8444-555555555555'
+    monkeypatch.setenv('SHURSH_SUPPORT_URL',legacy)
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    path='/api/admin/support'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM site_support_settings')
+    try:
+        initial=call(manager,'GET',path).json['settings']
+        assert initial['revision']==0 and initial['url']==legacy
+        assert call(guest,'GET','/api/support/config').json['url']==legacy
+        html=call(guest,'GET','/').get_data(as_text=True)
+        assert 'shursh-support-managed' in html and legacy not in html
+        call(guest,'GET',path,status=401)
+        call(member,'GET',path,status=403)
+        url='https://donate.example.org/pay?ref='+'0123456789abcdef'*9
+        payload={'enabled':True,'provider':'Example','url':url,'revision':0,
+                 'current_password':'valid-password','confirmed_public':True}
+        call(member,'PATCH',path,payload,403)
+        call(member,'POST',path+'/preview',{'url':url},403)
+        call(manager,'PATCH',path,payload,403,headers={'Origin':'https://evil.example'})
+        for bad in ('http://example.org','https://user@example.org','https://127.0.0.1/x','https://localhost/x','https://example.org:443/x','https://example.org/%0a','https://example.org/'+('x'*200),'javascript:alert(1)'):
+            assert not support.valid_public_url(bad)
+            call(manager,'POST',path+'/preview',{'url':bad},400)
+        preview=call(manager,'POST',path+'/preview',{'url':url}).json
+        assert preview['host']=='donate.example.org' and preview['modules']>49
+        assert base64.b64decode(preview['image'].split(',',1)[1])==support.qr_png(url)
+        call(manager,'PATCH',path,{**payload,'confirmed_public':False},400)
+        call(manager,'PATCH',path,{**payload,'current_password':'wrong-password'},401)
+        state=call(manager,'PATCH',path,payload).json['settings']
+        assert state['revision']==1 and state['url']==url
+        public=call(guest,'GET','/api/support/config')
+        assert public.headers['Cache-Control']=='no-store' and public.json['url']==url
+        qr=public.json['qr']
+        assert call(guest,'GET',qr).data==support.qr_png(url)
+        call(guest,'GET','/api/support/qr/'+support.qr_key(legacy),status=404)
+        call(manager,'PATCH',path,payload,409)
+        disabled=call(manager,'PATCH',path,{**payload,'enabled':False,'revision':1}).json['settings']
+        assert disabled['revision']==2 and not disabled['enabled']
+        assert call(guest,'GET','/api/support/config').json=={'enabled':False}
+        call(guest,'GET',qr,status=404)
+        with db.transaction() as con:
+            events=con.execute("SELECT event,object_id,category FROM admin_audit_events WHERE event IN ('admin.support_settings_changed','admin.support_settings_rejected')").fetchall()
+            assert any(r['event']=='admin.support_settings_changed' and r['object_id']==2 for r in events)
+            assert all(r['category'] is None for r in events)
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            for role in ('anon','authenticated'):
+                for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                    assert not con.execute("SELECT has_table_privilege(%s,'public.site_support_settings',%s)",(role,privilege)).fetchone()[0]
+            assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.site_support_settings'::regclass").fetchone()[0]
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM site_support_settings')
+
+
+def test_santa_progress_api_authority_and_concurrency(application):
+    """Real Flask/session middleware and disposable PostgreSQL; only upstream Auth is stubbed."""
+    owner=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    outsider=application.test_client()
+    eid=call(owner,'POST','/api/santas',{'title':'Santa progress integration'},201).json['id']
+    base=f'/api/santas/{eid}'
+    member_base=f'/api/member/{eid}'
+    patch=lambda field,value,revision: {'field':field,'value':value,'revision':revision}
+    fields={'total','joined','wishes','revealed','sent','received'}
+    own_fields={'sent','received','revision','can_send','can_receive'}
+    def projection(data):
+        assert set(data['progress'])==fields,data
+        assert data['my_progress'] is None or set(data['my_progress'])==own_fields,data
+        assert all(v is None or type(v) is int and 0<=v<=data['progress']['total'] for v in data['progress'].values())
+        return data['progress']
+    try:
+        initial=call(owner,'GET',base).json
+        assert projection(initial)==dict(total=1,joined=1,wishes=0,revealed=0,sent=0,received=0)
+        call(member,'GET',base+'/roster',status=404)
+        call(member,'PATCH',member_base+'/progress',patch('received',True,0),404)
+        call(outsider,'PATCH',base+'/progress',patch('received',True,0),401)
+        call(owner,'PATCH',base+'/progress',patch('received',True,0),409)
+        key=initial['event']['invite_key']
+        call(member,'POST',f'/api/invites/{key}/join',{'name':'Progress member'},201)
+        token=call(owner,'POST',base+'/participants',{'name':'Progress guest'},201).json['participant_token']
+        guest_base='/api/participant/'+token
+        call(member,'PATCH',member_base+'/preferences',{'wanted':'Книги','unwanted':''})
+        call(guest,'POST',guest_base+'/wishes',{'title':'Подарок'},201)
+        assert projection(call(owner,'GET',base+'/roster').json)==dict(total=3,joined=None,wishes=2,revealed=0,sent=0,received=0)
+        call(owner,'POST',base+'/draw',{})
+        for client,path in ((owner,base),(member,member_base),(guest,guest_base)):
+            data=call(client,'GET',path+'/roster').json
+            assert projection(data)['revealed']==0
+            assert data['my_progress']==dict(sent=False,received=False,revision=0,can_send=False,can_receive=True)
+            assert all(not set(p)&{'sent','received','revision','revealed_at','giver_id','receiver_id','access_hash'} for p in data['participants'])
+            call(client,'PATCH',path+'/progress',patch('sent',True,0),409)
+        # A receipt is independent of the anonymous giver's send action.
+        received=call(member,'PATCH',member_base+'/progress',patch('received',True,0)).json
+        assert projection(received)['received']==1 and received['progress']['sent']==0
+        assert received['my_progress']['received'] and received['my_progress']['revision']==1
+        assert call(owner,'GET',base+'/roster').json['my_progress']['received'] is False
+        for invalid in (
+            {'field':'sent','value':True,'revision':0,'participant_id':1},
+            {'field':'received','value':1,'revision':0},
+            {'field':'received','value':True,'revision':True},
+            {'field':'received','value':False,'revision':-1},
+            {'field':'receiver_id','value':True,'revision':0},
+            {'field':'received','value':False,'revision':9007199254740992},
+        ):
+            call(owner,'PATCH',base+'/progress',invalid,400)
+        for headers in ({'Origin':'https://evil.example'},{'Origin':'null'},{'Sec-Fetch-Site':'cross-site'}):
+            call(owner,'PATCH',base+'/progress',patch('received',True,0),403,headers=headers)
+        call(member,'PATCH',base+'/progress',patch('received',True,0),404)
+        call(outsider,'PATCH',member_base+'/progress',patch('received',True,0),401)
+        call(guest,'PATCH','/api/participant/'+'X'*43+'/progress',patch('received',True,0),404)
+        reveal=call(owner,'POST',base+'/reveal',{}).json
+        assert reveal['assignment']['revealed'] and projection(reveal)['revealed']==1
+        assert reveal['my_progress']['can_send']
+        # Two conflicting fields race on the same actor revision. Both are legal,
+        # but the second write must observe the first committed revision.
+        cookie=owner.get_cookie('shursh_sid',domain='localhost').value
+        def race(field):
+            c=application.test_client()
+            c.set_cookie('shursh_sid',cookie,domain='localhost')
+            return c.patch(base+'/progress',base_url=BASE,json=patch(field,True,0))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(race,('sent','received')))
+        assert sorted(r.status_code for r in outcomes)==[200,409]
+        mine=call(owner,'GET',base+'/roster').json['my_progress']
+        assert mine['revision']==1 and mine['sent']!=mine['received']
+        winning='sent' if mine['sent'] else 'received'
+        assert call(owner,'PATCH',base+'/progress',patch(winning,True,0)).json['my_progress']==mine
+        call(owner,'PATCH',base+'/progress',patch(winning,False,0),409)
+        cancelled=call(owner,'PATCH',base+'/progress',patch(winning,False,1)).json
+        assert cancelled['my_progress']['revision']==2 and not cancelled['my_progress'][winning]
+        assert projection(cancelled)['received']==1 and cancelled['progress']['sent']==0
+        # Another event must not contribute to any of these counters.
+        other_eid=call(member,'POST','/api/santas',{'title':'Progress isolation'},201).json['id']
+        try:
+            assert projection(call(member,'GET',f'/api/santas/{other_eid}').json)['total']==1
+            call(owner,'PATCH',f'/api/santas/{other_eid}/progress',patch('received',True,0),404)
+            assert projection(call(owner,'GET',base+'/roster').json)['total']==3
+        finally:
+            call(member,'DELETE',f'/api/santas/{other_eid}',{})
+        reveal_guest=call(guest,'POST',guest_base+'/reveal',{}).json
+        assert projection(reveal_guest)['revealed']==2
+        sent=call(guest,'PATCH',guest_base+'/progress',patch('sent',True,0)).json
+        assert projection(sent)['sent']==1 and sent['my_progress']['sent']
+        assert call(member,'GET',member_base+'/roster').json['my_progress']['sent'] is False
+        call(owner,'POST',base+'/finish',{})
+        for client,path in ((owner,base),(member,member_base),(guest,guest_base)):
+            done=call(client,'GET',path+'/roster').json
+            assert projection(done)['sent']==1 and done['progress']['received']==1
+            assert not done['my_progress']['can_send'] and not done['my_progress']['can_receive']
+            call(client,'PATCH',path+'/progress',patch('received',False,done['my_progress']['revision']),409)
+        # Confirm DB cleanup cascades from the original delete route.
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            ids=[p[0] for p in con.execute('SELECT id FROM public.participants WHERE event_id=%s',(eid,))]
+            assert con.execute('SELECT count(*) FROM public.santa_gift_progress WHERE participant_id=ANY(%s)',(ids,)).fetchone()[0]==3
+    finally:
+        call(owner,'DELETE',base,{})
+    with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+        assert con.execute('SELECT count(*) FROM public.santa_gift_progress WHERE participant_id=ANY(%s)',(ids,)).fetchone()[0]==0
+
+
+def test_santa_progress_revoked_legacy_link_and_rls(application):
+    owner=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    eid=call(owner,'POST','/api/santas',{'title':'Santa progress capability'},201).json['id']
+    base=f'/api/santas/{eid}'
+    try:
+        token=call(owner,'POST',base+'/participants',{'name':'Claim progress'},201).json['participant_token']
+        guest_base='/api/participant/'+token
+        assert call(guest,'GET',guest_base+'/roster').json['progress']['joined'] is None
+        call(member,'POST',guest_base+'/claim',{})
+        for c in (owner,member,guest):
+            call(c,'GET',guest_base+'/roster',status=404)
+            call(c,'PATCH',guest_base+'/progress',{'field':'received','value':True,'revision':0},404)
+        assert call(member,'GET',f'/api/member/{eid}/roster').json['progress']['joined']==2
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.santa_gift_progress'::regclass").fetchone()[0]
+            for role in ('anon','authenticated','service_role'):
+                for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                    assert not con.execute("SELECT has_table_privilege(%s,'public.santa_gift_progress',%s)",(role,privilege)).fetchone()[0]
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    with con.transaction():
+                        con.execute('SET LOCAL ROLE '+role)
+                        con.execute('SELECT * FROM public.santa_gift_progress').fetchall()
+            for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                assert con.execute("SELECT has_table_privilege('shursh_backend','public.santa_gift_progress',%s)",(privilege,)).fetchone()[0]
+            pid=con.execute('SELECT id FROM public.participants WHERE event_id=%s ORDER BY id LIMIT 1',(eid,)).fetchone()[0]
+            with con.transaction():
+                con.execute('SET LOCAL ROLE shursh_backend')
+                con.execute('INSERT INTO public.santa_gift_progress(participant_id) VALUES(%s)',(pid,))
+                assert con.execute('SELECT revision FROM public.santa_gift_progress WHERE participant_id=%s',(pid,)).fetchone()[0]==0
+                con.execute('DELETE FROM public.santa_gift_progress WHERE participant_id=%s',(pid,))
+                con.execute('RESET ROLE')
+    finally:
+        call(owner,'DELETE',base,{})
+
+
+def test_santa_progress_release_sql_rollback(application):
+    """Run actual release SQL only on the guarded disposable CI database."""
+    dsn=os.environ['SHURSH_DATABASE_URL']
+    cfg=conninfo_to_dict(dsn)
+    assert cfg.get('host') in ('localhost','127.0.0.1') and cfg.get('dbname')=='shursh_ci'
+    owner=login(application)
+    eid=call(owner,'POST','/api/santas',{'title':'Progress rollback probe'},201).json['id']
+    base=f'/api/santas/{eid}'
+    forward=(ROOT/'docs/migrations/santa_gift_progress.up.sql').read_text()
+    rollback=(ROOT/'docs/migrations/santa_gift_progress.down.sql').read_text()
+    class RestoreProbe(Exception):
+        pass
+    try:
+        with psycopg.connect(dsn) as con:
+            pid=con.execute('SELECT id FROM public.participants WHERE event_id=%s ORDER BY id LIMIT 1',(eid,)).fetchone()[0]
+            con.execute('INSERT INTO public.santa_gift_progress(participant_id) VALUES(%s)',(pid,))
+            with pytest.raises(psycopg.errors.RaiseException,match='is not empty'):
+                with con.transaction():
+                    con.execute(rollback)
+            assert con.execute('SELECT revision FROM public.santa_gift_progress WHERE participant_id=%s',(pid,)).fetchone()[0]==0
+            # All deletions and DDL below are within a savepoint that must roll back.
+            with pytest.raises(RestoreProbe):
+                with con.transaction():
+                    con.execute('DELETE FROM public.santa_gift_progress')
+                    con.execute(rollback)
+                    assert con.execute("SELECT to_regclass('public.santa_gift_progress')").fetchone()[0] is None
+                    con.execute(forward)
+                    assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.santa_gift_progress'::regclass").fetchone()[0]
+                    assert con.execute('SELECT count(*) FROM public.santa_gift_progress').fetchone()[0]==0
+                    raise RestoreProbe()
+            assert con.execute('SELECT revision FROM public.santa_gift_progress WHERE participant_id=%s',(pid,)).fetchone()[0]==0
+    finally:
+        call(owner,'DELETE',base,{})
+
+
+def test_santa_progress_unmigrated_database_and_old_finished_game(application):
+    """DDL is allowed only on the already-guarded, disposable test database."""
+    owner=login(application)
+    eid=call(owner,'POST','/api/santas',{'title':'Historical progress'},201).json['id']
+    base=f'/api/santas/{eid}'
+    dsn=os.environ['SHURSH_DATABASE_URL']
+    try:
+        with psycopg.connect(dsn) as con:
+            con.execute('ALTER TABLE public.santa_gift_progress RENAME TO santa_gift_progress_test_hidden')
+        try:
+            for path in (base,base+'/roster'):
+                data=call(owner,'GET',path).json
+                assert data['progress']==dict(total=1,joined=1,wishes=0,revealed=0,sent=None,received=None)
+                assert data['my_progress'] is None
+            call(owner,'PATCH',base+'/progress',{'field':'received','value':True,'revision':0},409)
+            call(owner,'POST',base+'/finish',{})
+        finally:
+            with psycopg.connect(dsn) as con:
+                con.execute('ALTER TABLE public.santa_gift_progress_test_hidden RENAME TO santa_gift_progress')
+        data=call(owner,'GET',base).json
+        assert data['progress']['sent'] is None and data['progress']['received'] is None
+        assert not data['my_progress']['can_send'] and not data['my_progress']['can_receive']
+    finally:
+        call(owner,'DELETE',base,{})
+
+
+def test_santa_progress_approved_asset(application):
+    from app import UI_VERSION,GAME_ART_ASSETS,LANDING_ART_ASSETS
+    from hashlib import sha256
+    asset='art/crayon/santa-progress.webp'
+    assert GAME_ART_ASSETS==(asset,) and asset not in LANDING_ART_ASSETS
+    raw=(ROOT/'public'/asset).read_bytes()
+    assert len(raw)==276240
+    assert sha256(raw).hexdigest()=='1b4ebd58c6ae9f7f1e8922d93f42a3dcbf0514d0ed3e9190b0101d81f81e704d'
+    for url in ('/'+asset,f'/ui/{UI_VERSION}/{asset}'):
+        response=call(application.test_client(),'GET',url)
+        assert response.data==raw and response.mimetype=='image/webp'
+        assert response.headers['X-Content-Type-Options']=='nosniff'
+    call(application.test_client(),'GET',f'/ui/{"0"*20}/{asset}',status=404)
+
+
+@pytest.mark.performance
+def test_santa_progress_incremental_query_budget(application,monkeypatch):
+    from cloud.backend import CloudRequest
+    from statistics import median
+    from time import perf_counter
+    import json,re
+    c=login(application)
+    eid=call(c,'POST','/api/santas',{'title':'Progress query budget'},201).json['id']
+    base=f'/api/santas/{eid}'
+    results={}
+    try:
+        for i in range(8):
+            call(c,'POST',base+'/participants',{'name':f'Perf guest {i}'},201)
+        call(c,'POST',base+'/draw',{})
+        for endpoint in (base,base+'/roster'):
+            samples={}
+            for mode in ('baseline','progress'):
+                rows=[]
+                with monkeypatch.context() as mp:
+                    if mode=='baseline':
+                        mp.setattr(CloudRequest,'handle_api',CloudRequest._handle_api_without_progress)
+                    for i in range(13):
+                        start=perf_counter()
+                        r=call(c,'GET',endpoint)
+                        wall=(perf_counter()-start)*1000
+                        timing=re.search(r'sql-exec;dur=([0-9.]+);desc="([0-9]+) statement\(s\)"',r.headers['Server-Timing'])
+                        assert timing,r.headers['Server-Timing']
+                        assert ('progress' in r.json)==(mode=='progress')
+                        if i:rows.append((wall,float(timing.group(1)),int(timing.group(2))))
+                samples[mode]={'wall_p50_ms':round(median(x[0] for x in rows),3),
+                               'wall_p95_ms':round(sorted(x[0] for x in rows)[11],3),
+                               'sql_p50_ms':round(median(x[1] for x in rows),3),
+                               'statements':sorted(set(x[2] for x in rows))}
+            assert max(samples['progress']['statements'])-min(samples['baseline']['statements'])<=3,samples
+            results[endpoint.rsplit('/',1)[-1] if endpoint.endswith('/roster') else 'detail']=samples
+        print('SHURSH_SANTA_PROGRESS_PERF='+json.dumps({'scope':'disposable-local-postgres','samples':12,'results':results},sort_keys=True))
+    finally:
+        call(c,'DELETE',base,{})

@@ -1543,7 +1543,6 @@ html[data-christmas] #app .hero .hero-stage::after{content:"";position:absolute;
 html[data-christmas] #app .hero .hero-stage .hero-layer{visibility:hidden;animation:none!important}
 html[data-christmas] #app .hero .tiny-bubble{background:#fff5eb;color:#563944;border-color:#e9d7c8;box-shadow:0 3px 12px rgba(25,20,39,.2)}
 html[data-christmas] #app .dashboard-welcome .welcome-name{color:var(--winter-gold)}
-html[data-christmas] #app .dashboard-welcome-art{background:var(--winter-hero) center/contain no-repeat;border-radius:14px}
 html[data-christmas] #app .dashboard-welcome-art>.service-art{visibility:hidden}
 html[data-christmas] #app .dashboard-welcome .dashboard-new-list{background:#fff4e9!important;border-color:#ead4c3!important;color:#49313b!important}
 html[data-christmas] #app .dashboard-welcome .dashboard-new-list:hover{background:#f2dfd1!important}
@@ -1591,12 +1590,11 @@ html[data-christmas] #app .footer::before{content:"";position:absolute;inset:0;z
  html[data-christmas] #app :is(.page-hero,.social-page-heading){border-radius:19px}
  html[data-christmas] #app :is(.hero,.dashboard-welcome,.page-hero,.social-page-heading)::after{background-size:87px auto,106px auto;background-position:right 10px top -1px,right -18px bottom -10px}
  html[data-christmas] #app .dashboard-welcome{border-radius:22px}
- html[data-christmas] #app .dashboard-welcome-art{background:var(--winter-dashboard) center 50%/cover no-repeat;border-radius:13px;box-shadow:none}
  html[data-christmas] #app .profile-emoji::after{top:-10px;height:37px;max-width:45px}
  html[data-christmas] #modal-root .modal-fixed-header{background-size:auto,82px auto}
  .theme-choices{gap:8px}.theme-choices .theme-choice{font-size:13px;padding:7px}.theme-choices .theme-choice::before{height:55px}
 }
-@media(max-width:360px){html[data-christmas] #app .dashboard-welcome-art{background-size:cover} .theme-choices .theme-choice{font-size:12px}}
+@media(max-width:360px){.theme-choices .theme-choice{font-size:12px}}
 @media(prefers-reduced-motion:reduce){html[data-christmas] #app :is(.hero,.dashboard-welcome,.page-hero,.social-page-heading)::before{animation:none;transform:none}.theme-choice{transition:none}}
 
 /* Winter Evening Magic: composition refinement. Keep artwork in dedicated
@@ -1772,7 +1770,7 @@ html[data-christmas] .footer-support .icon{color:var(--winter-red)}
 .support-modal .support-grid,.support-modal .support-footer-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:22px;align-items:center}
 .support-modal .support-qr{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;min-width:0}
 .support-modal .support-qr-frame{width:198px;max-width:100%;aspect-ratio:1;border:1px solid var(--border);border-radius:12px;background:#fff;display:grid;place-items:center;overflow:hidden;flex:none}
-.support-modal .support-qr-frame img{width:196px;max-width:100%;height:auto;image-rendering:pixelated}
+.support-modal .support-qr-frame img{width:var(--support-qr-desktop,196px);max-width:100%;height:auto;image-rendering:pixelated}
 .support-modal .support-qr-label{color:var(--ink);font-size:13px;font-weight:750}
 .support-modal .support-copy{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
 .support-modal .support-mascot{width:min(100%,180px);height:auto;aspect-ratio:1448/1086;object-fit:contain;align-self:center;flex:none}
@@ -1794,7 +1792,7 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 }
 @media(max-width:460px),(max-height:460px){
  .support-modal .support-qr-frame{width:149px}
- .support-modal .support-qr-frame img{width:147px}
+ .support-modal .support-qr-frame img{width:var(--support-qr-mobile,147px)}
 }
 @media(min-width:360px) and (max-width:460px){
  .support-modal .support-grid,.support-modal .support-footer-grid{grid-template-columns:minmax(149px,1fr) minmax(0,1.1fr)}
@@ -1811,3 +1809,23 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 @media(max-height:460px) and (orientation:landscape){
  .support-modal .support-mascot{width:min(100%,110px)}
 }
+
+
+/* Managed support keeps empty entry points out of layout and dense QR codes legible. */
+.footer-support[hidden],.profile-support[hidden],.admin-support-preview[hidden]{display:none!important}
+.admin-support-preview{display:grid;justify-items:center;gap:8px;margin:12px 0}
+.admin-support-preview img{width:min(100%,260px);height:auto;image-rendering:pixelated;background:#fff;border:1px solid var(--border);border-radius:8px}
+.support-modal.support-dense .support-qr-frame{width:198px}
+.support-modal.support-dense .support-qr-frame img{width:var(--support-qr-desktop,196px)}
+@media(max-width:500px){
+ .support-modal.support-dense .support-grid,.support-modal.support-dense .support-footer-grid{grid-template-columns:1fr}
+ .support-modal.support-dense .support-copy{align-items:center;text-align:center}
+ .support-modal.support-dense .support-mascot{width:100px}
+ .support-modal.support-dense .support-foot-left{text-align:center}
+}
+
+/* Santa progress postcard (scoped to the game page). */
+.santa-progress{border:1px solid #e6dac8;box-shadow:0 12px 40px #5a3c2010;border-radius:26px;background:#fffdf8;display:grid;grid-template-columns:minmax(0,39%) minmax(0,61%);padding:16px;position:relative;overflow:hidden}.santa-progress .sp-mascot{border-radius:18px;background:radial-gradient(ellipse at 42% 40%,#fff5e3 0%,#f4e3d2 70%,#efddc9 100%);display:grid;place-items:center;padding:24px 12px;min-width:0}.santa-progress .sp-mascot img{width:min(100%,360px);height:auto;display:block;filter:drop-shadow(0 11px 9px #724c2818)}.santa-progress .sp-summary{min-width:0;padding:14px 20px 14px 32px}.santa-progress .sp-summary h2{font-size:27px;font-weight:800;letter-spacing:-.045em;line-height:1.15;margin:0 0 17px}.santa-progress .sp-steps{grid-template-columns:minmax(0,1fr);margin:0;padding:0;list-style:none;display:grid;gap:8px;position:relative}.santa-progress .sp-steps:before{content:"";position:absolute;top:24px;bottom:24px;left:20px;border-left:2px dashed #ded4c5}.santa-progress .sp-step{padding:0;border:0;background:transparent;min-height:0;display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;gap:12px;position:relative;min-width:0}.santa-progress .sp-step-icon{background:color-mix(in srgb,var(--accent) 15%,#fffdf8);border:2px solid #fffdf8;color:var(--accent);width:42px;height:42px;display:grid;place-items:center;border-radius:50%;z-index:1}.santa-progress .sp-step-icon svg{width:23px;height:23px}.santa-progress .sp-step-content{min-width:0;border:1px solid #ede5d9;border-radius:14px;background:#faf7f0;padding:10px 13px 10px}.santa-progress .sp-step.sp-done .sp-step-content{background:#edf4e9;border-color:#dbe9d5}.santa-progress .sp-step.sp-done .sp-step-icon{background:var(--accent);color:white}.santa-progress .sp-step-head{display:flex;align-items:baseline;gap:8px;justify-content:space-between}.santa-progress .sp-step-head strong{font-size:16px;font-weight:750;line-height:1.25;letter-spacing:-.02em}.santa-progress .sp-count{white-space:nowrap;font-size:15px;font-weight:650;line-height:1;color:#83796e;font-variant-numeric:tabular-nums}.santa-progress .sp-count b{font-size:20px;color:var(--ink);letter-spacing:-.035em;font-weight:800}.santa-progress .sp-done .sp-count b{color:#426643}.santa-progress .sp-step-sub{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin:7px 0 0}.santa-progress .sp-percent{font-weight:650;font-variant-numeric:tabular-nums}.santa-progress .sp-track{flex:1;min-width:0;height:5px;border-radius:10px;background:#eae3d8;overflow:hidden}.santa-progress .sp-track span{height:100%;display:block;border-radius:inherit;background:var(--accent)}.santa-progress .sp-done .sp-track{background:#d5e5ce}@media(max-width:650px){.santa-progress{grid-template-columns:1fr;padding:10px;border-radius:22px;gap:0}.santa-progress .sp-mascot{padding:10px;min-height:156px;max-height:190px;border-radius:15px}.santa-progress .sp-mascot img{width:166px;max-width:100%;height:auto}.santa-progress .sp-summary{padding:17px 5px 6px}.santa-progress .sp-summary h2{font-size:23px;margin:0 0 12px 4px}.santa-progress .sp-steps{gap:7px}.santa-progress .sp-steps:before{left:16px}.santa-progress .sp-step{grid-template-columns:34px minmax(0,1fr);gap:7px}.santa-progress .sp-step-icon{width:34px;height:34px}.santa-progress .sp-step-icon svg{width:19px;height:19px}.santa-progress .sp-step-content{padding:9px 10px;border-radius:12px}.santa-progress .sp-step-head strong{font-size:14px}.santa-progress .sp-count b{font-size:17px}.santa-progress .sp-count{font-size:12px}.santa-progress .sp-step-sub{font-size:11px;margin:6px 0 0}.santa-progress .sp-track{height:4px}}@media(max-width:350px){.santa-progress .sp-summary{padding-inline:1px}.santa-progress .sp-step{grid-template-columns:29px minmax(0,1fr);gap:5px}.santa-progress .sp-step-icon{width:29px;height:29px}.santa-progress .sp-steps:before{left:14px}.santa-progress .sp-step-head strong{font-size:13px}.santa-progress .sp-step-content{padding-inline:8px}.santa-progress .sp-step-sub{font-size:10px}}
+
+.santa-progress{margin-bottom:24px;min-width:0;background:var(--surface-card);border-color:var(--border);box-shadow:none}.santa-progress .sp-summary h2{color:var(--ink)}.santa-progress .sp-mascot{min-width:0}.santa-progress .sp-step-head{flex-wrap:wrap;row-gap:4px}.santa-progress .sp-step-head strong{flex:1 1 min-content;min-width:min-content;overflow-wrap:normal;word-break:normal;hyphens:none}.santa-progress .sp-step.sp-unknown .sp-track{background:repeating-linear-gradient(110deg,#e9e2d7 0 5px,#f5f0e8 5px 10px)}.santa-progress .sp-step.sp-unknown .sp-track span{width:0!important}.santa-progress .sp-step.sp-unknown .sp-percent{color:var(--muted)}.santa-progress .sp-count{flex:none}.santa-progress .sp-mascot img{object-fit:contain;max-height:100%}.santa-progress .sp-summary{min-width:0}html[data-christmas] .santa-progress{background:var(--paper2);border-color:var(--border)}html[data-christmas] .santa-progress .sp-mascot{background:radial-gradient(ellipse at 42% 40%,#fff5e3,#f4e3d2 70%,#efddc9)}html[data-christmas] .santa-progress .sp-step-content{background:#f8f2eb;border-color:#ead8cb}html[data-christmas] .santa-progress .sp-step.sp-done .sp-step-content{background:#edf4e9;border-color:#dbe9d5}html[data-christmas] .santa-progress .sp-steps:before{border-color:#dcbfb5}@media(max-width:760px){.santa-progress{margin-bottom:14px}}
+.santa-progress .sp-step-icon svg{display:block}.santa-progress .sp-step-head strong{color:var(--ink)}.santa-my-progress{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px;align-items:center}.santa-my-progress[hidden]{display:none}.santa-my-progress .btn{min-height:44px;white-space:normal;text-align:center}.santa-my-progress .btn[aria-pressed=true]{background:#e5efdf;color:#345a37;border-color:#cddfc7}.santa-my-progress .btn[aria-disabled=true]{opacity:.6;cursor:default}.santa-my-progress .btn:focus-visible{outline-offset:3px}@media(max-width:760px){.santa-my-progress{margin-bottom:14px}.santa-my-progress .btn{flex:1 1 140px}}
