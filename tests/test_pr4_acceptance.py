@@ -4985,3 +4985,171 @@ def test_mobile_footer_feedback_clear_of_scroll_top(browser_https,engine):
                     finally:ctx.close()
         finally:browser.close()
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_compact_landscape_overlay_lanes(browser_https,engine):
+    """Real app, real controls; substitute Safe Area env values only in test CSSOM."""
+    out=OUTPUT/'compact-landscape-overlays';out.mkdir(parents=True,exist_ok=True)
+    records=[]
+    messages=('Ссылка скопирована!',
+              'Сервис временно недоступен. Попробуй ещё раз немного позже. Если ошибка повторится, напиши разработчику и расскажи, что произошло.')
+    compact='(max-width:760px) and (max-height:480px) and (orientation:landscape)'
+
+    def settle(page):
+        page.evaluate("""async()=>{
+          if(document.fonts?.ready)await document.fonts.ready;
+          const toast=document.querySelector('#toast-root>.toast');
+          if(toast)await Promise.all(toast.getAnimations().map(a=>a.finished.catch(()=>{})));
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+        }""")
+
+    def safe_area(page,values):
+        # Do not fake the root padding alone: every consumer of env() must
+        # see the same simulated insets, including the production JS bounds.
+        changed=page.evaluate(r"""values=>{
+          for(const [style,value] of window.__compactInsetOriginals||[])style.cssText=value;
+          const saved=[];
+          function walk(rules){for(const rule of rules){
+            if(rule.style){const style=rule.style,value=style.cssText;
+              // Pending-substitution shorthands expose empty longhands in CSSOM.
+              // Replacing declaration text also covers padding/inset shorthands.
+              const next=value.replace(/env\(\s*safe-area-inset-(top|right|bottom|left)(?:\s*,[^)]*)?\)/g,
+                (_,side)=>values[side]+'px');
+              if(next!==value){saved.push([style,value]);style.cssText=next;}
+            }
+            if(rule.cssRules)walk(rule.cssRules);
+          }}
+          for(const sheet of document.styleSheets)walk(sheet.cssRules);
+          window.__compactInsetOriginals=saved;
+          updateCookieNoticeHeight();window.shurshNavigation.sync();
+          return saved.length;
+        }""",values)
+        assert changed>0
+        settle(page)
+        padding=page.locator('#mobile-nav').evaluate("e=>['top','right','bottom','left'].map(s=>parseFloat(getComputedStyle(e).getPropertyValue('padding-'+s)))")
+        assert padding==[values[s] for s in ('top','right','bottom','left')],padding
+
+    def report(page):
+        return page.evaluate("""()=>{
+          const selectors={header:'.site-header',arrow:'.scroll-to-top.is-visible',
+            toast:'#toast-root:not(:empty)',cookie:'.cookie-notice',bar:'#mobile-nav .mobile-nav-bar',
+            handle:'#mobile-nav .mobile-nav-handle',spin:'#mobile-nav .mobile-nav-spin'};
+          const boxes={},targets=[];
+          const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}};
+          const visible=e=>e&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
+          for(const [key,selector] of Object.entries(selectors)){
+            const el=document.querySelector(selector);if(visible(el))boxes[key]=box(el);
+          }
+          for(const e of document.querySelectorAll('.scroll-to-top.is-visible,.cookie-notice button,.mobile-nav-bar a,.mobile-nav-handle,.mobile-nav-arc a[tabindex="0"],.mobile-nav-spin button')){
+            if(!visible(e))continue;const r=box(e);
+            targets.push({...r,label:e.getAttribute('aria-label')||e.textContent.trim(),
+              hit:e.contains(document.elementFromPoint(r.x+r.w/2,r.y+r.h/2))});
+          }
+          const overlaps=(a,b)=>a&&b&&Math.min(a.right,b.right)-Math.max(a.x,b.x)>.5&&Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y)>.5;
+          const open=document.documentElement.classList.contains('mobile-nav-open');
+          const pairs=open?[['toast','handle'],['toast','spin']]:[
+            ['header','arrow'],['header','toast'],['header','handle'],['arrow','toast'],
+            ['arrow','cookie'],['arrow','bar'],['arrow','handle'],['toast','cookie'],
+            ['toast','bar'],['toast','handle'],['cookie','bar'],['cookie','handle']];
+          const collisions=pairs.filter(([a,b])=>overlaps(boxes[a],boxes[b])).map(x=>x.join('/'));
+          if(open)for(const t of targets)if(overlaps(boxes.toast,t))collisions.push('toast/'+t.label);
+          const toast=document.querySelector('#toast-root>.toast');
+          return {boxes,targets,collisions,open,width:innerWidth,height:innerHeight,
+            overflow:document.documentElement.scrollWidth-innerWidth,
+            contentClipped:!!toast&&(toast.scrollHeight>toast.clientHeight+1||toast.scrollWidth>toast.clientWidth+1),
+            scrollY};
+        }""")
+
+    def gate(page,tag,values,has_toast):
+        settle(page);data=report(page);data.update(tag=tag,insets=values)
+        assert data['overflow']<=1 and not data['collisions'] and not data['contentClipped'],data
+        assert ('toast' in data['boxes'])==has_toast,data
+        for k,r in data['boxes'].items():
+            if k=='header':continue
+            assert r['x']>=-1 and r['y']>=-1 and r['right']<=data['width']+1 and r['bottom']<=data['height']+1,(k,data)
+        if has_toast:
+            r=data['boxes']['toast']
+            assert r['x']>=values['left']-1 and r['right']<=data['width']-values['right']+1,data
+            assert r['y']>=values['top']-1 and r['bottom']<=data['height']-values['bottom']+1,data
+        assert data['targets'] and all(t['hit'] for t in data['targets']),data
+        records.append(data)
+        return data
+
+    def portrait_snapshot(page):
+        # Disable only the two appended compact media blocks in the live
+        # stylesheet. Compare identical real DOM/scroll/toast state, not screenshots.
+        settle(page)
+        before=report(page)
+        count=page.evaluate("""()=>{
+          const rules=[...document.styleSheets].flatMap(s=>Array.from(s.cssRules)).filter(r=>r.media&&
+            (r.cssText.includes('--compact-overlay-top:')||r.cssText.includes('html.mobile-nav-active.mobile-nav-open body #toast-root:not(:empty)')));
+          window.__compactPortraitRules=rules.map(r=>[r,r.media.mediaText]);
+          for(const r of rules)r.media.mediaText='not all';
+          return rules.length;
+        }""")
+        assert count==2,count
+        try:
+            settle(page);after=report(page)
+            assert before==after,(before,after)
+        finally:
+            page.evaluate("()=>{for(const [r,m] of window.__compactPortraitRules)r.media.mediaText=m;delete window.__compactPortraitRules;}")
+        records.append({'tag':'portrait-equivalence','width':before['width'],'height':before['height'],'boxes':before['boxes']})
+
+    with sync_playwright() as play:
+        browser=getattr(play,engine).launch(headless=True)
+        try:
+            for mode,side,ratio in (('panel','right',.72),('island','right',.72),('radial','left',0),('radial','right',1)):
+                ctx=browser.new_context(viewport={'width':390,'height':844},has_touch=True,is_mobile=True,
+                    ignore_https_errors=True,reduced_motion='reduce')
+                try:
+                    ctx.add_init_script("localStorage.setItem('shursh-mobile-navigation-v1',"+
+                        json.dumps(json.dumps({'mode':mode,'side':side,'ratio':ratio}))+ ");")
+                    page=ctx.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+                    page.goto(browser_https+'/');browser_login(page)
+                    root=page.locator('#mobile-nav');cookie=page.locator('.cookie-notice');arrow=page.locator('#scroll-to-top')
+                    handle=root.locator('.mobile-nav-handle')
+                    expect(root).to_be_visible();expect(root).to_have_attribute('data-mode',mode);expect(cookie).to_be_visible()
+                    page.locator('#page-view').evaluate("e=>e.style.minHeight='1800px'")
+                    for width,height in ((390,844),(320,568)):
+                        page.set_viewport_size({'width':width,'height':height})
+                        assert not page.evaluate('(q)=>matchMedia(q).matches',compact)
+                        page.evaluate("scrollTo({top:700,behavior:'instant'})");expect(arrow).to_have_class(re.compile(r'\bis-visible\b'))
+                        page.evaluate('(msg)=>notice(msg)',messages[0]);portrait_snapshot(page);page.evaluate('clearNotice()')
+                    for width,height in ((480,320),(568,320),(667,375),(760,360)):
+                        page.set_viewport_size({'width':width,'height':height})
+                        assert page.evaluate('(q)=>matchMedia(q).matches',compact)
+                        for values in ({'top':0,'right':0,'bottom':0,'left':0},{'top':0,'right':44,'bottom':34,'left':44}):
+                            tag=f'{mode}-{side}-{width}x{height}-safe{values["bottom"]}'
+                            safe_area(page,values);page.evaluate("scrollTo({top:700,behavior:'instant'})")
+                            expect(arrow).to_have_class(re.compile(r'\bis-visible\b'))
+                            base=gate(page,tag+'-empty',values,False)
+                            for msg in messages:
+                                page.evaluate('(msg)=>notice(msg)',msg);expect(page.locator('#toast-root>.toast')).to_have_text(msg)
+                                current=gate(page,tag+'-toast',values,True)
+                                if mode=='radial':assert abs(base['boxes']['handle']['y']-current['boxes']['handle']['y'])<=1,(base,current)
+                                page.evaluate('clearNotice()');end=gate(page,tag+'-cleared',values,False)
+                                if mode=='radial':assert abs(base['boxes']['handle']['y']-end['boxes']['handle']['y'])<=1,(base,end)
+                            if mode=='radial':
+                                expect(handle).to_be_visible();handle.click();expect(handle).to_have_attribute('aria-expanded','true')
+                                expect(arrow).to_be_hidden();expect(cookie).to_be_hidden()
+                                visible=root.locator('.mobile-nav-arc a[tabindex="0"]')
+                                assert visible.count()>=3
+                                gate(page,tag+'-open-empty',values,False)
+                                page.evaluate('(msg)=>notice(msg)',messages[1]);expect(page.locator('#toast-root>.toast')).to_have_text(messages[1])
+                                gate(page,tag+'-open-toast',values,True)
+                                spin=root.locator('.mobile-nav-spin span');before=spin.inner_text()
+                                root.locator('.mobile-nav-spin [data-mobile-spin="1"]').click();expect(spin).not_to_have_text(before)
+                                gate(page,tag+'-open-rotated',values,True)
+                                if width==480 and values['bottom']==34:
+                                    page.screenshot(path=str(out/f'{engine}-{mode}-{side}-open-safe.png'),animations='disabled')
+                                page.evaluate('clearNotice()');gate(page,tag+'-open-cleared',values,False)
+                                page.keyboard.press('Escape');expect(handle).to_have_attribute('aria-expanded','false');expect(cookie).to_be_visible()
+                                gate(page,tag+'-closed',values,False)
+                    arrow.click();page.wait_for_function('scrollY<=1')
+                    cookie.locator('button').click();expect(cookie).to_have_count(0)
+                    assert not errors,errors
+                finally:ctx.close()
+        finally:browser.close()
+    (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')

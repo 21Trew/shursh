@@ -1695,3 +1695,66 @@ html[data-christmas] #modal-root .modal:not(.gift-deck-modal)>.modal-fixed-heade
 html[data-christmas] #modal-root .modal-fixed-footer{
  background:linear-gradient(120deg,#fff6e9,#f2e7ef);border-top-color:#e1cfc7;box-shadow:inset 0 -3px 0 #d9b791;
 }
+
+/* Compact landscape: independent horizontal lanes instead of stacking
+   cookie + navigation + back-to-top + toast vertically. Portrait unchanged. */
+@media (max-width:760px) and (max-height:480px) and (orientation:landscape) {
+ html {
+  --compact-overlay-top:calc(78px + env(safe-area-inset-top));
+  --compact-cookie-base:max(12px,env(safe-area-inset-bottom));
+  --compact-toast-left:max(8px,env(safe-area-inset-left));
+  --compact-overlay-bottom:calc(var(--compact-cookie-base) + var(--mobile-nav-offset,0px) + max(0px,calc(var(--notice-cookie-height) - 6px)) + var(--notice-visual-bottom));
+ }
+ /* The bottom navigation reserve already includes safe-area-inset-bottom.
+    Do not count it twice in this compact layout. */
+ html.mobile-nav-active:not(.mobile-nav-blocked):is([data-mobile-nav-mode=panel],[data-mobile-nav-mode=island]) {
+  --compact-cookie-base:12px;
+ }
+ html.mobile-nav-active:not(.mobile-nav-blocked):is([data-mobile-nav-mode=panel],[data-mobile-nav-mode=island]) #app>.cookie-notice {
+  bottom:calc(var(--compact-cookie-base) + var(--mobile-nav-offset) + var(--notice-visual-bottom));
+ }
+ html.mobile-nav-active[data-mobile-nav-mode=radial] {
+  --compact-toast-left:calc(env(safe-area-inset-left) + 56px);
+ }
+ html:not(.mobile-nav-open) .scroll-to-top,
+ html.mobile-nav-active:not(.mobile-nav-open) .scroll-to-top {
+  right:max(15px,env(safe-area-inset-right));
+  bottom:min(calc(max(25px,env(safe-area-inset-bottom)) + var(--mobile-nav-offset,0px) + var(--notice-visual-bottom) + 48px),calc(100dvh - var(--compact-overlay-top) - 48px));
+ }
+ html:not(.mobile-nav-open) #toast-root:not(:empty),
+ html:not(.mobile-nav-open) body:has(.scroll-to-top.is-visible) #toast-root:not(:empty),
+ html.mobile-nav-active:not(.mobile-nav-open) body:has(.scroll-to-top.is-visible) #toast-root:not(:empty),
+ html.mobile-nav-active[data-mobile-nav-mode=radial]:not(.mobile-nav-open) #toast-root:not(:empty) {
+  top:var(--compact-overlay-top);
+  bottom:auto;
+  left:var(--compact-toast-left);
+  right:calc(max(15px,env(safe-area-inset-right)) + 56px);
+  width:auto;
+  max-width:none;
+ }
+ html:not(.mobile-nav-open) #toast-root>.toast {
+  max-width:none;
+  max-height:max(0px,calc(100dvh - var(--compact-overlay-top) - var(--compact-overlay-bottom)));
+  padding:4px 8px;
+  font-size:12px;
+  line-height:1.3;
+  overflow:auto;
+ }
+}
+
+/* The expanded radial menu uses a bottom lane. Respect both safe edges. */
+@media (max-width:760px) and (max-height:480px) and (orientation:landscape) {
+ html.mobile-nav-active.mobile-nav-open body #toast-root:not(:empty) {
+  left:max(8px,env(safe-area-inset-left));
+  right:max(12px,env(safe-area-inset-right));
+  bottom:calc(max(12px,env(safe-area-inset-bottom)) + var(--notice-visual-bottom));
+  width:auto;
+  max-width:none;
+ }
+ html.mobile-nav-active.mobile-nav-open #toast-root>.toast {
+  max-width:none;
+  padding:4px 8px;
+  font-size:12px;
+  line-height:1.3;
+ }
+}
