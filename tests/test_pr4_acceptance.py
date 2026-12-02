@@ -346,7 +346,7 @@ def test_pr4_santa_illustration_and_panels(browser_http):
             ).click()
             expect(page).to_have_url(re.compile(r"/santa/\d+$"))
             expect(page.locator("#game-chat")).to_be_visible()
-            cards = page.locator("[data-santa-board] > .panel")
+            cards = page.locator(".santa-detail-layout > div:first-child > .panel")
             assert cards.count() >= 2
             first = cards.nth(0).bounding_box()
             second = cards.nth(1).bounding_box()
@@ -3866,21 +3866,34 @@ def test_photo_fallback_and_adaptive_santa_layout(browser_https,engine):
             page.keyboard.press('Escape')
             page.evaluate("""()=>{
                 const main=document.querySelector('main');
-                main.innerHTML='<div data-santa-block="progress">Прогресс</div><div class="santa-detail-layout"><div><div class="panel" data-santa-block="participants">Участники</div></div><div><div class="panel" data-santa-block="event">Событие</div></div></div><section class="panel" id="game-chat" data-santa-block="chat"><input value="черновик"></section>';
-                localStorage.setItem('shursh-santa-layout-v1:u:fixture:123456',JSON.stringify({order:['chat','event','participants','progress'],wide:['event']}));
+                main.innerHTML='<div class="santa-detail-layout" style="width:100%"><div><div class="panel" style="height:120px" data-santa-block="participants">Участники</div></div><div><div class="panel" style="height:620px" data-santa-block="event">Событие</div></div></div><section class="panel" id="game-chat" data-santa-block="chat"><input value="черновик"></section>';
+                localStorage.setItem('shursh-santa-layout-v1:u:fixture:123456',JSON.stringify({order:['chat','event','participants'],wide:['event']}));
                 window.__fixedChatNode=document.querySelector('#game-chat input');
-                setupSantaLayout();setupSantaLayout();
+                setupSantaChatLayout();
             }""")
-            grid=page.locator('[data-santa-board]')
-            expect(grid.locator(':scope > #game-chat')).to_have_count(1)
-            assert grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')==['progress','participants','event','chat']
-            expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar')).to_have_count(0)
-            for width,height in ((1440,900),(390,844),(320,568)):
+            grid=page.locator('.santa-detail-layout')
+            expect(grid.locator(':scope > div')).to_have_count(2)
+            expect(grid.locator(':scope > div:first-child > #game-chat')).to_have_count(1)
+            assert grid.evaluate("""el=>{const [l,r]=el.children;return Math.abs(l.clientWidth/r.clientWidth-1.35/.85)<.02}""")
+            expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,[data-santa-board]')).to_have_count(0)
+            chat=page.locator('#game-chat input')
+            chat.focus()
+            page.set_viewport_size({'width':390,'height':844})
+            page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+            expect(grid.locator(':scope > div:first-child > #game-chat')).to_have_count(1)
+            expect(chat).to_be_focused()
+            chat.evaluate("el=>el.blur()")
+            expect(page.locator('.santa-detail-layout + #game-chat')).to_have_count(1)
+            expect(chat).to_have_value('черновик')
+            assert page.evaluate("window.__fixedChatNode===document.querySelector('#game-chat input')")
+            for width,height in ((320,568),(390,844),(760,900),(761,900),(1440,900)):
                 page.set_viewport_size({'width':width,'height':height})
+                page.wait_for_function("([w,h])=>innerWidth===w&&innerHeight===h",arg=[width,height])
+                page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                assert grid.evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==(2 if width>760 else 1)
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
-                assert grid.evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==(2 if width>900 else 1)
                 assert page.evaluate("window.__fixedChatNode===document.querySelector('#game-chat input')")
-                expect(page.locator('#game-chat input')).to_have_value('черновик')
+            expect(grid.locator(':scope > div:first-child > #game-chat')).to_have_count(1)
             page.evaluate("localStorage.removeItem('shursh-santa-layout-v1:u:fixture:123456')")
         finally:
             browser.close()
@@ -5311,11 +5324,13 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                                 c:r(q('.support-bank-link')),overflow:b.scrollWidth-b.clientWidth,
                                 cols:getComputedStyle(q('.support-grid')).gridTemplateColumns.split(' ').length,
                                 qr:q('.support-qr-frame img').naturalWidth,mascot:q('.support-mascot').naturalWidth,
-                                hint:r(q('.support-qr-hint')),arrow:r(q('.support-hint-arrow')),label:r(q('.support-qr-label')),
-                                pointer:getComputedStyle(q('.support-hint-arrow')).pointerEvents,
+                                hint:r(q('.support-qr-hint')),arrow:r(q(matchMedia('(max-width:760px)').matches?'.support-mobile-arrow':'.support-hint-arrow')),label:r(q('.support-qr-label')),
+                                foot:r(q('.support-foot-left')),qrbox:r(q('.support-qr-frame')),
+                                arrowCount:[...d.querySelectorAll('.support-hint-arrow,.support-mobile-arrow')].filter(e=>e.getClientRects().length).length,
+                                pointer:getComputedStyle(q(matchMedia('(max-width:760px)').matches?'.support-mobile-arrow':'.support-hint-arrow')).pointerEvents,
                                 viewport:[innerWidth,innerHeight],mobile:matchMedia('(max-width:760px)').matches,
                                 desktop:matchMedia('(min-width:761px) and (min-height:461px)').matches,
-                                down:getComputedStyle(q('.support-arrow-down')).display!=='none'};
+                                down:matchMedia('(max-width:760px)').matches||getComputedStyle(q('.support-arrow-down')).display!=='none'};
                             }""")
                             assert layout['overflow']<=1 and layout['d'][0]>=-1 and layout['d'][2]<=width+1,layout
                             assert layout['d'][1]>=-1 and layout['d'][3]<=height+1,layout
@@ -5323,7 +5338,14 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             assert layout['c'][5]>=44 and layout['c'][3]<=layout['d'][3]+1,layout
                             assert layout['cols']==(1 if width<=359 else 2) and layout['qr']==588 and layout['mascot']==1448,layout
                             assert layout['label'][3]<=layout['hint'][1]+1 and layout['arrow'][4]>0 and layout['arrow'][5]>0,layout
-                            assert layout['pointer']=='none' and layout['down']==(width<=359),layout
+                            assert layout['pointer']=='none' and layout['down']==(width<=760) and layout['arrowCount']==1,layout
+                            if width<=760:
+                                a,c,f,foot=layout['arrow'],layout['c'],layout['f'],layout['foot']
+                                assert f[1]<=a[1]+1 and a[3]<=c[1]+1 and c[1]-a[3]<=4,layout
+                                assert c[0]<=a[0] and a[2]<=c[2],layout
+                                assert abs((a[0]+a[2])-(c[0]+c[2]))<=2,layout
+                                assert min(a[2],foot[2])-max(a[0],foot[0])<=1 or min(a[3],foot[3])-max(a[1],foot[1])<=1,layout
+                                assert min(a[2],layout['qrbox'][2])-max(a[0],layout['qrbox'][0])<=1 or min(a[3],layout['qrbox'][3])-max(a[1],layout['qrbox'][1])<=1,layout
                             assert layout['viewport']==[width,height],layout
                             assert layout['mobile']==(width<=760) and layout['desktop']==(width>=761 and height>=461),layout
                             if width>=761 and height>=461:
@@ -5532,7 +5554,8 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
                 expect(dialog.locator('.support-qr-label')).to_have_text('Новый QR')
                 expect(dialog.locator('.support-qr-hint')).to_have_text('Или выбери кнопку')
-                expect(dialog.locator('.support-hint-arrow')).to_be_visible()
+                expect(dialog.locator('.support-mobile-arrow')).to_be_visible()
+                expect(dialog.locator('.support-hint-arrow')).to_be_hidden()
                 expect(dialog.locator('.support-foot-left')).to_have_text('Спасибо!')
                 page.evaluate("()=>document.querySelector('.support-qr-frame img').decode()")
                 with Image.open(BytesIO(dialog.locator('.support-qr-frame').screenshot(animations='disabled'))) as image:
@@ -5768,15 +5791,48 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
     out=OUTPUT/'santa-board';out.mkdir(parents=True,exist_ok=True)
     records=[]
     viewer_states={}
-    def expected_order(role,status):
-        order=['progress','participants','event']
-        if status!='open':order.append('memory')
-        order.append('wishes')
-        if role=='owner' and status=='open':order.append('exclusions')
-        order.append('recipient')
-        if role=='guest':order.append('link')
-        order.append('chat')
-        return order
+    def expected_columns(role,status):
+        right=['event']
+        if role=='owner' and status=='open':right.append('exclusions')
+        if status!='open':right.append('memory')
+        right.append('recipient')
+        if role=='guest':right.append('link')
+        return [['participants','wishes'],right]
+    def columns(grid):
+        return grid.evaluate("""el=>[...el.children].map(c=>[...c.children].filter(n=>n.dataset.santaBlock&&n.dataset.santaBlock!=='chat').map(n=>n.dataset.santaBlock))""")
+    def check_structure(page,grid,role,status):
+        expect(grid.locator(':scope > div')).to_have_count(2)
+        assert columns(grid)==expected_columns(role,status),(role,status,columns(grid))
+        expect(page.locator('[data-santa-board],[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,.santa-board-card-tools')).to_have_count(0)
+        expect(page.locator('[data-santa-progress]')).to_have_count(1)
+        expect(grid.locator('[data-santa-progress]')).to_have_count(0)
+        assert grid.evaluate("""el=>el.previousElementSibling.matches('[data-santa-progress-controls]')&&el.previousElementSibling.previousElementSibling.matches('[data-santa-progress]')""")
+        expect(page.locator('#game-chat')).to_have_count(1)
+        assert grid.evaluate("""el=>{const chat=document.querySelector('#game-chat');return chat.parentElement===el.firstElementChild||chat===el.nextElementSibling}""")
+    def measure(page,grid,width,height,role,phase):
+        page.set_viewport_size({'width':width,'height':height})
+        page.wait_for_function("([w,h])=>innerWidth===w&&innerHeight===h",arg=[width,height])
+        page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
+        geometry=grid.evaluate("""el=>{
+          const [left,right]=el.children;
+          const panels=[...el.querySelectorAll(':scope > div > [data-santa-block]')];
+          const chat=document.querySelector('#game-chat');if(!panels.includes(chat))panels.push(chat);
+          panels.push(document.querySelector('[data-santa-progress]'));
+          const r=panels.map(n=>n.getBoundingClientRect()),l=left.getBoundingClientRect(),rr=right.getBoundingClientRect();
+          return {overflow:document.documentElement.scrollWidth-innerWidth,
+            overlap:r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)),
+            columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,
+            ratio:l.width/rr.width,left:[l.x,l.y,l.right,l.bottom],right:[rr.x,rr.y,rr.right,rr.bottom]};
+        }""")
+        assert geometry['overflow']<=2 and not geometry['overlap'],(role,phase,width,geometry)
+        assert geometry['columns']==(1 if width<=760 else 2),geometry
+        if width>760:
+            assert abs(geometry['ratio']-1.35/.85)<.02,geometry
+            assert abs(geometry['left'][1]-geometry['right'][1])<=1,geometry
+        else:
+            assert geometry['left'][3]<=geometry['right'][1]+1,geometry
+        check_structure(page,grid,role,phase)
+        records.append({'role':role,'phase':phase,'width':width,**geometry})
     try:
         with sync_playwright() as play:
             browser=getattr(play,engine).launch(headless=True)
@@ -5812,14 +5868,10 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
                         expect(card.locator('[data-render-key="progress-wishes"] .sp-count')).to_have_text('1/3',timeout=30000)
                         expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Указали предпочтения')
                         expect(card.locator('.sp-track')).to_have_count(4)
-                        grid=page.locator('[data-santa-board]')
-                        order=lambda: grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')
+                        grid=page.locator('.santa-detail-layout')
                         expect(grid).to_be_visible()
-                        original=order()
-                        expected=expected_order(role,'open')
-                        assert original==expected,(role,original,expected)
+                        check_structure(page,grid,role,'open')
                         expect(grid.locator('[data-santa-block="memory"]')).to_have_count(0)
-                        expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,.santa-board-card-tools')).to_have_count(0)
                         # Previously saved custom order/width must not affect any viewer.
                         page.evaluate("""()=>{
                             const state=activeGameContext,identity=state.currentUserId?'u:'+state.currentUserId:'g:'+state.memberId;
@@ -5827,29 +5879,20 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
                         }""")
                         page.reload()
                         expect(grid).to_be_visible()
-                        assert order()==expected
-                        expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width]')).to_have_count(0)
+                        check_structure(page,grid,role,'open')
                         chat=page.locator('#game-chat-input')
                         chat.fill('Несохранённый черновик')
                         page.evaluate("window.__boardRefs=[document.querySelector('[data-santa-progress]'),document.querySelector('#game-chat-input'),document.querySelector('[data-santa-roster]')]")
-                        for width,height in ((320,568),(390,844),(900,900),(901,900),(1440,900)):
-                            page.set_viewport_size({'width':width,'height':height})
-                            page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
-                            geometry=grid.evaluate("""el=>{
-                              const r=[...el.children].map(n=>n.getBoundingClientRect());
-                              return {overflow:document.documentElement.scrollWidth-innerWidth,
-                                overlap:r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)),
-                                columns:getComputedStyle(el).gridTemplateColumns.split(' ').length};
-                            }""")
-                            assert geometry['overflow']<=2 and not geometry['overlap'],(role,width,geometry)
-                            assert geometry['columns']==(1 if width<=900 else 2),geometry
-                            records.append({'role':role,'width':width,**geometry})
+                        for width,height in ((320,568),(390,844),(760,900),(761,900),(900,900),(901,900),(1440,900)):
+                            measure(page,grid,width,height,role,'open')
+                            assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
+                            expect(chat).to_have_value('Несохранённый черновик')
+                        chat.evaluate("el=>el.blur()")
                         page.set_viewport_size({'width':390,'height':844})
-                        assert order()==original
+                        expect(page.locator('.santa-detail-layout + #game-chat')).to_have_count(1)
                         assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
                         expect(chat).to_have_value('Несохранённый черновик')
-                        expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.is-board-editing')).to_have_count(0)
-                        assert grid.evaluate("""el=>['progress','chat'].every(id=>getComputedStyle(el.querySelector('[data-santa-block="'+id+'"]')).gridColumn==='1 / -1')""")
+                        check_structure(page,grid,role,'open')
                         page.evaluate("scrollTo({top:0,behavior:'instant'})")
                         page.screenshot(path=str(out/f'{engine}-{role}.png'),animations='disabled')
                         assert not errors,errors
@@ -5868,12 +5911,10 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
                             errors=[]
                             page.on('pageerror',lambda error:errors.append(str(error)))
                             page.goto(browser_https+route)
-                            grid=page.locator('[data-santa-board]')
+                            grid=page.locator('.santa-detail-layout')
                             expect(grid).to_be_visible()
-                            order=grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')
-                            assert order==expected_order(role,phase),(role,phase,order)
-                            expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,.santa-board-card-tools')).to_have_count(0)
-                            memory=grid.locator(':scope > [data-santa-block="memory"]')
+                            check_structure(page,grid,role,phase)
+                            memory=grid.locator(':scope > div:nth-child(2) > [data-santa-block="memory"]')
                             expect(memory).to_have_count(1)
                             expect(memory.locator('h2')).to_have_text('Фото на память')
                             if phase=='drawn':
@@ -5881,20 +5922,10 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
                             else:
                                 expect(memory).to_have_attribute('aria-label','Общее фото на память')
                             expect(memory.locator('#santa-memory-input')).to_have_count(1 if phase=='finished' and role=='owner' else 0)
-                            expect(grid.locator('#game-chat')).to_have_count(1)
-                            expect(grid.locator('[data-chat-room]')).to_have_count(3)
+                            expect(page.locator('#game-chat')).to_have_count(1)
+                            expect(page.locator('[data-chat-room]')).to_have_count(3)
                             for width,height in ((390,844),(1440,900)):
-                                page.set_viewport_size({'width':width,'height':height})
-                                page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
-                                geometry=grid.evaluate("""el=>{
-                                  const r=[...el.children].map(n=>n.getBoundingClientRect());
-                                  return {overflow:document.documentElement.scrollWidth-innerWidth,
-                                    overlap:r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)),
-                                    columns:getComputedStyle(el).gridTemplateColumns.split(' ').length};
-                                }""")
-                                assert geometry['overflow']<=2 and not geometry['overlap'],(role,phase,width,geometry)
-                                assert geometry['columns']==(1 if width<=900 else 2),geometry
-                                records.append({'role':role,'phase':phase,'width':width,**geometry})
+                                measure(page,grid,width,height,role,phase)
                                 page.screenshot(path=str(out/f'{engine}-{role}-{phase}-{width}.png'),animations='disabled')
                             assert not errors,errors
                         finally:

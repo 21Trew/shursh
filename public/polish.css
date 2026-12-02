@@ -1830,14 +1830,6 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 .santa-progress{margin-bottom:24px;min-width:0;background:var(--surface-card);border-color:var(--border);box-shadow:none}.santa-progress .sp-summary h2{color:var(--ink)}.santa-progress .sp-mascot{min-width:0}.santa-progress .sp-step-head{flex-wrap:wrap;row-gap:4px}.santa-progress .sp-step-head strong{flex:1 1 min-content;min-width:min-content;overflow-wrap:normal;word-break:normal;hyphens:none}.santa-progress .sp-step.sp-unknown .sp-track{background:#eae3d8}.santa-progress .sp-step.sp-unknown .sp-track span{width:0!important}.santa-progress .sp-step.sp-unknown .sp-percent{color:var(--muted)}.santa-progress .sp-count{flex:none}.santa-progress .sp-mascot img{object-fit:contain;max-height:100%}.santa-progress .sp-summary{min-width:0}html[data-christmas] .santa-progress{background:var(--paper2);border-color:var(--border)}html[data-christmas] .santa-progress .sp-mascot{background:radial-gradient(ellipse at 42% 40%,#fff5e3,#f4e3d2 70%,#efddc9)}html[data-christmas] .santa-progress .sp-step-content{background:#f8f2eb;border-color:#ead8cb}html[data-christmas] .santa-progress .sp-step.sp-done .sp-step-content{background:#edf4e9;border-color:#dbe9d5}html[data-christmas] .santa-progress .sp-steps:before{border-color:#dcbfb5}@media(max-width:760px){.santa-progress{margin-bottom:14px}}
 .santa-progress .sp-step-icon svg{display:block}.santa-progress .sp-step-head strong{color:var(--ink)}.santa-my-progress{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px;align-items:center}.santa-my-progress[hidden]{display:none}.santa-my-progress .btn{min-height:44px;white-space:normal;text-align:center}.santa-my-progress .btn[aria-pressed=true]{background:#e5efdf;color:#345a37;border-color:#cddfc7}.santa-my-progress .btn[aria-disabled=true]{opacity:.6;cursor:default}.santa-my-progress .btn:focus-visible{outline-offset:3px}@media(max-width:760px){.santa-my-progress{margin-bottom:14px}.santa-my-progress .btn{flex:1 1 140px}}
 
-/* Fixed Santa layout, shared by every viewer. */
-.santa-detail-layout[data-santa-board]{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:20px}
-.santa-detail-layout[data-santa-board]>[data-santa-block]{display:block;min-width:0;max-width:100%;margin:0!important;align-content:normal}
-.santa-detail-layout[data-santa-board]>:is([data-santa-block="progress"],[data-santa-block="chat"]){grid-column:1/-1}
-.santa-detail-layout[data-santa-board] .santa-progress{margin:0}
-.santa-detail-layout[data-santa-board] .santa-my-progress{margin:8px 0 0}
-.santa-detail-layout[data-santa-board] .santa-my-progress[hidden]{display:none}
-@media(max-width:900px){.santa-detail-layout[data-santa-board]{grid-template-columns:minmax(0,1fr);gap:14px}}
 .santa-progress .sp-participants .sp-step-content{background:var(--surface-card);border-color:var(--border)}
 
 /* Support editor: follows the public modal composition without navigating to a payment link. */
@@ -1875,4 +1867,19 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 @media(min-width:761px) and (min-height:461px){
  .support-modal .support-qr-hint{justify-content:flex-end;gap:10px;padding-left:12px;margin-top:3px}
  .support-modal .support-hint-arrow{width:64px;height:42px;flex-basis:64px;transform:translate(12px,16px)}
+}
+
+/* Mobile arrow belongs to the fixed CTA, not the scrollable QR column. */
+.support-modal .support-mobile-arrow{display:none}
+@media(max-width:760px){
+ .support-modal .support-qr-hint .support-hint-arrow{display:none}
+ .support-modal.support-has-hint .support-footer-grid{padding-top:20px}
+ .support-modal .support-bank-link{position:relative;overflow:visible}
+ .support-modal .support-bank-link>.support-mobile-arrow{display:block;position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:37px;height:26px;max-width:none;color:#c5473c;pointer-events:none}
+}
+@media(max-width:359px){
+ .support-modal.support-has-hint .support-footer-grid{padding-top:0;gap:30px}
+}
+@media(max-width:500px){
+ .support-modal.support-dense.support-has-hint .support-footer-grid{padding-top:0;gap:30px}
 }

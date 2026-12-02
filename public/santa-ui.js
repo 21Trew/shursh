@@ -223,19 +223,24 @@ function gameGiftModal(edit=null){
  fixWishModalLayout();
   const desc=modalRoot.querySelector('#fld-description');if(desc)desc.maxLength=800;
 }
-function setupSantaLayout(){
- const grid=document.querySelector('.santa-detail-layout');if(!grid||!grid.parentElement||grid.hasAttribute('data-santa-board'))return;
- const main=grid.parentElement,order=['progress','participants','event','memory','wishes','exclusions','recipient','link','chat'];
- const cards=new Map([...main.querySelectorAll('[data-santa-block]')].map(card=>[card.dataset.santaBlock,card]));
- if(!cards.has('participants')||!cards.has('progress'))return;
- const oldColumns=[...grid.children];
- grid.dataset.santaBoard='';
- // Keep the original standard order and move existing nodes only once.
- // Layout is no longer user-editable; historical localStorage is ignored.
- for(const id of order)if(cards.has(id))grid.append(cards.get(id));
- for(const col of oldColumns)if(!col.children.length)col.remove();
+function setupSantaChatLayout(){
+ const grid=document.querySelector('.santa-detail-layout'),chat=document.querySelector('#game-chat');
+ if(!grid||!chat)return;
+ const [left,right]=grid.children,home=grid.parentElement;if(!left||!right)return;
+ const panels=()=>[...left.children].filter(el=>el!==chat&&el.getClientRects().length);
+ const extent=()=>{const items=panels();return items.length?items[items.length-1].getBoundingClientRect().bottom-left.getBoundingClientRect().top:0;};
+ let frame=0;
+ const update=()=>{frame=0;if(!grid.isConnected)return;
+  const wide=grid.clientWidth>=1000,gap=right.getBoundingClientRect().height-extent(),inLeft=chat.parentElement===left;
+  const desired=wide&&(inLeft?gap>=220:gap>=300);
+  if(desired===inLeft||chat.contains(document.activeElement))return;
+  if(desired)left.append(chat);else home.insertBefore(chat,grid.nextSibling);
+ };
+ const queue=()=>{if(!frame)frame=requestAnimationFrame(update);};
+ const observer=new ResizeObserver(queue);observer.observe(grid);observer.observe(right);for(const p of panels())observer.observe(p);
+ chat.addEventListener('focusout',queue);window.addEventListener('resize',queue);queue();
+ gameLifecycleCleanup.push(()=>{observer.disconnect();cancelAnimationFrame(frame);chat.removeEventListener('focusout',queue);window.removeEventListener('resize',queue);});
 }
-
 function setupGameChat(state){
  const root=document.querySelector('#game-chat');if(!root)return;
  let room='general',displayedRoom=null,displayedRevision=-1,disposed=false,delay=15000;

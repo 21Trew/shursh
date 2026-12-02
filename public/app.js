@@ -25,6 +25,9 @@ function normalizeSupportCopy(value){
  return Object.freeze(result);
 }
 function supportCopy(){return supportConfig?.copy||supportCopyDefaults;}
+function supportMobileArrowMarkup(text){
+ return text?'<svg class="support-mobile-arrow" viewBox="0 0 72 46" width="72" height="46" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 5 C32 0 48 8 44 19 C40 30 25 25 29 16 C33 6 46 20 42 39 M34 30 L42 39 L49 30"/></svg>':'';
+}
 function supportHintMarkup(text){
  return '<div class="support-qr-hint"'+(text?'':' hidden')+'><span data-support-hint-text>'+esc(text)+'</span>'+
   '<svg class="support-hint-arrow" viewBox="0 0 72 46" width="72" height="46" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+
@@ -847,10 +850,11 @@ async function supportModal(opener){
  modal({title:copy.title,size:'support',
   content:'<div class="support-grid"><div class="support-qr"><div class="support-qr-frame" style="--support-qr-desktop:'+desktop+'px;--support-qr-mobile:'+mobile+'px"><img src="'+attr(supportConfig.qr)+'" alt="QR-код для добровольного перевода" width="'+(modules*12)+'" height="'+(modules*12)+'"></div><span class="support-qr-label">'+esc(copy.qr_label)+'</span>'+supportHintMarkup(copy.qr_hint)+'</div>'+
    '<div class="support-copy"><img class="support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086"><h3>'+esc(copy.heading)+'</h3><p>'+esc(copy.description)+'</p><p class="support-sum-note">'+esc(copy.sum_note)+'</p></div></div>',
-  footer:'<div class="support-footer-grid"><p class="support-foot-left">'+esc(copy.footer)+'</p><a class="btn btn-dark support-bank-link" href="'+attr(supportConfig.url)+'" target="_blank" rel="noopener noreferrer">'+esc(copy.button)+' '+ico('heart',18)+'</a></div>'});
+  footer:'<div class="support-footer-grid"><p class="support-foot-left">'+esc(copy.footer)+'</p><a class="btn btn-dark support-bank-link" href="'+attr(supportConfig.url)+'" target="_blank" rel="noopener noreferrer">'+esc(copy.button)+' '+ico('heart',18)+supportMobileArrowMarkup(copy.qr_hint)+'</a></div>'});
  const dialog=modalRoot.querySelector('.support-modal');
  if(!dialog)return;
  dialog.classList.toggle('support-dense',modules>49);
+ dialog.classList.toggle('support-has-hint',!!copy.qr_hint);
  supportOpener=opener;
  const close=dialog.querySelector('.modal-close'),link=dialog.querySelector('.support-bank-link');
  close.focus({preventScroll:true});
@@ -1981,7 +1985,7 @@ async function santaGamePage(id,marker=lastRenderToken,participantToken=null){
  activeGameContext.progressSnapshot=projectSantaProgress(d)||initialSantaProgress(d.participants);
  const people=d.participants;
  const selects=(id,label)=>selectField(label,id,people.map(p=>[p.id,p.name]),null);
- shell(`<main class="container page"><div class="guest-topline">${memberView? `${ico('lock')} Личный кабинет участника <span>/</span> <strong>${esc(d.participant.name)}</strong>`:`<button class="text-link" data-nav="/santas">${ico('back')} Все игры</button> <span>/</span> <span>${esc(e.title)}</span>`}</div><div class="page-hero"><div><div class="section-label">${e.status==='finished'?'Игра завершена':e.status==='drawn'?'Жеребьёвка проведена':'Приглашаем участников'}</div><h1>${memberView?esc(e.title):`<button type="button" class="santa-inline-field santa-inline-title" data-action="edit-santa-title" title="Изменить название" data-santa-field="title">${esc(e.title)}</button>`}</h1><p>${memberView?esc(e.description||'Праздник начинается с маленькой тайны'):`<button type="button" class="santa-inline-field santa-inline-description" data-action="edit-santa-description" title="Изменить описание" data-santa-field="description">${esc(e.description||'Праздник начинается с маленькой тайны')}</button>`}</p></div><div class="santa-game-status">${!memberView?'<button type="button" class="btn btn-soft btn-small" data-action="delete-santa">'+ico('trash')+' Удалить игру</button>':''}${!memberView&&e.status!=='finished'?'<button type="button" class="btn btn-soft btn-small" data-action="finish-santa">Завершить игру '+ico('check')+'</button>':''}<span class="chip ${e.status!=='open'?'chip-green':'chip-lilac'}">${ico(e.status!=='open'?'check':'users')} ${e.status==='finished'?'Игра завершена':e.status==='drawn'?'Игра началась':'Приём открыт'}</span></div></div><div data-santa-block="progress">${santaProgressMarkup(activeGameContext)}</div><div class="santa-detail-layout"><div>
+ shell(`<main class="container page"><div class="guest-topline">${memberView? `${ico('lock')} Личный кабинет участника <span>/</span> <strong>${esc(d.participant.name)}</strong>`:`<button class="text-link" data-nav="/santas">${ico('back')} Все игры</button> <span>/</span> <span>${esc(e.title)}</span>`}</div><div class="page-hero"><div><div class="section-label">${e.status==='finished'?'Игра завершена':e.status==='drawn'?'Жеребьёвка проведена':'Приглашаем участников'}</div><h1>${memberView?esc(e.title):`<button type="button" class="santa-inline-field santa-inline-title" data-action="edit-santa-title" title="Изменить название" data-santa-field="title">${esc(e.title)}</button>`}</h1><p>${memberView?esc(e.description||'Праздник начинается с маленькой тайны'):`<button type="button" class="santa-inline-field santa-inline-description" data-action="edit-santa-description" title="Изменить описание" data-santa-field="description">${esc(e.description||'Праздник начинается с маленькой тайны')}</button>`}</p></div><div class="santa-game-status">${!memberView?'<button type="button" class="btn btn-soft btn-small" data-action="delete-santa">'+ico('trash')+' Удалить игру</button>':''}${!memberView&&e.status!=='finished'?'<button type="button" class="btn btn-soft btn-small" data-action="finish-santa">Завершить игру '+ico('check')+'</button>':''}<span class="chip ${e.status!=='open'?'chip-green':'chip-lilac'}">${ico(e.status!=='open'?'check':'users')} ${e.status==='finished'?'Игра завершена':e.status==='drawn'?'Игра началась':'Приём открыт'}</span></div></div>${santaProgressMarkup(activeGameContext)}<div class="santa-detail-layout"><div>
  <div class="panel" data-santa-block="participants"><div class="panel-heading-actions"><h2>Участники <span class="chip" data-santa-roster-count>${people.length}</span></h2>${!memberView&&e.status==='open'?'<div class="santa-player-actions"><button class="btn btn-soft btn-small" data-action="add-player">'+ico('plus')+' Личная ссылка</button>'+(isPreview?'':'<button class="btn btn-soft btn-small santa-invite-action" data-social-action="invite-friends">Пригласить друзей</button>')+'</div>':''}</div><div class="person-list" data-santa-roster>${people.map(p=>santaRosterPerson(p,activeGameContext)).join('')}</div>${e.status==='open'?`<div class="santa-share"><p class="note">Общая ссылка для всех: любой зарегистрированный пользователь сможет выбрать имя и присоединиться к игре</p>${inviteShareButtons(getLink('/join/'+e.invite_key),false,e.invite_key)}</div>`:''}</div>
  <div class="panel" data-santa-block="wishes"><div class="panel-heading-actions"><h2>Мои пожелания</h2>${!memberView||currentUser?`<button class="btn btn-soft btn-small" data-action="import-own-wishes" ${memberView?`data-key="${attr(participantToken||'')}"`:`data-id="${id}"`}>${ico('plus')} Из вишлиста</button>`:''}</div><p class="note">Твои пожелания увидит только твой тайный Санта</p>
   <div class="santa-preferences-display" id="santa-preferences-display">
@@ -2013,7 +2017,6 @@ async function santaGamePage(id,marker=lastRenderToken,participantToken=null){
  <form id="game-chat-form" class="game-chat-form"><label for="game-chat-input" class="sr-only">Текст сообщения</label><input id="game-chat-input" class="input" name="message" placeholder="Сообщение…" maxlength="500" autocomplete="off" required><button class="btn btn-dark btn-small game-chat-send" type="submit" aria-label="Отправить сообщение" title="Отправить">${ico('arrow',22)}</button></form>
  
  </section>`:`<section class="panel" data-santa-block="chat"><h2>Чаты игры</h2><p class="note">Чаты появятся после обновления игры. Остальные возможности доступны</p></section>`}</main>`);
- setupSantaLayout();
  setupGameGiftOverflow();
  const dateInput=document.querySelector('[data-santa-date-input]');
  if(dateInput){enhanceCalendars(dateInput.parentElement);const trigger=dateInput.nextElementSibling;trigger.setAttribute('aria-label','Изменить дату обмена');trigger.classList.add('santa-inline-field');dateInput.addEventListener('change',async()=>{const old=e.exchange_date||'';if(!dateInput.value){if(old){dateInput.value=old;dateInput.dispatchEvent(new Event('change'));}return;}if(dateInput.value===old)return;trigger.disabled=true;try{await api('/api/santas/'+e.id,{method:'PATCH',body:{exchange_date:dateInput.value}});e.exchange_date=dateInput.value;notice('Изменения сохранены');}catch(err){dateInput.value=old;dateInput.dispatchEvent(new Event('change'));notice(err.message,true);}finally{trigger.disabled=false;}});}
@@ -2035,6 +2038,7 @@ async function santaGamePage(id,marker=lastRenderToken,participantToken=null){
     notice('Исключение добавлено');
    }catch(err){notice(err.message,true)}finally{button.disabled=false;}
   });
+ setupSantaChatLayout();
  setupGameChat(activeGameContext);
  setupSantaRoster(activeGameContext);
  if(e.status==='finished'){
