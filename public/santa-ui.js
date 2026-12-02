@@ -381,7 +381,7 @@ function santaRosterPerson(p,state){
  const mine=state.memberView&&p.id===state.memberId;
  const adminActions=!state.memberView&&state.event.status==='open'&&!organizer;
  const profile=!!currentUser&&!!p.user_id;
- return '<div class="person-row" data-person-id="'+attr(p.id)+'"'+(profile?' data-santa-profile="'+attr(p.user_id)+'" role="link" tabindex="0" aria-label="Открыть профиль участника '+attr(p.name)+'"':'')+'><div class="avatar">'+esc(p.name.slice(0,1).toUpperCase())+
+ return '<div class="person-row" data-person-id="'+attr(p.id)+'"'+(profile?' data-santa-profile="'+attr(p.user_id)+'" role="link" tabindex="0" aria-label="Открыть профиль участника '+attr(p.name)+'"':'')+'><div class="avatar emoji-avatar" aria-hidden="true">'+esc(p.avatar_emoji||'👤')+
   '</div><div class="person-main"><div class="person-topline"><strong class="person-name">'+esc(p.name)+'</strong>'+
   (mine?'<span class="chip">Ты</span>':'')+
   (organizer?'<span class="chip chip-peach organizer-label">Организатор</span>':'')+'</div><small>'+
@@ -493,7 +493,7 @@ function setupSantaRoster(state){
  // Detail and polling projections encode organizer differently. Compare the
  // visible semantics, not the presence of an optional field.
  const rosterSignature=people=>JSON.stringify(people.map(p=>[
-  p.id,p.name,p.wish_count,!!p.is_organizer||(!state.memberView&&p.user_id===state.currentUserId),p.user_id??null
+  p.id,p.name,p.wish_count,!!p.is_organizer||(!state.memberView&&p.user_id===state.currentUserId),p.user_id??null,p.avatar_emoji??null
  ]));
  let disposed=false,delay=15000,running=false,previous=rosterSignature(state.participants||[]),failures=0;
  const update=async()=>{

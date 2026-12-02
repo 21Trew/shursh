@@ -2604,6 +2604,13 @@ def assert_invite_branding(container,hover_evidence=None):
         control=controls.nth(i)
         expect(control).to_be_visible()
         expect(control).to_have_text(label)
+        if i>=2:
+            expect(control).to_have_attribute('aria-label',label)
+            if page.evaluate("matchMedia('(max-width:760px)').matches"):
+                expect(control.locator('.invite-social-label')).to_be_hidden()
+                expect(control.locator('svg')).to_have_css('width','22px')
+            else:
+                expect(control.locator('.invite-social-label')).to_be_visible()
         expect(control).to_have_css('background-color',background)
         expect(control).to_have_css('color',foreground)
         contrast(control)
@@ -5823,6 +5830,7 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
     out=OUTPUT/'santa-board';out.mkdir(parents=True,exist_ok=True)
     records=[]
     viewer_states={}
+    avatars=[call(c,'GET','/api/profile/me').json['profile']['avatar_emoji'] for c in (owner,member)]+['👤']
     def expected_columns(role,status):
         right=['event']
         if role=='owner' and status=='open':right.append('exclusions')
@@ -5838,6 +5846,7 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
         expect(page.locator('[data-santa-board],[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,.santa-board-card-tools')).to_have_count(0)
         expect(page.locator('[data-santa-progress]')).to_have_count(1)
         expect(grid.locator('[data-santa-progress]')).to_have_count(0)
+        expect(grid.locator('[data-santa-roster] .emoji-avatar')).to_have_text(avatars)
         assert grid.evaluate("""el=>el.previousElementSibling.matches('[data-santa-progress-controls]')&&el.previousElementSibling.previousElementSibling.matches('[data-santa-progress]')""")
         expect(page.locator('#game-chat')).to_have_count(1)
         assert grid.evaluate("""el=>{const chat=document.querySelector('#game-chat');return chat.parentElement===el.firstElementChild||chat===el.nextElementSibling}""")
@@ -5864,6 +5873,19 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
         else:
             assert geometry['left'][3]<=geometry['right'][1]+1,geometry
         check_structure(page,grid,role,phase)
+        status=page.locator('.santa-game-hero>.santa-game-status')
+        assert status.evaluate("""el=>{
+          const p=el.closest('.santa-game-hero').getBoundingClientRect();
+          const nodes=[...el.children],r=nodes.map(n=>n.getBoundingClientRect());
+          return r.every(b=>b.height>=43&&b.left>=p.left-1&&b.right<=p.right+1)
+              && !r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1));
+        }""")
+        if role=='owner' and phase!='finished' and width<=760:
+            assert status.evaluate("""el=>{
+              const [a,b]=[...el.querySelectorAll('button')].map(n=>n.getBoundingClientRect());
+              const c=el.querySelector('.chip').getBoundingClientRect();
+              return Math.abs(a.top-b.top)<=1&&Math.abs(a.width-b.width)<=1&&c.bottom<=a.top+1&&Math.abs(c.left-a.left)<=1;
+            }""")
         records.append({'role':role,'phase':phase,'width':width,**geometry})
     try:
         with sync_playwright() as play:

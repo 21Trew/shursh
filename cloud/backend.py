@@ -435,6 +435,20 @@ class CloudRequest(Handler):
         social.after_mutation(self,method,path,con,result)
         return result
 
+    @staticmethod
+    def santa_roster(con, eid):
+        """One scoped roster query; profile emoji is the only added field."""
+        return [dict(r) for r in con.execute('''SELECT p.id,p.name,p.user_id,
+            count(pw.id) AS wish_count,
+            CASE WHEN p.user_id=e.owner_id THEN 1 ELSE 0 END AS is_organizer,
+            profile.avatar_emoji
+            FROM participants p JOIN santa_events e ON e.id=p.event_id
+            LEFT JOIN participant_wishes pw ON pw.participant_id=p.id
+            LEFT JOIN profiles profile ON profile.id=p.user_id
+            WHERE p.event_id=?
+            GROUP BY p.id,p.name,p.user_id,e.owner_id,profile.avatar_emoji
+            ORDER BY p.id''',(eid,))]
+
     def assignment_view(self, con, eid, pid):
         result = super().assignment_view(con, eid, pid)
         if result and result.get('revealed') and result.get('receiver_user_id'):

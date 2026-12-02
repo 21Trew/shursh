@@ -845,9 +845,9 @@ function inviteShareButtons(url,personal=false,code=''){
  return '<div class="personal-invite-social" role="group" aria-label="Поделиться приглашением">'+
  '<button class="btn btn-small" type="button" '+(personal?'id="personal-invite-link" data-invite-url="'+attr(url)+'" data-social-action="copy-personal-invite"':'data-action="copy" data-url="'+attr(url)+'"')+'>'+ico('copy')+' Ссылка</button>'+
  '<button class="btn btn-small" type="button" '+(personal?'data-social-action="share-personal-qr"':'data-social-action="santa-invite-qr" data-code="'+attr(code)+'"')+'>'+ico('qr')+' QR</button>'+
- '<a class="btn btn-small share-telegram" target="_blank" rel="noopener noreferrer" href="https://t.me/share/url?url='+e+'">'+inviteBrandIcon('telegram')+' Telegram</a>'+
- '<a class="btn btn-small share-vk" target="_blank" rel="noopener noreferrer" href="https://vk.com/share.php?url='+e+'">'+inviteBrandIcon('vk')+' VK</a>'+
- '<a class="btn btn-small share-max" target="_blank" rel="noopener noreferrer" href="https://max.ru/:share?text='+e+'">'+inviteBrandIcon('max')+' MAX</a></div>';
+ '<a class="btn btn-small share-telegram" aria-label="Telegram" title="Telegram" target="_blank" rel="noopener noreferrer" href="https://t.me/share/url?url='+e+'">'+inviteBrandIcon('telegram')+' <span class="invite-social-label">Telegram</span></a>'+
+ '<a class="btn btn-small share-vk" aria-label="VK" title="VK" target="_blank" rel="noopener noreferrer" href="https://vk.com/share.php?url='+e+'">'+inviteBrandIcon('vk')+' <span class="invite-social-label">VK</span></a>'+
+ '<a class="btn btn-small share-max" aria-label="MAX" title="MAX" target="_blank" rel="noopener noreferrer" href="https://max.ru/:share?text='+e+'">'+inviteBrandIcon('max')+' <span class="invite-social-label">MAX</span></a></div>';
 }
 async function socialSantaInviteQr(code){
  const marker=lastRenderToken;
