@@ -429,9 +429,9 @@ def support_qr(key):
         return response({'error':'Поддержка недоступна'},404)
     try:
         state=public_support_state()
-        if not state['enabled'] or key != support.qr_key(state['url']):
+        if not state['enabled'] or key != support.qr_key(state['qr_url']):
             return response({'error':'Поддержка недоступна'},404)
-        return Response(support.qr_png(state['url']),mimetype='image/png')
+        return Response(support.qr_png(state['qr_url']),mimetype='image/png')
     except Exception as exc:
         app.logger.error('Support QR unavailable: %s',type(exc).__name__)
         return response({'error':'Поддержка недоступна'},503)

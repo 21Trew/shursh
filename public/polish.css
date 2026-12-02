@@ -1813,8 +1813,10 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 
 /* Managed support keeps empty entry points out of layout and dense QR codes legible. */
 .footer-support[hidden],.profile-support[hidden],.admin-support-preview[hidden]{display:none!important}
-.admin-support-preview{display:grid;justify-items:center;gap:8px;margin:12px 0}
-.admin-support-preview img{width:min(100%,260px);height:auto;image-rendering:pixelated;background:#fff;border:1px solid var(--border);border-radius:8px}
+.admin-support-preview{display:grid;justify-items:center;gap:8px;margin:12px 0;width:100%;min-width:0}
+/* Keep the raster modules and quiet zone intact. The outline does not consume image pixels.
+   The three-module-scale fallback also works without CSS round(). */
+.admin-support-preview img{display:block;width:min(100%,var(--support-preview-size,147px));width:round(down,min(100%,260px),var(--support-preview-module,49px));max-width:100%;height:auto;aspect-ratio:1;object-fit:contain;image-rendering:pixelated;background:#fff;border:0;outline:1px solid var(--border);outline-offset:0;border-radius:0}
 .support-modal.support-dense .support-qr-frame{width:198px}
 .support-modal.support-dense .support-qr-frame img{width:var(--support-qr-desktop,196px)}
 @media(max-width:500px){
@@ -1830,9 +1832,69 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 .santa-progress{margin-bottom:24px;min-width:0;background:var(--surface-card);border-color:var(--border);box-shadow:none}.santa-progress .sp-summary h2{color:var(--ink)}.santa-progress .sp-mascot{min-width:0}.santa-progress .sp-step-head{flex-wrap:wrap;row-gap:4px}.santa-progress .sp-step-head strong{flex:1 1 min-content;min-width:min-content;overflow-wrap:normal;word-break:normal;hyphens:none}.santa-progress .sp-step.sp-unknown .sp-track{background:#eae3d8}.santa-progress .sp-step.sp-unknown .sp-track span{width:0!important}.santa-progress .sp-step.sp-unknown .sp-percent{color:var(--muted)}.santa-progress .sp-count{flex:none}.santa-progress .sp-mascot img{object-fit:contain;max-height:100%}.santa-progress .sp-summary{min-width:0}html[data-christmas] .santa-progress{background:var(--paper2);border-color:var(--border)}html[data-christmas] .santa-progress .sp-mascot{background:radial-gradient(ellipse at 42% 40%,#fff5e3,#f4e3d2 70%,#efddc9)}html[data-christmas] .santa-progress .sp-step-content{background:#f8f2eb;border-color:#ead8cb}html[data-christmas] .santa-progress .sp-step.sp-done .sp-step-content{background:#edf4e9;border-color:#dbe9d5}html[data-christmas] .santa-progress .sp-steps:before{border-color:#dcbfb5}@media(max-width:760px){.santa-progress{margin-bottom:14px}}
 .santa-progress .sp-step-icon svg{display:block}.santa-progress .sp-step-head strong{color:var(--ink)}.santa-my-progress{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px;align-items:center}.santa-my-progress[hidden]{display:none}.santa-my-progress .btn{min-height:44px;white-space:normal;text-align:center}.santa-my-progress .btn[aria-pressed=true]{background:#e5efdf;color:#345a37;border-color:#cddfc7}.santa-my-progress .btn[aria-disabled=true]{opacity:.6;cursor:default}.santa-my-progress .btn:focus-visible{outline-offset:3px}@media(max-width:760px){.santa-my-progress{margin-bottom:14px}.santa-my-progress .btn{flex:1 1 140px}}
 
-/* User-owned Santa board: actual nodes move; no duplicate panels or fixed heights. */
-.santa-board-toolbar{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:0 0 14px}.santa-board-toolbar .btn,.santa-board-card-tools .btn{min-height:44px;white-space:normal}.santa-board-actions,.santa-board-card-tools{display:flex;flex-wrap:wrap;gap:8px}.santa-board-toolbar [hidden],.santa-board-card-tools[hidden]{display:none!important}.santa-board-toolbar [data-board-hint]{flex-basis:100%;text-align:right}
-.santa-detail-layout[data-santa-board]{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:20px}.santa-detail-layout[data-santa-board]>[data-santa-block]{display:block;min-width:0;max-width:100%;margin:0!important;align-content:normal}.santa-detail-layout[data-santa-board]>[data-wide="true"]{grid-column:1/-1}.santa-detail-layout[data-santa-board] .santa-progress{margin:0}.santa-detail-layout[data-santa-board] .santa-my-progress{margin:8px 0 0}.santa-detail-layout[data-santa-board] .santa-my-progress[hidden]{display:none}.santa-board-card-tools{align-items:center;justify-content:space-between;margin:0 0 10px}.santa-board-handle{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.santa-board-width[aria-pressed="true"]{background:var(--paper2);border-color:var(--ink)}.is-board-editing>[data-santa-block]{outline:1px dashed var(--border);outline-offset:3px;border-radius:20px}.is-board-editing>[data-board-drag]{opacity:.64}.is-board-editing>[data-board-drop]{outline:2px solid var(--ink);outline-offset:4px}.santa-detail-layout[data-santa-board]>[data-santa-block="progress"][data-wide="false"]{container-type:inline-size;container-name:santa-progress-card}
-@media(max-width:900px){.santa-detail-layout[data-santa-board]{grid-template-columns:minmax(0,1fr);gap:14px}.santa-board-width{display:none!important}.santa-board-toolbar [data-board-hint]{text-align:left}}
-@container santa-progress-card (max-width:650px){.santa-progress{grid-template-columns:1fr;padding:10px;border-radius:22px;gap:0}.santa-progress .sp-mascot{padding:10px;min-height:156px;max-height:190px;border-radius:15px}.santa-progress .sp-mascot img{width:166px;max-width:100%;height:auto}.santa-progress .sp-summary{padding:17px 5px 6px}.santa-progress .sp-summary h2{font-size:23px;margin:0 0 12px 4px}.santa-progress .sp-steps{gap:7px}.santa-progress .sp-steps:before{left:16px}.santa-progress .sp-step{grid-template-columns:34px minmax(0,1fr);gap:7px}.santa-progress .sp-step-icon{width:34px;height:34px}.santa-progress .sp-step-icon svg{width:19px;height:19px}.santa-progress .sp-step-content{padding:9px 10px;border-radius:12px}.santa-progress .sp-step-head strong{font-size:14px}.santa-progress .sp-count b{font-size:17px}.santa-progress .sp-count{font-size:12px}.santa-progress .sp-step-sub{font-size:11px;margin:6px 0 0}.santa-progress .sp-track{height:4px}}
 .santa-progress .sp-participants .sp-step-content{background:var(--surface-card);border-color:var(--border)}
+
+/* Support editor: follows the public modal composition without navigating to a payment link. */
+.admin-support-editor{max-width:760px;margin-inline:auto;min-width:0}
+.admin-support-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px;align-items:start}
+.admin-support-qr-column,.admin-support-copy-column,.admin-support-controls{display:grid;gap:12px;min-width:0}
+.admin-support-qr-column .admin-support-preview{margin:0;min-width:0}
+.admin-support-qr-column [data-support-qr-empty]{min-height:110px;display:grid;place-items:center;text-align:center;border:1px dashed var(--border);border-radius:12px}
+.admin-support-qr-column [data-support-qr-empty][hidden]{display:none}
+.admin-support-mascot{width:min(100%,160px);height:auto;justify-self:center;object-fit:contain}
+.admin-support-editor :is(input,textarea){min-width:0;max-width:100%;width:100%}
+.admin-support-cta-preview{width:100%;min-height:49px;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+.admin-support-controls{border-top:1px solid var(--border);padding-top:16px}
+.support-modal :is(.support-copy h3,.support-copy p,.support-qr-label,.support-foot-left,.support-bank-link){overflow-wrap:anywhere}
+.support-modal :is(.support-copy h3,.support-copy p,.support-qr-label,.support-foot-left):empty{display:none}
+.support-modal :is(.support-copy p,.support-foot-left){white-space:pre-line}
+.admin-support-editor label{min-width:0}
+@media(max-width:600px){.admin-support-layout{grid-template-columns:1fr;gap:18px}}
+
+/* Pencil-style directional hint: normal flow, never covers the QR or a hit target. */
+.support-qr-hint{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;min-width:0;color:var(--muted);font-size:12px;line-height:1.35;text-align:center;overflow-wrap:anywhere}
+.support-qr-hint[hidden]{display:none!important}
+.support-qr-hint>span{min-width:0}
+.support-hint-arrow{display:block;width:52px;height:34px;flex:0 0 52px;color:#c5473c;pointer-events:none}
+.support-arrow-down{display:none}
+.support-modal .support-qr-hint{margin-top:-3px}
+.admin-support-editor .support-qr-hint{justify-content:center}
+@media(max-width:760px){.support-hint-arrow{width:37px;height:26px;flex-basis:37px}}
+@media(max-width:359px){.support-modal .support-arrow-diagonal{display:none}.support-modal .support-arrow-down{display:inline}}
+@media(max-width:500px){.support-modal.support-dense .support-arrow-diagonal{display:none}.support-modal.support-dense .support-arrow-down{display:inline}}
+@media(max-width:600px){.admin-support-editor .support-arrow-diagonal{display:none}.admin-support-editor .support-arrow-down{display:inline}}
+
+/* Desktop QR hint: bring the pencil arrow closer to the payment CTA. */
+@media(min-width:761px) and (min-height:461px){
+ .support-modal .support-qr-hint{justify-content:flex-end;gap:10px;padding-left:12px;margin-top:3px}
+ .support-modal .support-hint-arrow{width:64px;height:42px;flex-basis:64px;transform:translate(12px,16px)}
+}
+
+/* Two-column mobile: a hand-drawn diagonal arrow leads into the CTA's upper-left corner.
+   Keep the single-column variant above the CTA so it cannot leave the modal. */
+.support-modal .support-mobile-arrow{display:none}
+@media(max-width:760px){
+ .support-modal .support-qr-hint .support-hint-arrow{display:none}
+ /* Reserve space inside the shorter QR column, not above the whole footer. */
+ .support-modal.support-has-hint .support-footer-grid{padding-top:0}
+ .support-modal.support-has-hint .support-qr{padding-bottom:24px}
+ .support-modal .support-bank-link{position:relative;overflow:visible}
+ .support-modal.support-has-hint .support-bank-link{align-self:start}
+ .support-modal .support-bank-link>.support-mobile-arrow{display:block;position:absolute;bottom:calc(100% + 3px);left:-49px;transform:none;width:48px;height:48px;max-width:none;color:#c5473c;pointer-events:none;z-index:1}
+ .support-mobile-arrow .support-mobile-down{display:none}
+}
+@media(max-width:760px) and (max-height:460px){
+ .support-modal.support-has-hint .support-footer-grid{padding-top:44px}
+}
+@media(max-width:359px){
+ .support-modal.support-has-hint .support-qr{padding-bottom:0}
+ .support-modal.support-has-hint .support-footer-grid{padding-top:0;gap:30px}
+ .support-modal .support-bank-link>.support-mobile-arrow{bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:37px;height:26px}
+ .support-modal .support-mobile-diagonal{display:none}.support-modal .support-mobile-down{display:inline}
+}
+@media(max-width:500px){
+ .support-modal.support-dense.support-has-hint .support-qr{padding-bottom:0}
+ .support-modal.support-dense.support-has-hint .support-footer-grid{padding-top:0;gap:30px}
+ .support-modal.support-dense .support-bank-link>.support-mobile-arrow{bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:37px;height:26px}
+ .support-modal.support-dense .support-mobile-diagonal{display:none}.support-modal.support-dense .support-mobile-down{display:inline}
+}

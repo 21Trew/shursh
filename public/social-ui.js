@@ -154,7 +154,7 @@ async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
   '<div class="profile-actions"><button class="btn btn-soft btn-small" data-social-action="change-email">Изменить почту</button>'+
   '<button class="btn btn-soft btn-small" data-social-action="change-password">Изменить пароль</button></div></section>'+
   (window.shurshNavigation?.settingsMarkup()||'')+themeSettingsMarkup()+
-  ((supportConfig||supportManaged)?'<section class="panel profile-support" data-render-key="profile-support"'+(supportConfig?'':' hidden')+'><h2>сделать доброе дело</h2><p class="note">Если тебе здесь нравится, можешь поддержать проект</p><button class="btn btn-soft btn-small" type="button" data-action="support-project">'+ico('heart',18)+' Поддержать проект</button></section>':'')+
+  ((supportConfig||supportManaged)?'<section class="panel profile-support" data-render-key="profile-support"'+(supportConfig?'':' hidden')+'><h2>'+esc(supportCopy().title)+'</h2><p class="note">Если тебе здесь нравится, можешь поддержать проект</p><button class="btn btn-soft btn-small" type="button" data-action="support-project">'+ico('heart',18)+' Поддержать проект</button></section>':'')+
   socialSessionsMarkup(data)+
   '<section class="panel profile-notifications"><h2>Какие уведомления получать</h2><p class="note">Настрой события, которые появляются в колокольчике</p>'+
   '<form id="notification-settings-form" class="notification-settings-list">'+
@@ -552,34 +552,71 @@ async function socialAdminSupportPage(marker=lastRenderToken){
  if(marker!==lastRenderToken||epoch!==ownerSessionEpoch)return;
  shell('<main class="container page social-page admin-page"><div class="admin-section-back"><a href="/admin" data-nav="/admin" class="text-link">'+ico('back',18)+' Все разделы</a></div>'+
  '<div class="page-hero"><div><h1>Поддержка проекта</h1><p>Настройки действуют на обоих доменах без нового деплоя</p></div></div>'+
- '<section class="panel"><form class="form" id="admin-support-form">'+
- shurshCheckbox('enabled','Показывать поддержку пользователям',settings.enabled)+
+ '<section class="panel"><form class="form admin-support-editor" id="admin-support-form">'+
+ field('Заголовок модалки','copy_title','','text',normalizeSupportCopy(settings.copy).title,true,'maxlength="56"')+
+ '<div class="admin-support-layout"><div class="admin-support-qr-column"><div class="admin-support-preview" data-support-preview-result hidden></div>'+
+ '<p class="note" data-support-qr-empty>QR ещё не сформирован</p>'+
+ field('Ссылка QR','qr_url','Как у кнопки, если пусто','url',settings.qr_url||'',false,'maxlength="200" autocomplete="off"')+
+ '<button type="button" class="btn btn-soft" data-support-preview>'+ico('qr',20)+' Заменить / обновить QR</button>'+
+ field('Подпись QR','copy_qr_label','','text',normalizeSupportCopy(settings.copy).qr_label,false,'maxlength="48"')+
+ field('Вторая строка под QR','copy_qr_hint','','text',normalizeSupportCopy(settings.copy).qr_hint,false,'maxlength="48"')+
+ supportHintMarkup(normalizeSupportCopy(settings.copy).qr_hint)+
+ '<p class="note">QR формируется из этой ссылки. Если поле пустое, используется ссылка кнопки.</p></div>'+
+ '<div class="admin-support-copy-column"><img class="admin-support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086">'+
+ field('Подзаголовок','copy_heading','','text',normalizeSupportCopy(settings.copy).heading,false,'maxlength="56"')+
+ '<label>Описание<textarea name="copy_description" maxlength="180" rows="3">'+esc(normalizeSupportCopy(settings.copy).description)+'</textarea></label>'+
+ field('Примечание','copy_sum_note','','text',normalizeSupportCopy(settings.copy).sum_note,false,'maxlength="72"')+
+ field('Текст кнопки','copy_button','','text',normalizeSupportCopy(settings.copy).button,true,'maxlength="32"')+
+ '<div class="btn btn-dark admin-support-cta-preview" aria-hidden="true"><span data-support-button-label>'+esc(normalizeSupportCopy(settings.copy).button)+'</span>'+ico('heart',18)+'</div>'+
+ field('Ссылка кнопки','url','https://...','url',settings.url,false,'maxlength="200" autocomplete="off"')+
+ '</div></div>'+
+ '<label>Нижняя подпись<textarea name="copy_footer" maxlength="120" rows="2">'+esc(normalizeSupportCopy(settings.copy).footer)+'</textarea></label>'+
+ '<div class="admin-support-controls">'+
  field('Банк или сервис','provider','Сбер, ВТБ или другой сервис','text',settings.provider,false,'maxlength="60"')+
- field('Публичная ссылка','url','https://...','url',settings.url,false,'maxlength="200" autocomplete="off"')+
- '<p class="note">QR формируется автоматически из ссылки. Проверь реквизиты и получателя на стороне банка. Некоторые ссылки содержат телефон или другие личные данные</p>'+
- '<button type="button" class="btn btn-soft" data-support-preview>'+ico('qr',20)+' Предпросмотр QR</button><div class="admin-support-preview" data-support-preview-result hidden></div>'+
- shurshCheckbox('confirmed_public','Подтверждаю правильность получателя и публичность ссылки',false)+
+ shurshCheckbox('enabled','Показывать поддержку пользователям',settings.enabled)+
+ '<p class="note">Проверь получателя и реквизиты для обеих ссылок. Они доступны пользователям публично.</p></div>'+
+ shurshCheckbox('confirmed_public','Подтверждаю правильность получателя и публичность обеих ссылок',false)+
  field('Текущий пароль','current_password','','password','',true,'autocomplete="current-password" maxlength="200"')+
  '<div class="form-actions"><button type="submit" class="btn btn-dark">Сохранить настройки</button></div></form></section></main>');
  const form=document.getElementById('admin-support-form'),preview=form.querySelector('[data-support-preview]'),output=form.querySelector('[data-support-preview-result]'),save=form.querySelector('[type=submit]');
  let previewSequence=0;
  const stillCurrent=()=>form.isConnected&&marker===lastRenderToken&&epoch===ownerSessionEpoch&&currentUser?.is_admin;
- form.elements.url.addEventListener('input',()=>{previewSequence++;output.hidden=true;output.replaceChildren();});
- preview.addEventListener('click',async()=>{
-  const sequence=++previewSequence,url=form.elements.url.value.trim();preview.disabled=true;
+ const empty=form.querySelector('[data-support-qr-empty]');
+ const qrSource=()=>form.elements.qr_url.value.trim()||form.elements.url.value.trim();
+ const clearPreview=()=>{output.hidden=true;output.replaceChildren();empty.hidden=false;};
+ const invalidatePreview=()=>{previewSequence++;preview.disabled=false;clearPreview();};
+ form.elements.qr_url.addEventListener('input',invalidatePreview);
+ form.elements.url.addEventListener('input',()=>{if(!form.elements.qr_url.value.trim())invalidatePreview();});
+ form.elements.copy_button.addEventListener('input',()=>{form.querySelector('[data-support-button-label]').textContent=form.elements.copy_button.value;});
+ form.elements.copy_qr_hint.addEventListener('input',()=>{
+  const text=form.elements.copy_qr_hint.value.trim(),hint=form.querySelector('.support-qr-hint');
+  hint.hidden=!text;hint.querySelector('[data-support-hint-text]').textContent=text;
+ });
+ async function renderPreview(){
+  const url=qrSource();if(!url||preview.disabled)return;
+  const sequence=++previewSequence;preview.disabled=true;clearPreview();
+  const current=()=>stillCurrent()&&sequence===previewSequence&&url===qrSource();
   try{
    const data=await api('/api/admin/support/preview',{method:'POST',body:{url}});
-   if(!stillCurrent()||sequence!==previewSequence)return;
-   if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data.image||''))throw new Error('QR недоступен');
+   if(!current())return;
+   const modules=data.modules;
+   if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data.image||'')||!Number.isInteger(modules)||modules<49||modules>69)throw new Error('QR недоступен');
    const img=document.createElement('img');img.src=data.image;img.alt='QR-код для проверки';
+   img.style.setProperty('--support-preview-module',modules+'px');
+   img.style.setProperty('--support-preview-size',(modules*3)+'px');
+   await img.decode();
+   if(!current())return;
+   if(img.naturalWidth!==modules*12||img.naturalHeight!==modules*12)throw new Error('QR недоступен');
    const host=document.createElement('p');host.className='note';host.textContent='Домен: '+data.host;
-   output.replaceChildren(img,host);output.hidden=false;
-  }catch(error){if(stillCurrent()&&sequence===previewSequence)notice(error.message,true);}
-  finally{if(form.isConnected)preview.disabled=false;}
- });
+   output.replaceChildren(img,host);output.hidden=false;empty.hidden=true;
+  }catch(error){if(current())notice(error.message,true);}
+  finally{if(current())preview.disabled=false;}
+ }
+ preview.addEventListener('click',()=>void renderPreview());
+ if(qrSource())void renderPreview();
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(save.disabled)return;save.disabled=true;
-  const payload={enabled:form.elements.enabled.checked,provider:form.elements.provider.value.trim(),url:form.elements.url.value.trim(),revision:settings.revision,current_password:form.elements.current_password.value,confirmed_public:form.elements.confirmed_public.checked};
+  const payload={enabled:form.elements.enabled.checked,provider:form.elements.provider.value.trim(),url:form.elements.url.value.trim(),qr_url:form.elements.qr_url.value.trim(),copy:Object.fromEntries(Object.keys(supportCopyDefaults).map(key=>[key,form.elements['copy_'+key].value.trim()])),revision:settings.revision,current_password:form.elements.current_password.value,confirmed_public:form.elements.confirmed_public.checked};
   try{
    const result=await api('/api/admin/support',{method:'PATCH',body:payload});
    settings=result.settings;

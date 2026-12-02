@@ -346,7 +346,7 @@ def test_pr4_santa_illustration_and_panels(browser_http):
             ).click()
             expect(page).to_have_url(re.compile(r"/santa/\d+$"))
             expect(page.locator("#game-chat")).to_be_visible()
-            cards = page.locator("[data-santa-board] > .panel")
+            cards = page.locator(".santa-detail-layout > div:first-child > .panel")
             assert cards.count() >= 2
             first = cards.nth(0).bounding_box()
             second = cards.nth(1).bounding_box()
@@ -3864,56 +3864,37 @@ def test_photo_fallback_and_adaptive_santa_layout(browser_https,engine):
             page.evaluate("""()=>{modal({title:'Фото',content:'<div class="file-picker"><input type="file" name="image"></div>'});}""")
             expect(page.locator('.localized-file-button')).to_have_text('Выбери файл')
             page.keyboard.press('Escape')
-            page.evaluate("""()=>{const main=document.querySelector('main');main.innerHTML='<div data-santa-block="progress">Прогресс</div><div class="santa-detail-layout"><div><div class="panel" data-santa-block="participants">Участники</div></div><div><div class="panel" data-santa-block="event">Событие</div></div></div><section class="panel" id="game-chat" data-santa-block="chat"><input value="черновик"></section>';setupSantaBoard({event:{id:123456},currentUserId:'fixture'});}""")
-            expect(page.locator('[data-santa-board]>#game-chat')).to_have_count(1)
-            expect(page.locator('[data-board-handle="chat"]')).to_be_hidden()
-            page.locator('[data-board-edit]').click()
-            expect(page.locator('[data-board-handle="chat"]')).to_be_visible()
-            page.locator('[data-board-handle="chat"]').press('Home')
-            expect(page.locator('[data-santa-board]>[data-santa-block]').first).to_have_attribute('data-santa-block','chat')
-            page.locator('[data-board-save]').click()
+            page.evaluate("""()=>{
+                const main=document.querySelector('main');
+                main.innerHTML='<div class="santa-detail-layout" style="width:100%"><div><div class="panel" style="height:120px" data-santa-block="participants">Участники</div></div><div><div class="panel" style="height:620px" data-santa-block="event">Событие</div></div></div><section class="panel" id="game-chat" data-santa-block="chat"><input value="черновик"></section>';
+                localStorage.setItem('shursh-santa-layout-v1:u:fixture:123456',JSON.stringify({order:['chat','event','participants'],wide:['event']}));
+                window.__fixedChatNode=document.querySelector('#game-chat input');
+                setupSantaChatLayout();
+            }""")
+            grid=page.locator('.santa-detail-layout')
+            expect(grid.locator(':scope > div')).to_have_count(2)
+            expect(grid.locator(':scope > div:first-child > #game-chat')).to_have_count(1)
+            assert grid.evaluate("""el=>{const [l,r]=el.children;return Math.abs(l.clientWidth/r.clientWidth-1.35/.85)<.02}""")
+            expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,[data-santa-board]')).to_have_count(0)
+            chat=page.locator('#game-chat input')
+            chat.focus()
             page.set_viewport_size({'width':390,'height':844})
-            expect(page.locator('[data-santa-board]>#game-chat')).to_have_count(1)
-            expect(page.locator('#game-chat input')).to_have_value('черновик')
-            if engine=='chromium':
-                # Native touch input on the existing isolated board fixture.
-                page.set_viewport_size({'width':390,'height':1000})
-                page.locator('[data-board-edit]').click()
-                page.evaluate("""()=>{window.__boardTouchNode=document.querySelector('#game-chat input');
-                  window.__boardTouchTypes=[];
-                  document.addEventListener('pointerdown',e=>window.__boardTouchTypes.push(e.pointerType),true);
-                }""")
-                source=page.locator('[data-board-handle="event"]')
-                target=page.locator('[data-santa-block="participants"]')
-                target.evaluate("""async el=>{
-                  for(let i=0;i<3;i++){
-                    const bottom=document.querySelector('.site-header').getBoundingClientRect().bottom;
-                    scrollTo({top:Math.max(0,scrollY+el.getBoundingClientRect().top-bottom-20),behavior:'instant'});
-                    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-                  }
-                }""")
-                a=source.bounding_box();b=target.bounding_box()
-                assert a and b
-                x=a['x']+a['width']/2;y=a['y']+a['height']/2
-                tx=b['x']+b['width']/2;ty=b['y']+b['height']/2
-                assert page.evaluate("""([x,y,tx,ty])=>document.elementFromPoint(x,y)?.closest('[data-board-handle="event"]')&&document.elementFromPoint(tx,ty)?.closest('[data-santa-block="participants"]')!==null""",[x,y,tx,ty])
-                client=page.context.new_cdp_session(page)
-                try:
-                    client.send('Emulation.setTouchEmulationEnabled',{'enabled':True,'maxTouchPoints':1})
-                    client.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
-                    for i in range(1,13):
-                        client.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+(tx-x)*i/12,'y':y+(ty-y)*i/12}]})
-                    client.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
-                    page.wait_for_function("""()=>{const ids=[...document.querySelectorAll('[data-santa-board]>[data-santa-block]')].map(n=>n.dataset.santaBlock);
-                      return ids.indexOf('event')<ids.indexOf('participants');}""")
-                    assert page.evaluate("window.__boardTouchTypes.includes('touch')&&window.__boardTouchNode===document.querySelector('#game-chat input')")
-                    expect(page.locator('#game-chat input')).to_have_value('черновик')
-                finally:
-                    client.send('Emulation.setTouchEmulationEnabled',{'enabled':False})
-                    client.detach()
-                page.locator('[data-board-cancel]').click()
-                expect(page.locator('[data-santa-board]>[data-santa-block]').first).to_have_attribute('data-santa-block','chat')
-                expect(page.locator('#game-chat input')).to_have_value('черновик')
+            page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+            expect(grid.locator(':scope > div:first-child > #game-chat')).to_have_count(1)
+            expect(chat).to_be_focused()
+            chat.evaluate("el=>el.blur()")
+            expect(page.locator('.santa-detail-layout + #game-chat')).to_have_count(1)
+            expect(chat).to_have_value('черновик')
+            assert page.evaluate("window.__fixedChatNode===document.querySelector('#game-chat input')")
+            for width,height in ((320,568),(390,844),(760,900),(761,900),(1440,900)):
+                page.set_viewport_size({'width':width,'height':height})
+                page.wait_for_function("([w,h])=>innerWidth===w&&innerHeight===h",arg=[width,height])
+                page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                assert grid.evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==(2 if width>760 else 1)
+                assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+                assert page.evaluate("window.__fixedChatNode===document.querySelector('#game-chat input')")
+            expect(grid.locator(':scope > div:first-child > #game-chat')).to_have_count(1)
+            page.evaluate("localStorage.removeItem('shursh-santa-layout-v1:u:fixture:123456')")
         finally:
             browser.close()
 
@@ -4799,8 +4780,20 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.emulate_media(reduced_motion='reduce')
                         assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
                         page.emulate_media(reduced_motion='no-preference')
-                        page.locator('[data-social-action=edit-profile]').click()
-                        expect(page.locator('.modal')).to_be_visible()
+                        edit=page.locator('[data-social-action=edit-profile]')
+                        page.evaluate("""()=>{
+                            window.__winterEditTrace=[];
+                            const note=e=>{if(window.__winterEditTrace.length<24)window.__winterEditTrace.push({type:e.type,target:e.target.closest?.('[data-social-action]')?.dataset.socialAction||e.target.tagName,scroll:scrollY});};
+                            for(const type of ['pointerdown','pointerup','click'])document.addEventListener(type,note,true);
+                        }""")
+                        edit.click()
+                        try:
+                            expect(page.locator('.modal')).to_be_visible()
+                        except AssertionError:
+                            page.screenshot(path=str(out/f'{engine}-{width}-profile-modal-failure.png'),animations='disabled')
+                            diagnostic=edit.evaluate("""el=>{const r=el.getBoundingClientRect();return {trace:window.__winterEditTrace,scroll:scrollY,rect:[r.x,r.y,r.width,r.height],hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.outerHTML.slice(0,300),toast:document.querySelector('#toast-root')?.textContent,disabled:el.disabled}}""")
+                            print('WINTER_PROFILE_MODAL_FAILURE',diagnostic,'pageErrors',errors,flush=True)
+                            raise
                         assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
                         modal_rail=decoration_rail('#modal-root .modal-fixed-header','::before')
                         assert modal_rail['valid'] and modal_rail['overlaps']==0 and modal_rail['pointer']=='none',modal_rail
@@ -5252,7 +5245,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
         state=call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':state['revision']}).json['theme']
     if state['active']!='winter':
         state=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':state['revision']}).json['theme']
-    sizes=((1440,900),(1024,768),(768,1024),(760,600),(430,932),(390,844),(360,640),(320,568),(844,390))
+    sizes=((1440,900),(1024,768),(768,1024),(760,600),(761,600),(760,600),(761,460),(761,461),(430,932),(390,844),(360,640),(320,568),(844,390))
     out=OUTPUT/'voluntary-support'/('sber' if 'sberbank.ru' in url else 'paymo');out.mkdir(parents=True,exist_ok=True)
     try:
         with sync_playwright() as play:
@@ -5302,6 +5295,9 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                         expect(dialog.locator('.support-bank-link')).to_have_attribute('rel','noopener noreferrer')
                         assert 'Через Сбер или Т-Банк' not in dialog.inner_text()
                         assert not dialog.locator('input').count()
+                        expect(dialog.locator('.support-qr-hint')).to_have_text('или нажми кнопку')
+                        expect(dialog.locator('.support-hint-arrow')).to_be_visible()
+                        expect(dialog.locator('.support-hint-arrow')).to_have_attribute('aria-hidden','true')
                         expect(dialog.locator('.modal-close')).to_be_focused()
                         page.keyboard.press('Shift+Tab')
                         expect(dialog.locator('.support-bank-link')).to_be_focused()
@@ -5310,26 +5306,75 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                         page.evaluate("document.fonts.ready")
                         for width,height in sizes:
                             page.set_viewport_size({'width':width,'height':height})
-                            page.evaluate("()=>Promise.all([...document.querySelectorAll('.support-modal img')].map(i=>i.decode()))")
+                            # Resize is asynchronous in the browser. Wait for the viewport and
+                            # media queries, not for the asserted arrow size (which must stay strict).
+                            page.wait_for_function("""([w,h])=>innerWidth===w&&innerHeight===h
+                                &&matchMedia('(max-width:760px)').matches===(w<=760)
+                                &&matchMedia('(min-width:761px) and (min-height:461px)').matches===(w>=761&&h>=461)""",arg=[width,height])
+                            page.evaluate("""async()=>{
+                                await Promise.all([...document.querySelectorAll('.support-modal img')].map(i=>i.decode()));
+                                await document.fonts.ready;
+                                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                            }""")
                             layout=dialog.evaluate("""d=>{
                                 const r=e=>{const b=e.getBoundingClientRect();return [b.x,b.y,b.right,b.bottom,b.width,b.height]};
                                 const q=s=>d.querySelector(s), b=q('.modal-scroll-area');
                                 b.scrollTop=0;
-                                return {d:r(d),h:r(q('.modal-fixed-header')),b:r(b),f:r(q('.modal-fixed-footer')),
+                                const br=r(b),visible=e=>{const x=r(e);return [Math.max(x[0],br[0]),Math.max(x[1],br[1]),Math.min(x[2],br[2]),Math.min(x[3],br[3])]};
+                                return {d:r(d),h:r(q('.modal-fixed-header')),b:br,f:r(q('.modal-fixed-footer')),
+                                visibleContent:[...d.querySelectorAll('.support-qr-frame,.support-qr-label,.support-qr-hint>span,.support-copy h3,.support-copy p,.support-mascot')].map(visible),
+                                footerPadding:parseFloat(getComputedStyle(q('.support-footer-grid')).paddingTop),
                                 c:r(q('.support-bank-link')),overflow:b.scrollWidth-b.clientWidth,
                                 cols:getComputedStyle(q('.support-grid')).gridTemplateColumns.split(' ').length,
-                                qr:q('.support-qr-frame img').naturalWidth,mascot:q('.support-mascot').naturalWidth};
+                                qr:q('.support-qr-frame img').naturalWidth,mascot:q('.support-mascot').naturalWidth,
+                                hint:r(q('.support-qr-hint')),arrow:r(q(matchMedia('(max-width:760px)').matches?'.support-mobile-arrow':'.support-hint-arrow')),label:r(q('.support-qr-label')),
+                                foot:r(q('.support-foot-left')),qrbox:r(q('.support-qr-frame')),
+                                arrowCount:[...d.querySelectorAll('.support-hint-arrow,.support-mobile-arrow')].filter(e=>e.getClientRects().length).length,
+                                pointer:getComputedStyle(q(matchMedia('(max-width:760px)').matches?'.support-mobile-arrow':'.support-hint-arrow')).pointerEvents,
+                                viewport:[innerWidth,innerHeight],mobile:matchMedia('(max-width:760px)').matches,
+                                desktop:matchMedia('(min-width:761px) and (min-height:461px)').matches,
+                                down:matchMedia('(max-width:760px)').matches?getComputedStyle(q('.support-mobile-down')).display!=='none':getComputedStyle(q('.support-arrow-down')).display!=='none',
+                                diagonal:getComputedStyle(q('.support-mobile-diagonal')).display!=='none'};
                             }""")
                             assert layout['overflow']<=1 and layout['d'][0]>=-1 and layout['d'][2]<=width+1,layout
                             assert layout['d'][1]>=-1 and layout['d'][3]<=height+1,layout
                             assert layout['h'][3]<=layout['b'][1]+1 and layout['b'][3]<=layout['f'][1]+1,layout
                             assert layout['c'][5]>=44 and layout['c'][3]<=layout['d'][3]+1,layout
                             assert layout['cols']==(1 if width<=359 else 2) and layout['qr']==588 and layout['mascot']==1448,layout
+                            assert layout['label'][3]<=layout['hint'][1]+1 and layout['arrow'][4]>0 and layout['arrow'][5]>0,layout
+                            assert layout['pointer']=='none' and layout['arrowCount']==1,layout
+                            if width<=760:
+                                a,c,f,foot=layout['arrow'],layout['c'],layout['f'],layout['foot']
+                                assert a[3]<=c[1]+1,layout
+                                if layout['cols']==2:
+                                    assert layout['diagonal'] and not layout['down'],layout
+                                    assert 0<=c[0]-a[2]<=2 and 2<=c[1]-a[3]<=4,layout
+                                    assert f[1]-a[1]<=51 and a[3]>f[1],layout
+                                    if height>460:
+                                        assert layout['footerPadding']==0,layout
+                                else:
+                                    assert layout['down'] and not layout['diagonal'],layout
+                                    assert f[1]<=a[1]+1 and c[1]-a[3]<=4,layout
+                                    assert c[0]<=a[0] and a[2]<=c[2],layout
+                                    assert abs((a[0]+a[2])-(c[0]+c[2]))<=2,layout
+                                for box in (foot,c,*layout['visibleContent']):
+                                    assert min(a[2],box[2])-max(a[0],box[0])<=1 or min(a[3],box[3])-max(a[1],box[1])<=1,layout
+                            else:
+                                assert not layout['down'],layout
+                            assert layout['viewport']==[width,height],layout
+                            assert layout['mobile']==(width<=760) and layout['desktop']==(width>=761 and height>=461),layout
+                            if width>=761 and height>=461:
+                                assert layout['arrow'][4:]==[64,42],layout
+                            elif width<=760:
+                                assert layout['arrow'][4:]==([48,48] if layout['cols']==2 else [37,26]),layout
+                            else:
+                                assert layout['arrow'][4:]==[52,34],layout
+                            assert layout['arrow'][0]>=layout['d'][0] and layout['arrow'][2]<=layout['d'][2]+1,layout
                             frame=dialog.locator('.support-qr-frame')
                             frame.scroll_into_view_if_needed()
                             with Image.open(BytesIO(frame.screenshot(animations='disabled'))) as image:
                                 assert any(code.text==url for code in zxingcpp.read_barcodes(image)),(engine,theme,width,height)
-                            if width in (1440,390,320):
+                            if width in (1440,430,390,360,320):
                                 page.screenshot(path=str(out/f'{engine}-{theme}-{width}.png'),animations='disabled')
                         page.set_viewport_size({'width':390,'height':844})
                         page.evaluate("""()=>{window.__supportHref=null;document.querySelector('.support-bank-link').addEventListener('click',e=>{e.preventDefault();window.__supportHref=e.currentTarget.href},{once:true});}""")
@@ -5368,6 +5413,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
 def test_managed_support_admin_preview_save_and_disable(browser_https,application,engine,monkeypatch):
     from cloud import db
     from io import BytesIO
+    from base64 import b64decode
     from PIL import Image
     import zxingcpp
     monkeypatch.setenv('SHURSH_SUPPORT_MANAGED','1')
@@ -5406,10 +5452,25 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 form.locator('[name=url]').fill(url)
                 form.locator('[data-support-preview]').click()
                 img=form.locator('[data-support-preview-result] img')
-                expect(img).to_be_visible()
-                page.evaluate("()=>document.querySelector('[data-support-preview-result] img').decode()")
-                with Image.open(BytesIO(img.screenshot(animations='disabled'))) as image:
-                    assert any(code.text==url for code in zxingcpp.read_barcodes(image))
+                def check_preview(expected,tag):
+                    expect(img).to_be_visible()
+                    expect(form.locator('[data-support-preview]')).to_be_enabled()
+                    img.evaluate("async e=>{await e.decode();await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
+                    src=img.get_attribute('src')
+                    assert src.startswith('data:image/png;base64,')
+                    raw=b64decode(src.split(',',1)[1],validate=True)
+                    with Image.open(BytesIO(raw)) as image:
+                        assert any(code.text==expected for code in zxingcpp.read_barcodes(image)),(engine,tag,'source PNG')
+                        assert image.width==image.height and image.width%12==0
+                        modules=image.width//12
+                    geometry=img.evaluate("""e=>({width:e.clientWidth,height:e.clientHeight,natural:e.naturalWidth,css:getComputedStyle(e).imageRendering})""")
+                    assert geometry['natural']==modules*12 and geometry['width']==geometry['height'] and geometry['width']%modules==0 and geometry['width']>=3*modules,(engine,tag,geometry,modules)
+                    out=OUTPUT/'managed-support';out.mkdir(parents=True,exist_ok=True)
+                    rendered=img.screenshot(path=str(out/f'{engine}-preview-{tag}.png'),animations='disabled')
+                    with Image.open(BytesIO(rendered)) as image:
+                        assert any(code.text==expected for code in zxingcpp.read_barcodes(image)),(engine,tag,'rendered PNG',geometry)
+                    return src
+                check_preview(url,'initial-390')
                 form.locator('[name=enabled]').check(force=True)
                 form.locator('[name=confirmed_public]').check(force=True)
                 form.locator('[name=current_password]').fill('valid-password')
@@ -5482,6 +5543,61 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 dialog.locator('.modal-close').click()
                 expect(dialog).to_have_count(0)
                 page.evaluate("nav('/admin/support')")
+                expect(form.locator('[name=enabled]')).to_be_checked()
+                separate_qr='https://qr.example.org/another'
+                previous_src=check_preview(url,'before-edit')
+                form.locator('[name=qr_url]').fill(separate_qr)
+                expect(img).to_have_count(0)
+                form.locator('[name=copy_title]').fill('Помочь проекту')
+                form.locator('[name=copy_heading]').fill('Новый заголовок')
+                form.locator('[name=copy_description]').fill('Текст <b>без HTML</b>')
+                form.locator('[name=copy_button]').fill('Перевести')
+                expect(form.locator('[data-support-button-label]')).to_have_text('Перевести')
+                form.locator('[name=copy_qr_label]').fill('Новый QR')
+                expect(form.locator('[name=copy_qr_hint]')).to_have_value('или нажми кнопку')
+                form.locator('[name=copy_qr_hint]').fill('')
+                expect(form.locator('.support-qr-hint')).to_be_hidden()
+                form.locator('[name=copy_qr_hint]').fill('Или выбери кнопку')
+                expect(form.locator('.support-qr-hint')).to_have_text('Или выбери кнопку')
+                form.locator('[name=copy_sum_note]').fill('Новое примечание')
+                form.locator('[name=copy_footer]').fill('Спасибо!')
+                expect(form.locator('[data-support-preview]')).to_be_enabled()
+                form.locator('[data-support-preview]').click()
+                assert check_preview(separate_qr,'changed-390')!=previous_src
+                for width,height in ((1440,900),(390,844),(320,568)):
+                    page.set_viewport_size({'width':width,'height':height})
+                    page.wait_for_function("([w,h])=>innerWidth===w&&innerHeight===h",arg=[width,height])
+                    check_preview(separate_qr,f'changed-{width}')
+                    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+                    cols=form.locator('.admin-support-layout').evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")
+                    assert cols==(2 if width>600 else 1)
+                    page.screenshot(path=str(out/f'{engine}-editor-{width}.png'),animations='disabled')
+                form.locator('[name=confirmed_public]').check(force=True)
+                form.locator('[name=current_password]').fill('valid-password')
+                form.locator('[type=submit]').click()
+                expect(form.locator('[name=current_password]')).to_have_value('')
+                footer.scroll_into_view_if_needed()
+                footer.click()
+                expect(dialog).to_have_attribute('aria-label','Помочь проекту')
+                expect(dialog.locator('.support-copy h3')).to_have_text('Новый заголовок')
+                expect(dialog.locator('.support-copy p').first).to_have_text('Текст <b>без HTML</b>')
+                expect(dialog.locator('.support-copy b')).to_have_count(0)
+                expect(dialog.locator('.support-bank-link')).to_have_text('Перевести')
+                expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
+                expect(dialog.locator('.support-qr-label')).to_have_text('Новый QR')
+                expect(dialog.locator('.support-qr-hint')).to_have_text('Или выбери кнопку')
+                expect(dialog.locator('.support-mobile-arrow')).to_be_visible()
+                expect(dialog.locator('.support-hint-arrow')).to_be_hidden()
+                expect(dialog.locator('.support-foot-left')).to_have_text('Спасибо!')
+                page.evaluate("()=>document.querySelector('.support-qr-frame img').decode()")
+                with Image.open(BytesIO(dialog.locator('.support-qr-frame').screenshot(animations='disabled'))) as image:
+                    assert any(code.text==separate_qr for code in zxingcpp.read_barcodes(image))
+                dialog.locator('.modal-close').click()
+                expect(dialog).to_have_count(0)
+                page.reload()
+                expect(form.locator('[name=qr_url]')).to_have_value(separate_qr)
+                expect(form.locator('[name=copy_button]')).to_have_value('Перевести')
+                expect(form.locator('[name=copy_qr_hint]')).to_have_value('Или выбери кнопку')
                 expect(form.locator('[name=enabled]')).to_be_checked()
                 form.locator('[name=enabled]').uncheck(force=True)
                 form.locator('[name=confirmed_public]').check(force=True)
@@ -5692,8 +5808,8 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
 
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
-def test_santa_board_edit_and_all_viewers(browser_https,application,engine):
-    """Real owner/member/guest routes, fallback recovery, and user-owned responsive layout."""
+def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
+    """Real owner/member/guest routes, fallback recovery and fixed responsive layout."""
     from test_cloud import call,login
     from uuid import uuid4
     owner=login(application)
@@ -5706,6 +5822,49 @@ def test_santa_board_edit_and_all_viewers(browser_https,application,engine):
     call(member,'PATCH',f'/api/member/{eid}/preferences',{'wanted':'','unwanted':'Сладкое'})
     out=OUTPUT/'santa-board';out.mkdir(parents=True,exist_ok=True)
     records=[]
+    viewer_states={}
+    def expected_columns(role,status):
+        right=['event']
+        if role=='owner' and status=='open':right.append('exclusions')
+        if status!='open':right.append('memory')
+        right.append('recipient')
+        if role=='guest':right.append('link')
+        return [['participants','wishes'],right]
+    def columns(grid):
+        return grid.evaluate("""el=>[...el.children].map(c=>[...c.children].filter(n=>n.dataset.santaBlock&&n.dataset.santaBlock!=='chat').map(n=>n.dataset.santaBlock))""")
+    def check_structure(page,grid,role,status):
+        expect(grid.locator(':scope > div')).to_have_count(2)
+        assert columns(grid)==expected_columns(role,status),(role,status,columns(grid))
+        expect(page.locator('[data-santa-board],[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,.santa-board-card-tools')).to_have_count(0)
+        expect(page.locator('[data-santa-progress]')).to_have_count(1)
+        expect(grid.locator('[data-santa-progress]')).to_have_count(0)
+        assert grid.evaluate("""el=>el.previousElementSibling.matches('[data-santa-progress-controls]')&&el.previousElementSibling.previousElementSibling.matches('[data-santa-progress]')""")
+        expect(page.locator('#game-chat')).to_have_count(1)
+        assert grid.evaluate("""el=>{const chat=document.querySelector('#game-chat');return chat.parentElement===el.firstElementChild||chat===el.nextElementSibling}""")
+    def measure(page,grid,width,height,role,phase):
+        page.set_viewport_size({'width':width,'height':height})
+        page.wait_for_function("([w,h])=>innerWidth===w&&innerHeight===h",arg=[width,height])
+        page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
+        geometry=grid.evaluate("""el=>{
+          const [left,right]=el.children;
+          const panels=[...el.querySelectorAll(':scope > div > [data-santa-block]')];
+          const chat=document.querySelector('#game-chat');if(!panels.includes(chat))panels.push(chat);
+          panels.push(document.querySelector('[data-santa-progress]'));
+          const r=panels.map(n=>n.getBoundingClientRect()),l=left.getBoundingClientRect(),rr=right.getBoundingClientRect();
+          return {overflow:document.documentElement.scrollWidth-innerWidth,
+            overlap:r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)),
+            columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,
+            ratio:l.width/rr.width,left:[l.x,l.y,l.right,l.bottom],right:[rr.x,rr.y,rr.right,rr.bottom]};
+        }""")
+        assert geometry['overflow']<=2 and not geometry['overlap'],(role,phase,width,geometry)
+        assert geometry['columns']==(1 if width<=760 else 2),geometry
+        if width>760:
+            assert abs(geometry['ratio']-1.35/.85)<.02,geometry
+            assert abs(geometry['left'][1]-geometry['right'][1])<=1,geometry
+        else:
+            assert geometry['left'][3]<=geometry['right'][1]+1,geometry
+        check_structure(page,grid,role,phase)
+        records.append({'role':role,'phase':phase,'width':width,**geometry})
     try:
         with sync_playwright() as play:
             browser=getattr(play,engine).launch(headless=True)
@@ -5741,79 +5900,68 @@ def test_santa_board_edit_and_all_viewers(browser_https,application,engine):
                         expect(card.locator('[data-render-key="progress-wishes"] .sp-count')).to_have_text('1/3',timeout=30000)
                         expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Указали предпочтения')
                         expect(card.locator('.sp-track')).to_have_count(4)
-                        expect(page.locator('[data-board-handle="participants"]')).to_be_hidden()
-                        grid=page.locator('[data-santa-board]')
-                        order=lambda: grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')
-                        original=order()
-                        assert original[0]=='progress'
-                        if role=='owner':
-                            chat=page.locator('#game-chat-input')
-                            chat.fill('Несохранённый черновик')
-                            page.evaluate("window.__boardRefs=[document.querySelector('[data-santa-progress]'),document.querySelector('#game-chat-input'),document.querySelector('[data-santa-roster]')]")
-                            page.locator('[data-board-edit]').click()
-                            # Native mouse drag between the two adjacent desktop cards.
-                            handle=page.locator('[data-board-handle="event"]')
-                            target=grid.locator('[data-santa-block="participants"] h2')
-                            handle.evaluate("""async el=>{
-                              for(let i=0;i<3;i++){
-                                const bottom=document.querySelector('.site-header').getBoundingClientRect().bottom;
-                                scrollTo({top:Math.max(0,scrollY+el.getBoundingClientRect().top-bottom-20),behavior:'instant'});
-                                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-                              }
-                            }""")
-                            source_box=handle.bounding_box();target_box=target.bounding_box()
-                            assert source_box and target_box
-                            x=source_box['x']+source_box['width']/2;y=source_box['y']+source_box['height']/2
-                            tx=target_box['x']+target_box['width']/2;ty=target_box['y']+target_box['height']/2
-                            assert page.evaluate("""([x,y,tx,ty])=>document.elementFromPoint(x,y)?.closest('[data-board-handle="event"]')&&document.elementFromPoint(tx,ty)?.closest('[data-santa-block="participants"]')!==null""",[x,y,tx,ty])
-                            page.mouse.move(x,y);page.mouse.down()
-                            page.mouse.move(tx,ty,steps=12);page.mouse.up()
-                            expect(grid.locator(':scope > [data-santa-block]').nth(original.index('participants'))).to_have_attribute('data-santa-block','event')
+                        grid=page.locator('.santa-detail-layout')
+                        expect(grid).to_be_visible()
+                        check_structure(page,grid,role,'open')
+                        expect(grid.locator('[data-santa-block="memory"]')).to_have_count(0)
+                        # Previously saved custom order/width must not affect any viewer.
+                        page.evaluate("""()=>{
+                            const state=activeGameContext,identity=state.currentUserId?'u:'+state.currentUserId:'g:'+state.memberId;
+                            localStorage.setItem('shursh-santa-layout-v1:'+identity+':'+state.event.id,JSON.stringify({order:['chat','event','wishes','progress','participants'],wide:['event','participants']}));
+                        }""")
+                        page.reload()
+                        expect(grid).to_be_visible()
+                        check_structure(page,grid,role,'open')
+                        chat=page.locator('#game-chat-input')
+                        chat.fill('Несохранённый черновик')
+                        page.evaluate("window.__boardRefs=[document.querySelector('[data-santa-progress]'),document.querySelector('#game-chat-input'),document.querySelector('[data-santa-roster]')]")
+                        for width,height in ((320,568),(390,844),(760,900),(761,900),(900,900),(901,900),(1440,900)):
+                            measure(page,grid,width,height,role,'open')
                             assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
                             expect(chat).to_have_value('Несохранённый черновик')
-                            page.locator('[data-board-reset]').click()
-                            assert order()==original
-                            page.locator('[data-board-handle="event"]').press('Home')
-                            assert order()[0]=='event'
-                            page.locator('[data-board-width="event"]').click()
-                            expect(grid.locator('[data-santa-block="event"]')).to_have_attribute('data-wide','true')
-                            page.locator('[data-board-save]').click()
-                            expect(chat).to_have_value('Несохранённый черновик')
-                            assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
-                            page.reload()
-                            expect(grid).to_be_visible()
-                            assert order()[0]=='event'
-                            page.locator('[data-board-edit]').click()
-                            page.locator('[data-board-reset]').click()
-                            page.locator('[data-board-cancel]').click()
-                            assert order()[0]=='event'
-                            page.locator('[data-board-edit]').click()
-                            page.locator('[data-board-reset]').click()
-                            page.locator('[data-board-save]').click()
-                            assert order()==original
-                        for width,height in ((320,568),(390,844),(900,900),(901,900),(1440,900)):
-                            page.set_viewport_size({'width':width,'height':height})
-                            page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
-                            geometry=grid.evaluate("""el=>{
-                              const r=[...el.children].map(n=>n.getBoundingClientRect());
-                              return {overflow:document.documentElement.scrollWidth-innerWidth,
-                                overlap:r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)),
-                                columns:getComputedStyle(el).gridTemplateColumns.split(' ').length};
-                            }""")
-                            assert geometry['overflow']<=2 and not geometry['overlap'],(role,width,geometry)
-                            assert geometry['columns']==(1 if width<=900 else 2),geometry
-                            records.append({'role':role,'width':width,**geometry})
+                        chat.evaluate("el=>el.blur()")
                         page.set_viewport_size({'width':390,'height':844})
-                        page.locator('[data-board-edit]').click()
-                        page.locator('[data-board-handle="progress"]').press('End')
-                        assert order()[-1]=='progress'
-                        page.locator('[data-board-cancel]').click()
-                        assert order()==original
+                        expect(page.locator('.santa-detail-layout + #game-chat')).to_have_count(1)
+                        assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
+                        expect(chat).to_have_value('Несохранённый черновик')
+                        check_structure(page,grid,role,'open')
                         page.evaluate("scrollTo({top:0,behavior:'instant'})")
                         page.screenshot(path=str(out/f'{engine}-{role}.png'),animations='disabled')
                         assert not errors,errors
+                        viewer_states[role]=(route,ctx.storage_state())
                     finally:
                         ctx.close()
+                # Advance the actual disposable game, preserving each viewer's
+                # authenticated session and historical localStorage across phases.
+                for phase,action in (('drawn','draw'),('finished','finish')):
+                    call(owner,'POST',base+'/'+action,{})
+                    for role,(route,storage) in viewer_states.items():
+                        ctx=browser.new_context(viewport={'width':1440,'height':900},
+                            ignore_https_errors=True,service_workers='block',reduced_motion='reduce',storage_state=storage)
+                        try:
+                            page=ctx.new_page()
+                            errors=[]
+                            page.on('pageerror',lambda error:errors.append(str(error)))
+                            page.goto(browser_https+route)
+                            grid=page.locator('.santa-detail-layout')
+                            expect(grid).to_be_visible()
+                            check_structure(page,grid,role,phase)
+                            memory=grid.locator(':scope > div:nth-child(2) > [data-santa-block="memory"]')
+                            expect(memory).to_have_count(1)
+                            expect(memory.locator('h2')).to_have_text('Фото на память')
+                            if phase=='drawn':
+                                expect(memory).to_contain_text('Фото можно добавить после завершения игры')
+                            else:
+                                expect(memory).to_have_attribute('aria-label','Общее фото на память')
+                            expect(memory.locator('#santa-memory-input')).to_have_count(1 if phase=='finished' and role=='owner' else 0)
+                            expect(page.locator('#game-chat')).to_have_count(1)
+                            expect(page.locator('[data-chat-room]')).to_have_count(3)
+                            for width,height in ((390,844),(1440,900)):
+                                measure(page,grid,width,height,role,phase)
+                                page.screenshot(path=str(out/f'{engine}-{role}-{phase}-{width}.png'),animations='disabled')
+                            assert not errors,errors
+                        finally:
+                            ctx.close()
             finally:
                 browser.close()
         (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')

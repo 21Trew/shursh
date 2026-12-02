@@ -1,9 +1,49 @@
 """Opt-in administrator-managed public support configuration; no bank requests."""
 import base64
+import json
 import os
 from urllib.parse import urlsplit
 from server import ApiError
 from cloud import support, audit
+
+
+COPY_DEFAULTS = {
+    "title": "сделать доброе дело",
+    "qr_label": "Отсканируй QR-код",
+    "qr_hint": "или нажми кнопку",
+    "heading": "Любая комфортная сумма",
+    "description": "Твоя поддержка помогает Шуршу развиваться и оставаться бесплатным и без рекламы",
+    "sum_note": "Укажи сумму при переводе",
+    "footer": "Поддержка добровольная. Спасибо, что ты с нами!",
+    "button": "Поддержать"
+}
+COPY_LIMITS = {
+    "title": 56,
+    "qr_label": 48,
+    "qr_hint": 48,
+    "heading": 56,
+    "description": 180,
+    "sum_note": 72,
+    "footer": 120,
+    "button": 32
+}
+
+
+def normalize_copy(value, strict=False):
+    if not isinstance(value, dict) or set(value) - set(COPY_DEFAULTS) or (strict and set(value) != set(COPY_DEFAULTS)):
+        raise ApiError(400,'Неверный формат текста поддержки')
+    result = {}
+    for key, default in COPY_DEFAULTS.items():
+        text = value.get(key, default)
+        if not isinstance(text, str) or len(text) > COPY_LIMITS[key]:
+            raise ApiError(400,'Недопустимый текст или превышена длина')
+        if any((ord(c)<32 and not (c=='\n' and key in ('description','footer'))) or ord(c)==127 or 0xD800<=ord(c)<=0xDFFF for c in text):
+            raise ApiError(400,'Недопустимый символ в тексте')
+        text = text.strip()
+        if key in ('title','button') and not text:
+            raise ApiError(400,'Заголовок и текст кнопки обязательны')
+        result[key] = text
+    return result
 
 
 def managed():
@@ -18,24 +58,30 @@ def require_managed():
 def legacy_state():
     url=support.configured_url() or ''
     return {'enabled':bool(url),'provider':('Сбер' if 'sberbank.ru' in url else 'ВТБ') if url else '',
-            'url':url,'revision':0}
+            'url':url,'revision':0,'qr_url':'','copy':dict(COPY_DEFAULTS)}
 
 
 def read(con):
-    row=con.execute('SELECT enabled,provider,url,revision FROM site_support_settings WHERE singleton=true').fetchone()
-    return dict(row) if row else legacy_state()
+    row=con.execute('SELECT enabled,provider,url,revision,qr_url,modal_copy FROM site_support_settings WHERE singleton=true').fetchone()
+    if not row:
+        return legacy_state()
+    state=dict(row)
+    state['copy']=normalize_copy(state.pop('modal_copy'))
+    return state
 
 
 def public_state(state):
     url=state['url']
-    if not state['enabled'] or not support.valid_public_url(url):
+    qr_url=state.get('qr_url') or url
+    if not state['enabled'] or not support.valid_public_url(url) or not support.valid_public_url(qr_url):
         return {'enabled':False}
-    return {'enabled':True,'url':url,'qr':'/api/support/qr/'+support.qr_key(url),
-            'modules':support.module_count(url)}
+    return {'enabled':True,'url':url,'qr_url':qr_url,'qr':'/api/support/qr/'+support.qr_key(qr_url),
+            'modules':support.module_count(qr_url),'copy':normalize_copy(state.get('copy',{}))}
 
 
 def parse_update(data):
-    if set(data)!={'enabled','provider','url','revision','current_password','confirmed_public'}:
+    required={'enabled','provider','url','revision','current_password','confirmed_public'}
+    if set(data) not in (required,required|{'qr_url','copy'}):
         raise ApiError(400,'Неверный формат настройки')
     enabled,provider,url,revision,password=data['enabled'],data['provider'],data['url'],data['revision'],data['current_password']
     if type(enabled) is not bool or not isinstance(provider,str) or len(provider.strip())>60 or any(ord(c)<32 for c in provider):
@@ -49,7 +95,14 @@ def parse_update(data):
         raise ApiError(400,'Подтверди публичность ссылки')
     if not isinstance(password,str) or not 8<=len(password)<=200:
         raise ApiError(400,'Укажи текущий пароль')
-    return {'enabled':enabled,'provider':provider,'url':url,'revision':revision},password
+    state={'enabled':enabled,'provider':provider,'url':url,'revision':revision}
+    if 'qr_url' in data:
+        qr_url=data['qr_url']
+        if not isinstance(qr_url,str) or (qr_url and not support.valid_public_url(qr_url)):
+            raise ApiError(400,'Укажи корректную HTTPS-ссылку для QR')
+        state['qr_url']=qr_url
+        state['copy']=normalize_copy(data['copy'],strict=True)
+    return state,password
 
 
 def save(con,actor,next_state):
@@ -58,12 +111,16 @@ def save(con,actor,next_state):
         raise ApiError(409,'Настройка изменилась. Открой её снова')
     # The existing business write transaction serializes concurrent writers.
     # Always materialize the initial row so future changes are independent of env.
-    row=con.execute("""INSERT INTO site_support_settings(singleton,enabled,provider,url,revision)
-        VALUES(true,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET
-        enabled=EXCLUDED.enabled,provider=EXCLUDED.provider,url=EXCLUDED.url,revision=EXCLUDED.revision
-        RETURNING enabled,provider,url,revision""",
-        (next_state['enabled'],next_state['provider'],next_state['url'],old['revision']+1)).fetchone()
+    qr_url=next_state.get('qr_url',old['qr_url'])
+    copy=next_state.get('copy',old['copy'])
+    row=con.execute("""INSERT INTO site_support_settings(singleton,enabled,provider,url,revision,qr_url,modal_copy)
+        VALUES(true,?,?,?,?,?,CAST(? AS jsonb)) ON CONFLICT(singleton) DO UPDATE SET
+        enabled=EXCLUDED.enabled,provider=EXCLUDED.provider,url=EXCLUDED.url,revision=EXCLUDED.revision,
+        qr_url=EXCLUDED.qr_url,modal_copy=EXCLUDED.modal_copy
+        RETURNING enabled,provider,url,revision,qr_url,modal_copy""",
+        (next_state['enabled'],next_state['provider'],next_state['url'],old['revision']+1,qr_url,json.dumps(copy,ensure_ascii=False))).fetchone()
     state=dict(row)
+    state['copy']=normalize_copy(state.pop('modal_copy'))
     audit.record(con,actor,'admin.support_settings_changed',object_id=state['revision'],
                  before=old['enabled'],after=state['enabled'],required=True)
     return state
