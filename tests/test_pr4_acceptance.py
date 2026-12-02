@@ -5320,7 +5320,10 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                                 const r=e=>{const b=e.getBoundingClientRect();return [b.x,b.y,b.right,b.bottom,b.width,b.height]};
                                 const q=s=>d.querySelector(s), b=q('.modal-scroll-area');
                                 b.scrollTop=0;
-                                return {d:r(d),h:r(q('.modal-fixed-header')),b:r(b),f:r(q('.modal-fixed-footer')),
+                                const br=r(b),visible=e=>{const x=r(e);return [Math.max(x[0],br[0]),Math.max(x[1],br[1]),Math.min(x[2],br[2]),Math.min(x[3],br[3])]};
+                                return {d:r(d),h:r(q('.modal-fixed-header')),b:br,f:r(q('.modal-fixed-footer')),
+                                visibleContent:[...d.querySelectorAll('.support-qr-frame,.support-qr-label,.support-qr-hint>span,.support-copy h3,.support-copy p,.support-mascot')].map(visible),
+                                footerPadding:parseFloat(getComputedStyle(q('.support-footer-grid')).paddingTop),
                                 c:r(q('.support-bank-link')),overflow:b.scrollWidth-b.clientWidth,
                                 cols:getComputedStyle(q('.support-grid')).gridTemplateColumns.split(' ').length,
                                 qr:q('.support-qr-frame img').naturalWidth,mascot:q('.support-mascot').naturalWidth,
@@ -5345,14 +5348,16 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                                 assert a[3]<=c[1]+1,layout
                                 if layout['cols']==2:
                                     assert layout['diagonal'] and not layout['down'],layout
-                                    assert 3<=c[0]-a[2]<=5 and 13<=c[1]-a[3]<=15,layout
-                                    assert f[1]-a[1]<=15 and a[3]>f[1],layout
+                                    assert 0<=c[0]-a[2]<=2 and 2<=c[1]-a[3]<=4,layout
+                                    assert f[1]-a[1]<=51 and a[3]>f[1],layout
+                                    if height>460:
+                                        assert layout['footerPadding']==0,layout
                                 else:
                                     assert layout['down'] and not layout['diagonal'],layout
                                     assert f[1]<=a[1]+1 and c[1]-a[3]<=4,layout
                                     assert c[0]<=a[0] and a[2]<=c[2],layout
                                     assert abs((a[0]+a[2])-(c[0]+c[2]))<=2,layout
-                                for box in (foot,layout['qrbox'],layout['hint'],c):
+                                for box in (foot,c,*layout['visibleContent']):
                                     assert min(a[2],box[2])-max(a[0],box[0])<=1 or min(a[3],box[3])-max(a[1],box[1])<=1,layout
                             else:
                                 assert not layout['down'],layout
@@ -5361,7 +5366,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             if width>=761 and height>=461:
                                 assert layout['arrow'][4:]==[64,42],layout
                             elif width<=760:
-                                assert layout['arrow'][4:]==([40,40] if layout['cols']==2 else [37,26]),layout
+                                assert layout['arrow'][4:]==([48,48] if layout['cols']==2 else [37,26]),layout
                             else:
                                 assert layout['arrow'][4:]==[52,34],layout
                             assert layout['arrow'][0]>=layout['d'][0] and layout['arrow'][2]<=layout['d'][2]+1,layout
