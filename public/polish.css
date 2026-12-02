@@ -1854,3 +1854,16 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 .support-modal :is(.support-copy p,.support-foot-left){white-space:pre-line}
 .admin-support-editor label{min-width:0}
 @media(max-width:600px){.admin-support-layout{grid-template-columns:1fr;gap:18px}}
+
+/* Pencil-style directional hint: normal flow, never covers the QR or a hit target. */
+.support-qr-hint{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;min-width:0;color:var(--muted);font-size:12px;line-height:1.35;text-align:center;overflow-wrap:anywhere}
+.support-qr-hint[hidden]{display:none!important}
+.support-qr-hint>span{min-width:0}
+.support-hint-arrow{display:block;width:52px;height:34px;flex:0 0 52px;color:#c5473c;pointer-events:none}
+.support-arrow-down{display:none}
+.support-modal .support-qr-hint{margin-top:-3px}
+.admin-support-editor .support-qr-hint{justify-content:center}
+@media(max-width:760px){.support-hint-arrow{width:37px;height:26px;flex-basis:37px}}
+@media(max-width:359px){.support-modal .support-arrow-diagonal{display:none}.support-modal .support-arrow-down{display:inline}}
+@media(max-width:500px){.support-modal.support-dense .support-arrow-diagonal{display:none}.support-modal.support-dense .support-arrow-down{display:inline}}
+@media(max-width:600px){.admin-support-editor .support-arrow-diagonal{display:none}.admin-support-editor .support-arrow-down{display:inline}}

@@ -4269,21 +4269,6 @@ def test_managed_support_auth_preview_revision_and_disable(application,monkeypat
         assert disabled['revision']==2 and not disabled['enabled']
         assert call(guest,'GET','/api/support/config').json=={'enabled':False}
         call(guest,'GET',qr,status=404)
-        from cloud.support_settings import COPY_DEFAULTS
-        qr_url='https://qr.example.org/another'
-        copy={**COPY_DEFAULTS,'title':'Помочь проекту','description':'Текст <b>без HTML</b>\nВторая строка','button':'Перевести'}
-        edited={**payload,'revision':2,'qr_url':qr_url,'copy':copy}
-        call(manager,'PATCH',path,{**edited,'qr_url':'https://localhost/x'},400)
-        call(manager,'PATCH',path,{**edited,'copy':{**copy,'button':'x'*33}},400)
-        call(manager,'PATCH',path,{**edited,'copy':{**copy,'title':''}},400)
-        state=call(manager,'PATCH',path,edited).json['settings']
-        assert state['revision']==3 and state['copy']==copy and state['qr_url']==qr_url
-        public=call(guest,'GET','/api/support/config').json
-        assert public['url']==url and public['copy']==copy and public['qr_url']==qr_url
-        assert call(guest,'GET',public['qr']).data==support.qr_png(qr_url)
-        call(guest,'GET',qr,status=404)
-        call(manager,'PATCH',path,edited,409)
-        assert call(manager,'GET',path).json['settings']==state
         with db.transaction() as con:
             events=con.execute("SELECT event,object_id,category FROM admin_audit_events WHERE event IN ('admin.support_settings_changed','admin.support_settings_rejected')").fetchall()
             assert any(r['event']=='admin.support_settings_changed' and r['object_id']==2 for r in events)
@@ -4293,6 +4278,50 @@ def test_managed_support_auth_preview_revision_and_disable(application,monkeypat
                 for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
                     assert not con.execute("SELECT has_table_privilege(%s,'public.site_support_settings',%s)",(role,privilege)).fetchone()[0]
             assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.site_support_settings'::regclass").fetchone()[0]
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM site_support_settings')
+
+
+def test_support_editor_independent_qr_and_copy(application,monkeypatch):
+    from cloud import db,support
+    monkeypatch.setenv('SHURSH_SUPPORT_MANAGED','1')
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','1')
+    legacy='https://www.sberbank.ru/ru/choise_bank?requisiteNumber=79990000000&bankCode=100000000000'
+    monkeypatch.setenv('SHURSH_SUPPORT_URL',legacy)
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    guest=application.test_client()
+    path='/api/admin/support'
+    url='https://donate.example.org/pay?ref='+'0123456789abcdef'*9
+    qr='/api/support/qr/'+support.qr_key(legacy)
+    payload={'enabled':True,'provider':'Example','url':url,'revision':0,
+             'current_password':'valid-password','confirmed_public':True}
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM site_support_settings')
+    try:
+        assert call(manager,'GET',path).json['settings']['copy']['qr_hint']=='или нажми кнопку'
+        assert call(guest,'GET',qr).data==support.qr_png(legacy)
+        from cloud.support_settings import COPY_DEFAULTS
+        qr_url='https://qr.example.org/another'
+        copy={**COPY_DEFAULTS,'title':'Помочь проекту','description':'Текст <b>без HTML</b>\nВторая строка','button':'Перевести','qr_hint':'Или выбери кнопку'}
+        edited={**payload,'revision':0,'qr_url':qr_url,'copy':copy}
+        call(manager,'PATCH',path,{**edited,'qr_url':'https://localhost/x'},400)
+        call(manager,'PATCH',path,{**edited,'copy':{**copy,'button':'x'*33}},400)
+        call(manager,'PATCH',path,{**edited,'copy':{**copy,'title':''}},400)
+        call(manager,'PATCH',path,{**edited,'copy':{**copy,'qr_hint':'x'*49}},400)
+        state=call(manager,'PATCH',path,edited).json['settings']
+        assert state['revision']==1 and state['copy']==copy and state['qr_url']==qr_url
+        public=call(guest,'GET','/api/support/config').json
+        assert public['url']==url and public['copy']==copy and public['qr_url']==qr_url
+        assert call(guest,'GET',public['qr']).data==support.qr_png(qr_url)
+        call(guest,'GET',qr,status=404)
+        call(manager,'PATCH',path,edited,409)
+        assert call(manager,'GET',path).json['settings']==state
+        # Optional empty hint disables the decoration without changing payment data.
+        hidden=call(manager,'PATCH',path,{**edited,'revision':1,'copy':{**copy,'qr_hint':''}}).json['settings']
+        assert hidden['revision']==2 and hidden['copy']['qr_hint']==''
+        assert call(guest,'GET','/api/support/config').json['copy']['qr_hint']==''
     finally:
         with db.transaction(write=True) as con:
             con.execute('DELETE FROM site_support_settings')

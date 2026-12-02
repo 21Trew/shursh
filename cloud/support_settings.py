@@ -10,6 +10,7 @@ from cloud import support, audit
 COPY_DEFAULTS = {
     "title": "сделать доброе дело",
     "qr_label": "Отсканируй QR-код",
+    "qr_hint": "или нажми кнопку",
     "heading": "Любая комфортная сумма",
     "description": "Твоя поддержка помогает Шуршу развиваться и оставаться бесплатным и без рекламы",
     "sum_note": "Укажи сумму при переводе",
@@ -19,6 +20,7 @@ COPY_DEFAULTS = {
 COPY_LIMITS = {
     "title": 56,
     "qr_label": 48,
+    "qr_hint": 48,
     "heading": 56,
     "description": 180,
     "sum_note": 72,

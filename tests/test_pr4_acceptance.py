@@ -4799,8 +4799,20 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.emulate_media(reduced_motion='reduce')
                         assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
                         page.emulate_media(reduced_motion='no-preference')
-                        page.locator('[data-social-action=edit-profile]').click()
-                        expect(page.locator('.modal')).to_be_visible()
+                        edit=page.locator('[data-social-action=edit-profile]')
+                        page.evaluate("""()=>{
+                            window.__winterEditTrace=[];
+                            const note=e=>{if(window.__winterEditTrace.length<24)window.__winterEditTrace.push({type:e.type,target:e.target.closest?.('[data-social-action]')?.dataset.socialAction||e.target.tagName,scroll:scrollY});};
+                            for(const type of ['pointerdown','pointerup','click'])document.addEventListener(type,note,true);
+                        }""")
+                        edit.click()
+                        try:
+                            expect(page.locator('.modal')).to_be_visible()
+                        except AssertionError:
+                            page.screenshot(path=str(out/f'{engine}-{width}-profile-modal-failure.png'),animations='disabled')
+                            diagnostic=edit.evaluate("""el=>{const r=el.getBoundingClientRect();return {trace:window.__winterEditTrace,scroll:scrollY,rect:[r.x,r.y,r.width,r.height],hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.outerHTML.slice(0,300),toast:document.querySelector('#toast-root')?.textContent,disabled:el.disabled}}""")
+                            print('WINTER_PROFILE_MODAL_FAILURE',diagnostic,'pageErrors',errors,flush=True)
+                            raise
                         assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
                         modal_rail=decoration_rail('#modal-root .modal-fixed-header','::before')
                         assert modal_rail['valid'] and modal_rail['overlaps']==0 and modal_rail['pointer']=='none',modal_rail
@@ -5302,6 +5314,9 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                         expect(dialog.locator('.support-bank-link')).to_have_attribute('rel','noopener noreferrer')
                         assert 'Через Сбер или Т-Банк' not in dialog.inner_text()
                         assert not dialog.locator('input').count()
+                        expect(dialog.locator('.support-qr-hint')).to_have_text('или нажми кнопку')
+                        expect(dialog.locator('.support-hint-arrow')).to_be_visible()
+                        expect(dialog.locator('.support-hint-arrow')).to_have_attribute('aria-hidden','true')
                         expect(dialog.locator('.modal-close')).to_be_focused()
                         page.keyboard.press('Shift+Tab')
                         expect(dialog.locator('.support-bank-link')).to_be_focused()
@@ -5318,13 +5333,19 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                                 return {d:r(d),h:r(q('.modal-fixed-header')),b:r(b),f:r(q('.modal-fixed-footer')),
                                 c:r(q('.support-bank-link')),overflow:b.scrollWidth-b.clientWidth,
                                 cols:getComputedStyle(q('.support-grid')).gridTemplateColumns.split(' ').length,
-                                qr:q('.support-qr-frame img').naturalWidth,mascot:q('.support-mascot').naturalWidth};
+                                qr:q('.support-qr-frame img').naturalWidth,mascot:q('.support-mascot').naturalWidth,
+                                hint:r(q('.support-qr-hint')),arrow:r(q('.support-hint-arrow')),label:r(q('.support-qr-label')),
+                                pointer:getComputedStyle(q('.support-hint-arrow')).pointerEvents,
+                                down:getComputedStyle(q('.support-arrow-down')).display!=='none'};
                             }""")
                             assert layout['overflow']<=1 and layout['d'][0]>=-1 and layout['d'][2]<=width+1,layout
                             assert layout['d'][1]>=-1 and layout['d'][3]<=height+1,layout
                             assert layout['h'][3]<=layout['b'][1]+1 and layout['b'][3]<=layout['f'][1]+1,layout
                             assert layout['c'][5]>=44 and layout['c'][3]<=layout['d'][3]+1,layout
                             assert layout['cols']==(1 if width<=359 else 2) and layout['qr']==588 and layout['mascot']==1448,layout
+                            assert layout['label'][3]<=layout['hint'][1]+1 and layout['arrow'][4]>0 and layout['arrow'][5]>0,layout
+                            assert layout['pointer']=='none' and layout['down']==(width<=359),layout
+                            assert layout['arrow'][0]>=layout['d'][0] and layout['arrow'][2]<=layout['d'][2]+1,layout
                             frame=dialog.locator('.support-qr-frame')
                             frame.scroll_into_view_if_needed()
                             with Image.open(BytesIO(frame.screenshot(animations='disabled'))) as image:
@@ -5491,6 +5512,11 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 form.locator('[name=copy_button]').fill('Перевести')
                 expect(form.locator('[data-support-button-label]')).to_have_text('Перевести')
                 form.locator('[name=copy_qr_label]').fill('Новый QR')
+                expect(form.locator('[name=copy_qr_hint]')).to_have_value('или нажми кнопку')
+                form.locator('[name=copy_qr_hint]').fill('')
+                expect(form.locator('.support-qr-hint')).to_be_hidden()
+                form.locator('[name=copy_qr_hint]').fill('Или выбери кнопку')
+                expect(form.locator('.support-qr-hint')).to_have_text('Или выбери кнопку')
                 form.locator('[name=copy_sum_note]').fill('Новое примечание')
                 form.locator('[name=copy_footer]').fill('Спасибо!')
                 expect(form.locator('[data-support-preview]')).to_be_enabled()
@@ -5518,6 +5544,8 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 expect(dialog.locator('.support-bank-link')).to_have_text('Перевести')
                 expect(dialog.locator('.support-bank-link')).to_have_attribute('href',url)
                 expect(dialog.locator('.support-qr-label')).to_have_text('Новый QR')
+                expect(dialog.locator('.support-qr-hint')).to_have_text('Или выбери кнопку')
+                expect(dialog.locator('.support-hint-arrow')).to_be_visible()
                 expect(dialog.locator('.support-foot-left')).to_have_text('Спасибо!')
                 page.evaluate("()=>document.querySelector('.support-qr-frame img').decode()")
                 with Image.open(BytesIO(dialog.locator('.support-qr-frame').screenshot(animations='disabled'))) as image:
@@ -5527,6 +5555,7 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 page.reload()
                 expect(form.locator('[name=qr_url]')).to_have_value(separate_qr)
                 expect(form.locator('[name=copy_button]')).to_have_value('Перевести')
+                expect(form.locator('[name=copy_qr_hint]')).to_have_value('Или выбери кнопку')
                 expect(form.locator('[name=enabled]')).to_be_checked()
                 form.locator('[name=enabled]').uncheck(force=True)
                 form.locator('[name=confirmed_public]').check(force=True)

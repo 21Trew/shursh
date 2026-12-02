@@ -14,8 +14,8 @@ let supportConfig=(()=>{
  if(isPreview||!/^(?:https:\/\/vtb\.paymo\.ru\/collect-money\/qr\/\?transaction=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https:\/\/www\.sberbank\.ru\/ru\/choise_bank\?requisiteNumber=7[0-9]{10}&bankCode=[0-9]{12})$/.test(url)||!/^\/api\/support\/qr\/[a-f0-9]{20}$/.test(qr))return null;
  return Object.freeze({url,qr,modules:49});
 })();
-const supportCopyDefaults=Object.freeze({"title":"сделать доброе дело","qr_label":"Отсканируй QR-код","heading":"Любая комфортная сумма","description":"Твоя поддержка помогает Шуршу развиваться и оставаться бесплатным и без рекламы","sum_note":"Укажи сумму при переводе","footer":"Поддержка добровольная. Спасибо, что ты с нами!","button":"Поддержать"});
-const supportCopyLimits=Object.freeze({"title":56,"qr_label":48,"heading":56,"description":180,"sum_note":72,"footer":120,"button":32});
+const supportCopyDefaults=Object.freeze({"title":"сделать доброе дело","qr_label":"Отсканируй QR-код","qr_hint":"или нажми кнопку","heading":"Любая комфортная сумма","description":"Твоя поддержка помогает Шуршу развиваться и оставаться бесплатным и без рекламы","sum_note":"Укажи сумму при переводе","footer":"Поддержка добровольная. Спасибо, что ты с нами!","button":"Поддержать"});
+const supportCopyLimits=Object.freeze({"title":56,"qr_label":48,"qr_hint":48,"heading":56,"description":180,"sum_note":72,"footer":120,"button":32});
 function normalizeSupportCopy(value){
  const result={};
  for(const [key,fallback] of Object.entries(supportCopyDefaults)){
@@ -25,6 +25,12 @@ function normalizeSupportCopy(value){
  return Object.freeze(result);
 }
 function supportCopy(){return supportConfig?.copy||supportCopyDefaults;}
+function supportHintMarkup(text){
+ return '<div class="support-qr-hint"'+(text?'':' hidden')+'><span data-support-hint-text>'+esc(text)+'</span>'+
+  '<svg class="support-hint-arrow" viewBox="0 0 72 46" width="72" height="46" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+
+  '<path class="support-arrow-diagonal" d="M4 10 C17 4 34 3 35 17 C36 29 18 36 20 24 C22 12 48 18 64 36 M51 34 L64 36 L60 24"/>'+
+  '<path class="support-arrow-down" d="M13 5 C32 0 48 8 44 19 C40 30 25 25 29 16 C33 6 46 20 42 39 M34 30 L42 39 L49 30"/></svg></div>';
+}
 let supportOpener=null;
 const supportManaged=!isPreview&&document.querySelector('meta[name="shursh-support-managed"]')?.content==='1';
 let supportConfigGeneration=0,supportConfigPending=null,supportLastCheck=0;
@@ -839,7 +845,7 @@ async function supportModal(opener){
  const modules=supportConfig.modules||49,desktop=Math.floor(196/modules)*modules,mobile=Math.floor(147/modules)*modules;
  const copy=supportCopy();
  modal({title:copy.title,size:'support',
-  content:'<div class="support-grid"><div class="support-qr"><div class="support-qr-frame" style="--support-qr-desktop:'+desktop+'px;--support-qr-mobile:'+mobile+'px"><img src="'+attr(supportConfig.qr)+'" alt="QR-код для добровольного перевода" width="'+(modules*12)+'" height="'+(modules*12)+'"></div><span class="support-qr-label">'+esc(copy.qr_label)+'</span></div>'+
+  content:'<div class="support-grid"><div class="support-qr"><div class="support-qr-frame" style="--support-qr-desktop:'+desktop+'px;--support-qr-mobile:'+mobile+'px"><img src="'+attr(supportConfig.qr)+'" alt="QR-код для добровольного перевода" width="'+(modules*12)+'" height="'+(modules*12)+'"></div><span class="support-qr-label">'+esc(copy.qr_label)+'</span>'+supportHintMarkup(copy.qr_hint)+'</div>'+
    '<div class="support-copy"><img class="support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086"><h3>'+esc(copy.heading)+'</h3><p>'+esc(copy.description)+'</p><p class="support-sum-note">'+esc(copy.sum_note)+'</p></div></div>',
   footer:'<div class="support-footer-grid"><p class="support-foot-left">'+esc(copy.footer)+'</p><a class="btn btn-dark support-bank-link" href="'+attr(supportConfig.url)+'" target="_blank" rel="noopener noreferrer">'+esc(copy.button)+' '+ico('heart',18)+'</a></div>'});
  const dialog=modalRoot.querySelector('.support-modal');

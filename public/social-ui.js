@@ -559,6 +559,8 @@ async function socialAdminSupportPage(marker=lastRenderToken){
  field('Ссылка QR','qr_url','Как у кнопки, если пусто','url',settings.qr_url||'',false,'maxlength="200" autocomplete="off"')+
  '<button type="button" class="btn btn-soft" data-support-preview>'+ico('qr',20)+' Заменить / обновить QR</button>'+
  field('Подпись QR','copy_qr_label','','text',normalizeSupportCopy(settings.copy).qr_label,false,'maxlength="48"')+
+ field('Вторая строка под QR','copy_qr_hint','','text',normalizeSupportCopy(settings.copy).qr_hint,false,'maxlength="48"')+
+ supportHintMarkup(normalizeSupportCopy(settings.copy).qr_hint)+
  '<p class="note">QR формируется из этой ссылки. Если поле пустое, используется ссылка кнопки.</p></div>'+
  '<div class="admin-support-copy-column"><img class="admin-support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086">'+
  field('Подзаголовок','copy_heading','','text',normalizeSupportCopy(settings.copy).heading,false,'maxlength="56"')+
@@ -585,6 +587,10 @@ async function socialAdminSupportPage(marker=lastRenderToken){
  form.elements.qr_url.addEventListener('input',invalidatePreview);
  form.elements.url.addEventListener('input',()=>{if(!form.elements.qr_url.value.trim())invalidatePreview();});
  form.elements.copy_button.addEventListener('input',()=>{form.querySelector('[data-support-button-label]').textContent=form.elements.copy_button.value;});
+ form.elements.copy_qr_hint.addEventListener('input',()=>{
+  const text=form.elements.copy_qr_hint.value.trim(),hint=form.querySelector('.support-qr-hint');
+  hint.hidden=!text;hint.querySelector('[data-support-hint-text]').textContent=text;
+ });
  async function renderPreview(){
   const url=qrSource();if(!url||preview.disabled)return;
   const sequence=++previewSequence;preview.disabled=true;
