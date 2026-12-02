@@ -5408,6 +5408,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
 def test_managed_support_admin_preview_save_and_disable(browser_https,application,engine,monkeypatch):
     from cloud import db
     from io import BytesIO
+    from base64 import b64decode
     from PIL import Image
     import zxingcpp
     monkeypatch.setenv('SHURSH_SUPPORT_MANAGED','1')
@@ -5446,10 +5447,25 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 form.locator('[name=url]').fill(url)
                 form.locator('[data-support-preview]').click()
                 img=form.locator('[data-support-preview-result] img')
-                expect(img).to_be_visible()
-                page.evaluate("()=>document.querySelector('[data-support-preview-result] img').decode()")
-                with Image.open(BytesIO(img.screenshot(animations='disabled'))) as image:
-                    assert any(code.text==url for code in zxingcpp.read_barcodes(image))
+                def check_preview(expected,tag):
+                    expect(img).to_be_visible()
+                    expect(form.locator('[data-support-preview]')).to_be_enabled()
+                    img.evaluate("async e=>{await e.decode();await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
+                    src=img.get_attribute('src')
+                    assert src.startswith('data:image/png;base64,')
+                    raw=b64decode(src.split(',',1)[1],validate=True)
+                    with Image.open(BytesIO(raw)) as image:
+                        assert any(code.text==expected for code in zxingcpp.read_barcodes(image)),(engine,tag,'source PNG')
+                        assert image.width==image.height and image.width%12==0
+                        modules=image.width//12
+                    geometry=img.evaluate("""e=>({width:e.clientWidth,height:e.clientHeight,natural:e.naturalWidth,css:getComputedStyle(e).imageRendering})""")
+                    assert geometry['natural']==modules*12 and geometry['width']==geometry['height'] and geometry['width']%modules==0 and geometry['width']>=3*modules,(engine,tag,geometry,modules)
+                    out=OUTPUT/'managed-support';out.mkdir(parents=True,exist_ok=True)
+                    rendered=img.screenshot(path=str(out/f'{engine}-preview-{tag}.png'),animations='disabled')
+                    with Image.open(BytesIO(rendered)) as image:
+                        assert any(code.text==expected for code in zxingcpp.read_barcodes(image)),(engine,tag,'rendered PNG',geometry)
+                    return src
+                check_preview(url,'initial-390')
                 form.locator('[name=enabled]').check(force=True)
                 form.locator('[name=confirmed_public]').check(force=True)
                 form.locator('[name=current_password]').fill('valid-password')
@@ -5524,7 +5540,9 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 page.evaluate("nav('/admin/support')")
                 expect(form.locator('[name=enabled]')).to_be_checked()
                 separate_qr='https://qr.example.org/another'
+                previous_src=check_preview(url,'before-edit')
                 form.locator('[name=qr_url]').fill(separate_qr)
+                expect(img).to_have_count(0)
                 form.locator('[name=copy_title]').fill('Помочь проекту')
                 form.locator('[name=copy_heading]').fill('Новый заголовок')
                 form.locator('[name=copy_description]').fill('Текст <b>без HTML</b>')
@@ -5540,12 +5558,11 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 form.locator('[name=copy_footer]').fill('Спасибо!')
                 expect(form.locator('[data-support-preview]')).to_be_enabled()
                 form.locator('[data-support-preview]').click()
-                expect(img).to_be_visible()
-                page.evaluate("()=>document.querySelector('[data-support-preview-result] img').decode()")
-                with Image.open(BytesIO(img.screenshot(animations='disabled'))) as image:
-                    assert any(code.text==separate_qr for code in zxingcpp.read_barcodes(image))
+                assert check_preview(separate_qr,'changed-390')!=previous_src
                 for width,height in ((1440,900),(390,844),(320,568)):
                     page.set_viewport_size({'width':width,'height':height})
+                    page.wait_for_function("([w,h])=>innerWidth===w&&innerHeight===h",arg=[width,height])
+                    check_preview(separate_qr,f'changed-{width}')
                     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
                     cols=form.locator('.admin-support-layout').evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")
                     assert cols==(2 if width>600 else 1)

@@ -583,7 +583,8 @@ async function socialAdminSupportPage(marker=lastRenderToken){
  const stillCurrent=()=>form.isConnected&&marker===lastRenderToken&&epoch===ownerSessionEpoch&&currentUser?.is_admin;
  const empty=form.querySelector('[data-support-qr-empty]');
  const qrSource=()=>form.elements.qr_url.value.trim()||form.elements.url.value.trim();
- const invalidatePreview=()=>{previewSequence++;output.hidden=true;output.replaceChildren();empty.hidden=false;};
+ const clearPreview=()=>{output.hidden=true;output.replaceChildren();empty.hidden=false;};
+ const invalidatePreview=()=>{previewSequence++;preview.disabled=false;clearPreview();};
  form.elements.qr_url.addEventListener('input',invalidatePreview);
  form.elements.url.addEventListener('input',()=>{if(!form.elements.qr_url.value.trim())invalidatePreview();});
  form.elements.copy_button.addEventListener('input',()=>{form.querySelector('[data-support-button-label]').textContent=form.elements.copy_button.value;});
@@ -593,16 +594,23 @@ async function socialAdminSupportPage(marker=lastRenderToken){
  });
  async function renderPreview(){
   const url=qrSource();if(!url||preview.disabled)return;
-  const sequence=++previewSequence;preview.disabled=true;
+  const sequence=++previewSequence;preview.disabled=true;clearPreview();
+  const current=()=>stillCurrent()&&sequence===previewSequence&&url===qrSource();
   try{
    const data=await api('/api/admin/support/preview',{method:'POST',body:{url}});
-   if(!stillCurrent()||sequence!==previewSequence)return;
-   if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data.image||''))throw new Error('QR недоступен');
+   if(!current())return;
+   const modules=data.modules;
+   if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data.image||'')||!Number.isInteger(modules)||modules<49||modules>69)throw new Error('QR недоступен');
    const img=document.createElement('img');img.src=data.image;img.alt='QR-код для проверки';
+   img.style.setProperty('--support-preview-module',modules+'px');
+   img.style.setProperty('--support-preview-size',(modules*3)+'px');
+   await img.decode();
+   if(!current())return;
+   if(img.naturalWidth!==modules*12||img.naturalHeight!==modules*12)throw new Error('QR недоступен');
    const host=document.createElement('p');host.className='note';host.textContent='Домен: '+data.host;
    output.replaceChildren(img,host);output.hidden=false;empty.hidden=true;
-  }catch(error){if(stillCurrent()&&sequence===previewSequence)notice(error.message,true);}
-  finally{if(form.isConnected)preview.disabled=false;}
+  }catch(error){if(current())notice(error.message,true);}
+  finally{if(current())preview.disabled=false;}
  }
  preview.addEventListener('click',()=>void renderPreview());
  if(qrSource())void renderPreview();
