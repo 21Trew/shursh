@@ -2712,8 +2712,30 @@ def test_friends_exact_search_and_qr_invite(browser_https,application,engine):
                 expect(page.locator('.personal-invite-modal [data-referral-count]')).to_have_count(0)
                 expect(page.get_by_role('button',name='Поделиться ссылкой',exact=True)).to_have_count(0)
                 page.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedInvite=text;}}})")
-                link.click()
-                page.wait_for_function('(url)=>window.copiedInvite===url',arg=url)
+                def check_copy_feedback(width,*,wait_for_expiry=False):
+                    group=page.locator('.personal-invite-social')
+                    rail=page.locator('.personal-invite-modal > .modal-toast-rail')
+                    link.scroll_into_view_if_needed()
+                    def geometry():
+                        return group.evaluate("""e=>{
+                          const r=e.getBoundingClientRect(),d=e.closest('.modal').getBoundingClientRect();
+                          return [r.x-d.x,r.y-d.y,r.width,r.height];
+                        }""")
+                    before=geometry()
+                    link.click()
+                    page.wait_for_function('(url)=>window.copiedInvite===url',arg=url)
+                    expect(rail.locator('.toast')).to_have_text('Ссылка скопирована')
+                    assert group.evaluate("""e=>{
+                      const a=e.getBoundingClientRect(),b=e.closest('.modal').querySelector('.modal-toast-rail .toast').getBoundingClientRect();
+                      return a.bottom<=b.top+1;
+                    }"""),'Invite feedback must not cover the share buttons'
+                    assert all(abs(a-b)<=1 for a,b in zip(before,geometry())),(engine,width,before,geometry())
+                    evidence=OUTPUT/'friend-invite';evidence.mkdir(parents=True,exist_ok=True)
+                    page.screenshot(path=str(evidence/f'{engine}-copy-feedback-{width}.png'),animations='disabled')
+                    if wait_for_expiry:
+                        expect(rail.locator('.toast')).to_have_count(0,timeout=6500)
+                        assert all(abs(a-b)<=1 for a,b in zip(before,geometry())),(engine,width,before,geometry())
+                check_copy_feedback(390,wait_for_expiry=True)
                 assert page.locator('.personal-invite-social').evaluate("el=>{const r=[...el.children].map(c=>c.getBoundingClientRect());return r.length===5&&r.every(x=>Math.abs(x.top-r[0].top)<1)&&r.every(x=>x.width>0&&x.height>=44)}")
                 expect(page.locator('#personal-invite-qr')).to_be_visible()
                 output=OUTPUT/'friend-invite';output.mkdir(parents=True,exist_ok=True)
@@ -2757,6 +2779,7 @@ def test_friends_exact_search_and_qr_invite(browser_https,application,engine):
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
                 page.set_viewport_size({'width':320,'height':780})
                 page.wait_for_function("""()=>{const el=document.querySelector('.personal-invite-social');if(!el)return false;const r=[...el.children].map(c=>c.getBoundingClientRect());return r.length===5&&r.every(x=>Math.abs(x.top-r[0].top)<1)&&r.every(x=>x.left>=0&&x.right<=innerWidth+1&&x.height>=44)}""")
+                check_copy_feedback(320)
                 assert_invite_branding(page.locator('.personal-invite-social'),output/f'{engine}-friend-hover-320.png')
                 page.screenshot(path=str(output/f'{engine}-320-qr.png'),animations='disabled')
                 page.set_viewport_size({'width':1440,'height':900})
@@ -5459,10 +5482,21 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 form.locator('[name=url]').fill(url)
                 form.locator('[data-support-preview]').click()
                 img=form.locator('[data-support-preview-result] img')
-                def check_preview(expected,tag):
+                def check_preview(expected,tag,*,user_revealed=False):
                     expect(img).to_be_visible()
                     expect(form.locator('[data-support-preview]')).to_be_enabled()
+                    # Automatic initialization and viewport resize do not
+                    # steal scroll. Explicit preview clicks must reveal the QR
+                    # without any test-driven scrolling or hiding overlays.
+                    if not user_revealed:
+                        img.evaluate("e=>e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})")
                     img.evaluate("async e=>{await e.decode();await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
+                    assert img.evaluate("""e=>{
+                      const r=e.getBoundingClientRect(),h=document.querySelector('.site-header')?.getBoundingClientRect();
+                      const v=window.visualViewport,top=Math.max(h?.bottom||0,v?.offsetTop||0);
+                      return r.top>=top-1&&r.bottom<=(v?.offsetTop||0)+(v?.height||innerHeight)+1&&
+                        [r.left+2,r.right-2].every(x=>[r.top+2,r.bottom-2].every(y=>document.elementFromPoint(x,y)===e));
+                    }"""),(engine,tag,'QR must be visible and unobstructed')
                     src=img.get_attribute('src')
                     assert src.startswith('data:image/png;base64,')
                     raw=b64decode(src.split(',',1)[1],validate=True)
@@ -5477,7 +5511,7 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                     with Image.open(BytesIO(rendered)) as image:
                         assert any(code.text==expected for code in zxingcpp.read_barcodes(image)),(engine,tag,'rendered PNG',geometry)
                     return src
-                check_preview(url,'initial-390')
+                check_preview(url,'initial-390',user_revealed=True)
                 form.locator('[name=enabled]').check(force=True)
                 form.locator('[name=confirmed_public]').check(force=True)
                 form.locator('[name=current_password]').fill('valid-password')
@@ -5570,7 +5604,7 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 form.locator('[name=copy_footer]').fill('Спасибо!')
                 expect(form.locator('[data-support-preview]')).to_be_enabled()
                 form.locator('[data-support-preview]').click()
-                assert check_preview(separate_qr,'changed-390')!=previous_src
+                assert check_preview(separate_qr,'changed-390',user_revealed=True)!=previous_src
                 for width,height in ((1440,900),(390,844),(320,568)):
                     page.set_viewport_size({'width':width,'height':height})
                     page.wait_for_function("([w,h])=>innerWidth===w&&innerHeight===h",arg=[width,height])

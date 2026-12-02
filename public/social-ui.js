@@ -592,7 +592,7 @@ async function socialAdminSupportPage(marker=lastRenderToken){
   const text=form.elements.copy_qr_hint.value.trim(),hint=form.querySelector('.support-qr-hint');
   hint.hidden=!text;hint.querySelector('[data-support-hint-text]').textContent=text;
  });
- async function renderPreview(){
+ async function renderPreview({reveal=false}={}){
   const url=qrSource();if(!url||preview.disabled)return;
   const sequence=++previewSequence;preview.disabled=true;clearPreview();
   const current=()=>stillCurrent()&&sequence===previewSequence&&url===qrSource();
@@ -609,10 +609,21 @@ async function socialAdminSupportPage(marker=lastRenderToken){
    if(img.naturalWidth!==modules*12||img.naturalHeight!==modules*12)throw new Error('QR недоступен');
    const host=document.createElement('p');host.className='note';host.textContent='Домен: '+data.host;
    output.replaceChildren(img,host);output.hidden=false;empty.hidden=true;
+   if(reveal){
+    // Layout/scroll anchoring can move the newly inserted QR above the
+    // fixed header, especially when the focused trigger is below it.
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    if(!current())return;
+    const box=img.getBoundingClientRect(),header=document.querySelector('.site-header')?.getBoundingClientRect();
+    const viewport=window.visualViewport;
+    const top=Math.max(viewport?.offsetTop||0,header?.bottom||0)+8,
+          bottom=(viewport?.offsetTop||0)+(viewport?.height||innerHeight)-8;
+    if(box.top<top||box.bottom>bottom)img.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   }
   }catch(error){if(current())notice(error.message,true);}
   finally{if(current())preview.disabled=false;}
  }
- preview.addEventListener('click',()=>void renderPreview());
+ preview.addEventListener('click',()=>void renderPreview({reveal:true}));
  if(qrSource())void renderPreview();
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(save.disabled)return;save.disabled=true;

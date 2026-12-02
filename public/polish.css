@@ -1935,3 +1935,11 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
   grid-column:1/-1;justify-self:start;width:auto;
  }
 }
+
+/* Keep the admin QR inside the visible document, not under the fixed header. */
+.admin-support-preview{overflow-anchor:none}
+.admin-support-preview img{scroll-margin-block-start:calc(144px + env(safe-area-inset-top))}
+/* Keep invitation feedback in a reserved, separate row, including when empty. */
+.modal.personal-invite-modal>.modal-scroll-area{order:1}
+.modal.personal-invite-modal>.modal-toast-rail{display:flex;position:static;inset:auto;order:2;flex:0 0 56px;min-height:56px;max-height:56px;margin:0 12px;align-items:flex-start;padding-block:4px;overflow:auto}
+.modal.personal-invite-modal>.modal-fixed-footer{order:3}
