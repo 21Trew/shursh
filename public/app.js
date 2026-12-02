@@ -2013,7 +2013,7 @@ async function santaGamePage(id,marker=lastRenderToken,participantToken=null){
  <form id="game-chat-form" class="game-chat-form"><label for="game-chat-input" class="sr-only">Текст сообщения</label><input id="game-chat-input" class="input" name="message" placeholder="Сообщение…" maxlength="500" autocomplete="off" required><button class="btn btn-dark btn-small game-chat-send" type="submit" aria-label="Отправить сообщение" title="Отправить">${ico('arrow',22)}</button></form>
  
  </section>`:`<section class="panel" data-santa-block="chat"><h2>Чаты игры</h2><p class="note">Чаты появятся после обновления игры. Остальные возможности доступны</p></section>`}</main>`);
- setupSantaBoard(activeGameContext);
+ setupSantaLayout();
  setupGameGiftOverflow();
  const dateInput=document.querySelector('[data-santa-date-input]');
  if(dateInput){enhanceCalendars(dateInput.parentElement);const trigger=dateInput.nextElementSibling;trigger.setAttribute('aria-label','Изменить дату обмена');trigger.classList.add('santa-inline-field');dateInput.addEventListener('change',async()=>{const old=e.exchange_date||'';if(!dateInput.value){if(old){dateInput.value=old;dateInput.dispatchEvent(new Event('change'));}return;}if(dateInput.value===old)return;trigger.disabled=true;try{await api('/api/santas/'+e.id,{method:'PATCH',body:{exchange_date:dateInput.value}});e.exchange_date=dateInput.value;notice('Изменения сохранены');}catch(err){dateInput.value=old;dateInput.dispatchEvent(new Event('change'));notice(err.message,true);}finally{trigger.disabled=false;}});}

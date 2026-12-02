@@ -3864,56 +3864,24 @@ def test_photo_fallback_and_adaptive_santa_layout(browser_https,engine):
             page.evaluate("""()=>{modal({title:'Фото',content:'<div class="file-picker"><input type="file" name="image"></div>'});}""")
             expect(page.locator('.localized-file-button')).to_have_text('Выбери файл')
             page.keyboard.press('Escape')
-            page.evaluate("""()=>{const main=document.querySelector('main');main.innerHTML='<div data-santa-block="progress">Прогресс</div><div class="santa-detail-layout"><div><div class="panel" data-santa-block="participants">Участники</div></div><div><div class="panel" data-santa-block="event">Событие</div></div></div><section class="panel" id="game-chat" data-santa-block="chat"><input value="черновик"></section>';setupSantaBoard({event:{id:123456},currentUserId:'fixture'});}""")
-            expect(page.locator('[data-santa-board]>#game-chat')).to_have_count(1)
-            expect(page.locator('[data-board-handle="chat"]')).to_be_hidden()
-            page.locator('[data-board-edit]').click()
-            expect(page.locator('[data-board-handle="chat"]')).to_be_visible()
-            page.locator('[data-board-handle="chat"]').press('Home')
-            expect(page.locator('[data-santa-board]>[data-santa-block]').first).to_have_attribute('data-santa-block','chat')
-            page.locator('[data-board-save]').click()
-            page.set_viewport_size({'width':390,'height':844})
-            expect(page.locator('[data-santa-board]>#game-chat')).to_have_count(1)
-            expect(page.locator('#game-chat input')).to_have_value('черновик')
-            if engine=='chromium':
-                # Native touch input on the existing isolated board fixture.
-                page.set_viewport_size({'width':390,'height':1000})
-                page.locator('[data-board-edit]').click()
-                page.evaluate("""()=>{window.__boardTouchNode=document.querySelector('#game-chat input');
-                  window.__boardTouchTypes=[];
-                  document.addEventListener('pointerdown',e=>window.__boardTouchTypes.push(e.pointerType),true);
-                }""")
-                source=page.locator('[data-board-handle="event"]')
-                target=page.locator('[data-santa-block="participants"]')
-                target.evaluate("""async el=>{
-                  for(let i=0;i<3;i++){
-                    const bottom=document.querySelector('.site-header').getBoundingClientRect().bottom;
-                    scrollTo({top:Math.max(0,scrollY+el.getBoundingClientRect().top-bottom-20),behavior:'instant'});
-                    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-                  }
-                }""")
-                a=source.bounding_box();b=target.bounding_box()
-                assert a and b
-                x=a['x']+a['width']/2;y=a['y']+a['height']/2
-                tx=b['x']+b['width']/2;ty=b['y']+b['height']/2
-                assert page.evaluate("""([x,y,tx,ty])=>document.elementFromPoint(x,y)?.closest('[data-board-handle="event"]')&&document.elementFromPoint(tx,ty)?.closest('[data-santa-block="participants"]')!==null""",[x,y,tx,ty])
-                client=page.context.new_cdp_session(page)
-                try:
-                    client.send('Emulation.setTouchEmulationEnabled',{'enabled':True,'maxTouchPoints':1})
-                    client.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
-                    for i in range(1,13):
-                        client.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+(tx-x)*i/12,'y':y+(ty-y)*i/12}]})
-                    client.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
-                    page.wait_for_function("""()=>{const ids=[...document.querySelectorAll('[data-santa-board]>[data-santa-block]')].map(n=>n.dataset.santaBlock);
-                      return ids.indexOf('event')<ids.indexOf('participants');}""")
-                    assert page.evaluate("window.__boardTouchTypes.includes('touch')&&window.__boardTouchNode===document.querySelector('#game-chat input')")
-                    expect(page.locator('#game-chat input')).to_have_value('черновик')
-                finally:
-                    client.send('Emulation.setTouchEmulationEnabled',{'enabled':False})
-                    client.detach()
-                page.locator('[data-board-cancel]').click()
-                expect(page.locator('[data-santa-board]>[data-santa-block]').first).to_have_attribute('data-santa-block','chat')
+            page.evaluate("""()=>{
+                const main=document.querySelector('main');
+                main.innerHTML='<div data-santa-block="progress">Прогресс</div><div class="santa-detail-layout"><div><div class="panel" data-santa-block="participants">Участники</div></div><div><div class="panel" data-santa-block="event">Событие</div></div></div><section class="panel" id="game-chat" data-santa-block="chat"><input value="черновик"></section>';
+                localStorage.setItem('shursh-santa-layout-v1:u:fixture:123456',JSON.stringify({order:['chat','event','participants','progress'],wide:['event']}));
+                window.__fixedChatNode=document.querySelector('#game-chat input');
+                setupSantaLayout();setupSantaLayout();
+            }""")
+            grid=page.locator('[data-santa-board]')
+            expect(grid.locator(':scope > #game-chat')).to_have_count(1)
+            assert grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')==['progress','participants','event','chat']
+            expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar')).to_have_count(0)
+            for width,height in ((1440,900),(390,844),(320,568)):
+                page.set_viewport_size({'width':width,'height':height})
+                assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+                assert grid.evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==(2 if width>900 else 1)
+                assert page.evaluate("window.__fixedChatNode===document.querySelector('#game-chat input')")
                 expect(page.locator('#game-chat input')).to_have_value('черновик')
+            page.evaluate("localStorage.removeItem('shursh-santa-layout-v1:u:fixture:123456')")
         finally:
             browser.close()
 
@@ -5770,8 +5738,8 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
 
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
-def test_santa_board_edit_and_all_viewers(browser_https,application,engine):
-    """Real owner/member/guest routes, fallback recovery, and user-owned responsive layout."""
+def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
+    """Real owner/member/guest routes, fallback recovery and fixed responsive layout."""
     from test_cloud import call,login
     from uuid import uuid4
     owner=login(application)
@@ -5819,56 +5787,29 @@ def test_santa_board_edit_and_all_viewers(browser_https,application,engine):
                         expect(card.locator('[data-render-key="progress-wishes"] .sp-count')).to_have_text('1/3',timeout=30000)
                         expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Указали предпочтения')
                         expect(card.locator('.sp-track')).to_have_count(4)
-                        expect(page.locator('[data-board-handle="participants"]')).to_be_hidden()
                         grid=page.locator('[data-santa-board]')
                         order=lambda: grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')
+                        expect(grid).to_be_visible()
                         original=order()
-                        assert original[0]=='progress'
-                        if role=='owner':
-                            chat=page.locator('#game-chat-input')
-                            chat.fill('Несохранённый черновик')
-                            page.evaluate("window.__boardRefs=[document.querySelector('[data-santa-progress]'),document.querySelector('#game-chat-input'),document.querySelector('[data-santa-roster]')]")
-                            page.locator('[data-board-edit]').click()
-                            # Native mouse drag between the two adjacent desktop cards.
-                            handle=page.locator('[data-board-handle="event"]')
-                            target=grid.locator('[data-santa-block="participants"] h2')
-                            handle.evaluate("""async el=>{
-                              for(let i=0;i<3;i++){
-                                const bottom=document.querySelector('.site-header').getBoundingClientRect().bottom;
-                                scrollTo({top:Math.max(0,scrollY+el.getBoundingClientRect().top-bottom-20),behavior:'instant'});
-                                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-                              }
-                            }""")
-                            source_box=handle.bounding_box();target_box=target.bounding_box()
-                            assert source_box and target_box
-                            x=source_box['x']+source_box['width']/2;y=source_box['y']+source_box['height']/2
-                            tx=target_box['x']+target_box['width']/2;ty=target_box['y']+target_box['height']/2
-                            assert page.evaluate("""([x,y,tx,ty])=>document.elementFromPoint(x,y)?.closest('[data-board-handle="event"]')&&document.elementFromPoint(tx,ty)?.closest('[data-santa-block="participants"]')!==null""",[x,y,tx,ty])
-                            page.mouse.move(x,y);page.mouse.down()
-                            page.mouse.move(tx,ty,steps=12);page.mouse.up()
-                            expect(grid.locator(':scope > [data-santa-block]').nth(original.index('participants'))).to_have_attribute('data-santa-block','event')
-                            assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
-                            expect(chat).to_have_value('Несохранённый черновик')
-                            page.locator('[data-board-reset]').click()
-                            assert order()==original
-                            page.locator('[data-board-handle="event"]').press('Home')
-                            assert order()[0]=='event'
-                            page.locator('[data-board-width="event"]').click()
-                            expect(grid.locator('[data-santa-block="event"]')).to_have_attribute('data-wide','true')
-                            page.locator('[data-board-save]').click()
-                            expect(chat).to_have_value('Несохранённый черновик')
-                            assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
-                            page.reload()
-                            expect(grid).to_be_visible()
-                            assert order()[0]=='event'
-                            page.locator('[data-board-edit]').click()
-                            page.locator('[data-board-reset]').click()
-                            page.locator('[data-board-cancel]').click()
-                            assert order()[0]=='event'
-                            page.locator('[data-board-edit]').click()
-                            page.locator('[data-board-reset]').click()
-                            page.locator('[data-board-save]').click()
-                            assert order()==original
+                        expected=['progress','participants','event','memory','wishes']
+                        if role=='owner':expected.append('exclusions')
+                        expected.append('recipient')
+                        if role=='guest':expected.append('link')
+                        expected.append('chat')
+                        assert original==expected,(role,original,expected)
+                        expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,.santa-board-card-tools')).to_have_count(0)
+                        # Previously saved custom order/width must not affect any viewer.
+                        page.evaluate("""()=>{
+                            const state=activeGameContext,identity=state.currentUserId?'u:'+state.currentUserId:'g:'+state.memberId;
+                            localStorage.setItem('shursh-santa-layout-v1:'+identity+':'+state.event.id,JSON.stringify({order:['chat','event','wishes','progress','participants'],wide:['event','participants']}));
+                        }""")
+                        page.reload()
+                        expect(grid).to_be_visible()
+                        assert order()==expected
+                        expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width]')).to_have_count(0)
+                        chat=page.locator('#game-chat-input')
+                        chat.fill('Несохранённый черновик')
+                        page.evaluate("window.__boardRefs=[document.querySelector('[data-santa-progress]'),document.querySelector('#game-chat-input'),document.querySelector('[data-santa-roster]')]")
                         for width,height in ((320,568),(390,844),(900,900),(901,900),(1440,900)):
                             page.set_viewport_size({'width':width,'height':height})
                             page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
@@ -5882,11 +5823,11 @@ def test_santa_board_edit_and_all_viewers(browser_https,application,engine):
                             assert geometry['columns']==(1 if width<=900 else 2),geometry
                             records.append({'role':role,'width':width,**geometry})
                         page.set_viewport_size({'width':390,'height':844})
-                        page.locator('[data-board-edit]').click()
-                        page.locator('[data-board-handle="progress"]').press('End')
-                        assert order()[-1]=='progress'
-                        page.locator('[data-board-cancel]').click()
                         assert order()==original
+                        assert page.evaluate("window.__boardRefs.every((n,i)=>n===document.querySelector(['[data-santa-progress]','#game-chat-input','[data-santa-roster]'][i]))")
+                        expect(chat).to_have_value('Несохранённый черновик')
+                        expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.is-board-editing')).to_have_count(0)
+                        assert grid.evaluate("""el=>['progress','chat'].every(id=>getComputedStyle(el.querySelector('[data-santa-block="'+id+'"]')).gridColumn==='1 / -1')""")
                         page.evaluate("scrollTo({top:0,behavior:'instant'})")
                         page.screenshot(path=str(out/f'{engine}-{role}.png'),animations='disabled')
                         assert not errors,errors

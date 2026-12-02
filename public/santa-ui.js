@@ -223,66 +223,17 @@ function gameGiftModal(edit=null){
  fixWishModalLayout();
   const desc=modalRoot.querySelector('#fld-description');if(desc)desc.maxLength=800;
 }
-function setupSantaBoard(state){
- const grid=document.querySelector('.santa-detail-layout');if(!grid||!grid.parentElement)return;
- const main=grid.parentElement,defaultOrder=['progress','participants','event','memory','wishes','exclusions','recipient','link','chat'];
+function setupSantaLayout(){
+ const grid=document.querySelector('.santa-detail-layout');if(!grid||!grid.parentElement||grid.hasAttribute('data-santa-board'))return;
+ const main=grid.parentElement,order=['progress','participants','event','memory','wishes','exclusions','recipient','link','chat'];
  const cards=new Map([...main.querySelectorAll('[data-santa-block]')].map(card=>[card.dataset.santaBlock,card]));
  if(!cards.has('participants')||!cards.has('progress'))return;
- const order=defaultOrder.filter(id=>cards.has(id)),wideDefault=order.filter(id=>id==='progress'||id==='chat');
- const identity=state.currentUserId?'u:'+state.currentUserId:'g:'+state.memberId;
- const key='shursh-santa-layout-v1:'+identity+':'+state.event.id;
- const defaults=()=>({order:[...order],wide:[...wideDefault]});
- const normalize=value=>{
-  if(!value||!Array.isArray(value.order)||!Array.isArray(value.wide))return defaults();
-  const valid=ids=>[...new Set(ids.filter(id=>typeof id==='string'&&cards.has(id)))];
-  const saved=valid(value.order);return {order:[...saved,...order.filter(id=>!saved.includes(id))],wide:[...new Set([...valid(value.wide),...wideDefault.filter(id=>!saved.includes(id))])]};
- };
- let saved=defaults();try{saved=normalize(JSON.parse(localStorage.getItem(key)));}catch(_){}
- let layout=normalize(saved),editing=false,drag=null,frame=0,disposed=false;
- const toolbar=document.createElement('div');toolbar.className='santa-board-toolbar';
- toolbar.innerHTML='<button type="button" class="btn btn-soft btn-small" data-board-edit aria-expanded="false">Настроить расположение</button><div class="santa-board-actions" data-board-actions hidden><button type="button" class="btn btn-dark btn-small" data-board-save>Готово</button><button type="button" class="btn btn-soft btn-small" data-board-cancel>Отмена</button><button type="button" class="btn btn-soft btn-small" data-board-reset>Сбросить</button></div><p class="note" data-board-hint hidden>Перетащи блок за ручку или используй стрелки на клавиатуре. Ширину можно изменить отдельно.</p><span class="sr-only" role="status" data-board-status></span>';
- const oldColumns=[...grid.children];main.insertBefore(toolbar,grid);grid.dataset.santaBoard='';
- const labels={progress:'Прогресс игры',participants:'Участники',event:'О событии',wishes:'Мои пожелания',exclusions:'Исключения',recipient:'Жеребьёвка и получатель',memory:'Фото на память',link:'Личная ссылка',chat:'Чаты игры'};
- const controls=new Map();
- for(const id of order){const card=cards.get(id);const bar=document.createElement('div');bar.className='santa-board-card-tools';bar.hidden=true;
-  const handle=document.createElement('button');handle.type='button';handle.className='btn btn-soft btn-small santa-board-handle';handle.dataset.boardHandle=id;handle.setAttribute('aria-label','Переместить: '+labels[id]);handle.title='Перетащить или нажать стрелки';handle.textContent='⠿ Переместить';
-  const width=document.createElement('button');width.type='button';width.className='btn btn-soft btn-small santa-board-width';width.dataset.boardWidth=id;width.setAttribute('aria-label','На всю ширину: '+labels[id]);width.textContent='На всю ширину';
-  bar.append(handle,width);card.prepend(bar);controls.set(id,{bar,handle,width});
- }
- for(const id of order)grid.append(cards.get(id));
+ const oldColumns=[...grid.children];
+ grid.dataset.santaBoard='';
+ // Keep the original standard order and move existing nodes only once.
+ // Layout is no longer user-editable; historical localStorage is ignored.
+ for(const id of order)if(cards.has(id))grid.append(cards.get(id));
  for(const col of oldColumns)if(!col.children.length)col.remove();
- const edit=toolbar.querySelector('[data-board-edit]'),actions=toolbar.querySelector('[data-board-actions]'),hint=toolbar.querySelector('[data-board-hint]'),status=toolbar.querySelector('[data-board-status]');
- const announce=value=>{status.textContent=value;};
- const apply=()=>{
-  for(let i=0;i<layout.order.length;i++){const card=cards.get(layout.order[i]);if(grid.children[i]!==card)grid.insertBefore(card,grid.children[i]||null);}
-  for(const id of layout.order){const full=layout.wide.includes(id);cards.get(id).dataset.wide=String(full);controls.get(id).width.setAttribute('aria-pressed',String(full));}
- };
- const setEditing=value=>{editing=value;grid.classList.toggle('is-board-editing',value);edit.hidden=value;edit.setAttribute('aria-expanded',String(value));actions.hidden=!value;hint.hidden=!value;for(const c of controls.values())c.bar.hidden=!value;};
- const move=(id,to)=>{
-  const from=layout.order.indexOf(id);if(from<0||to<0||to>=layout.order.length||to===from)return;
-  layout.order.splice(from,1);layout.order.splice(to,0,id);apply();controls.get(id).handle.focus({preventScroll:true});announce(labels[id]+': позиция '+(to+1)+' из '+layout.order.length);
- };
- const hit=()=>{if(!drag)return;const card=document.elementFromPoint(drag.x,drag.y)?.closest('[data-santa-block]');const id=card?.parentElement===grid?card.dataset.santaBlock:null;const next=id!==drag.id&&cards.has(id)?id:null;
-  if(drag.target!==next){if(drag.target)cards.get(drag.target).removeAttribute('data-board-drop');drag.target=next;if(next)cards.get(next).dataset.boardDrop='';}
- };
- const tick=()=>{frame=0;if(!drag?.moved||disposed)return;const top=Math.max(0,document.querySelector('.site-header')?.getBoundingClientRect().bottom||0);const edge=64;
-  const dy=drag.y<top+edge?-Math.min(18,Math.max(0,(top+edge-drag.y)/4)):drag.y>innerHeight-edge?Math.min(18,(drag.y-innerHeight+edge)/4):0;
-  if(dy)window.scrollBy({top:dy,behavior:'instant'});hit();frame=requestAnimationFrame(tick);
- };
- const end=commit=>{if(!drag)return;const {id,target,handle,pointer,moved}=drag;drag=null;cancelAnimationFrame(frame);frame=0;cards.get(id).removeAttribute('data-board-drag');if(target)cards.get(target).removeAttribute('data-board-drop');if(handle.hasPointerCapture(pointer))handle.releasePointerCapture(pointer);if(commit&&moved&&target)move(id,layout.order.indexOf(target));};
- const down=e=>{const handle=e.target.closest('[data-board-handle]');if(!editing||!handle||!grid.contains(handle)||drag||!e.isPrimary||e.button!==0)return;e.preventDefault();handle.focus({preventScroll:true});drag={id:handle.dataset.boardHandle,handle,pointer:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,target:null};handle.setPointerCapture(e.pointerId);};
- const motion=e=>{if(!drag||e.pointerId!==drag.pointer)return;drag.x=e.clientX;drag.y=e.clientY;if(!drag.moved&&Math.hypot(drag.x-drag.startX,drag.y-drag.startY)>=6){drag.moved=true;cards.get(drag.id).dataset.boardDrag='';frame=requestAnimationFrame(tick);}if(drag.moved){e.preventDefault();hit();}};
- const up=e=>{if(drag&&e.pointerId===drag.pointer){drag.x=e.clientX;drag.y=e.clientY;hit();end(true);}};
- const cancel=e=>{if(drag&&e.pointerId===drag.pointer)end(false);};
- const keyboard=e=>{const handle=e.target.closest('[data-board-handle]');if(!editing||!handle)return;const id=handle.dataset.boardHandle,i=layout.order.indexOf(id),to={ArrowLeft:i-1,ArrowUp:i-1,ArrowRight:i+1,ArrowDown:i+1,Home:0,End:layout.order.length-1}[e.key];if(to!==undefined){e.preventDefault();end(false);move(id,to);}else if(e.key==='Escape'){e.preventDefault();end(false);}};
- const toggle=e=>{const button=e.target.closest('[data-board-width]');if(!editing||!button)return;const id=button.dataset.boardWidth;if(layout.wide.includes(id))layout.wide=layout.wide.filter(x=>x!==id);else layout.wide.push(id);apply();};
- edit.addEventListener('click',()=>{layout=normalize(saved);setEditing(true);apply();controls.get(layout.order[0]).handle.focus({preventScroll:true});});
- toolbar.querySelector('[data-board-save]').addEventListener('click',()=>{end(false);saved=normalize(layout);let stored=true;try{localStorage.setItem(key,JSON.stringify(saved));}catch(_){stored=false;}setEditing(false);edit.focus({preventScroll:true});if(!stored)notice('Расположение сохранено только до обновления страницы',true);else announce('Расположение сохранено');});
- toolbar.querySelector('[data-board-cancel]').addEventListener('click',()=>{end(false);layout=normalize(saved);apply();setEditing(false);edit.focus({preventScroll:true});});
- toolbar.querySelector('[data-board-reset]').addEventListener('click',()=>{end(false);layout=defaults();apply();announce('Восстановлено исходное расположение');});
- grid.addEventListener('pointerdown',down);grid.addEventListener('pointermove',motion);grid.addEventListener('pointerup',up);grid.addEventListener('pointercancel',cancel);grid.addEventListener('lostpointercapture',cancel);grid.addEventListener('keydown',keyboard);grid.addEventListener('click',toggle);
- apply();setEditing(false);
- gameLifecycleCleanup.push(()=>{disposed=true;end(false);grid.removeEventListener('pointerdown',down);grid.removeEventListener('pointermove',motion);grid.removeEventListener('pointerup',up);grid.removeEventListener('pointercancel',cancel);grid.removeEventListener('lostpointercapture',cancel);grid.removeEventListener('keydown',keyboard);grid.removeEventListener('click',toggle);});
 }
 
 function setupGameChat(state){
