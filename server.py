@@ -1318,7 +1318,8 @@ class Handler(BaseHTTPRequestHandler):
                 JOIN santa_events e ON e.id=p.event_id WHERE p.access_hash=?''',
                 (token_hash(match.group(1)),)).fetchone()
             if not member: raise ApiError(404,'Личная ссылка недействительна')
-            return 200,{'participants':self.santa_roster(con,member['event_id']),
+            return 200,{'participants':[{k:v for k,v in row.items() if k!='user_id'}
+                                        for row in self.santa_roster(con,member['event_id'])],
                         'status':member['status']},None
         match=re.fullmatch(r'/api/participant/([A-Za-z0-9_\-]+)',path)
         if match and method=='GET':

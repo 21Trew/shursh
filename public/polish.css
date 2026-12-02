@@ -1916,7 +1916,7 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 /* Game-only header: a single aligned group where it fits, two equal
    action columns on phones. Status stays distinct from action buttons. */
 .page-hero.santa-game-hero{align-items:center;flex-wrap:wrap}
-.santa-game-hero>.santa-game-status{min-width:0;max-width:100%;gap:8px;align-items:center}
+.santa-game-hero>.santa-game-status{min-width:0;max-width:100%;gap:8px;align-items:stretch}
 .santa-game-hero>.santa-game-status>:is(.btn,.chip){
  min-height:44px;margin:0;justify-content:center;box-sizing:border-box;
 }

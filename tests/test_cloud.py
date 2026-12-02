@@ -1646,7 +1646,8 @@ def test_santa_roster_profile_avatars_all_authorized_views(application):
                 roster=call(client,'GET',endpoint).json['participants']
                 assert [p['avatar_emoji'] for p in roster]==['🦊','🐼',None]
                 assert all(not ({'email','access_hash','access_token','giver_id','receiver_id'} & p.keys()) for p in roster)
-        assert all('user_id' not in p for p in call(guest,'GET',f'/api/participant/{token}').json['participants'])
+        for endpoint in (f'/api/participant/{token}',f'/api/participant/{token}/roster'):
+            assert all('user_id' not in p for p in call(guest,'GET',endpoint).json['participants'])
         call(member,'PATCH','/api/profile/me',{'avatar_emoji':'🐱'})
         for client,path in viewers:
             assert call(client,'GET',path+'/roster').json['participants'][1]['avatar_emoji']=='🐱'

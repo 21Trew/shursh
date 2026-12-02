@@ -5884,7 +5884,7 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
             assert status.evaluate("""el=>{
               const [a,b]=[...el.querySelectorAll('button')].map(n=>n.getBoundingClientRect());
               const c=el.querySelector('.chip').getBoundingClientRect();
-              return Math.abs(a.top-b.top)<=1&&Math.abs(a.width-b.width)<=1&&c.bottom<=a.top+1&&Math.abs(c.left-a.left)<=1;
+              return Math.abs(a.top-b.top)<=1&&Math.abs(a.width-b.width)<=1&&Math.abs(a.height-b.height)<=1&&c.bottom<=a.top+1&&Math.abs(c.left-a.left)<=1;
             }""")
         records.append({'role':role,'phase':phase,'width':width,**geometry})
     try:
