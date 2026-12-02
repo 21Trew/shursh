@@ -14,22 +14,34 @@ let supportConfig=(()=>{
  if(isPreview||!/^(?:https:\/\/vtb\.paymo\.ru\/collect-money\/qr\/\?transaction=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https:\/\/www\.sberbank\.ru\/ru\/choise_bank\?requisiteNumber=7[0-9]{10}&bankCode=[0-9]{12})$/.test(url)||!/^\/api\/support\/qr\/[a-f0-9]{20}$/.test(qr))return null;
  return Object.freeze({url,qr,modules:49});
 })();
+const supportCopyDefaults=Object.freeze({"title":"сделать доброе дело","qr_label":"Отсканируй QR-код","heading":"Любая комфортная сумма","description":"Твоя поддержка помогает Шуршу развиваться и оставаться бесплатным и без рекламы","sum_note":"Укажи сумму при переводе","footer":"Поддержка добровольная. Спасибо, что ты с нами!","button":"Поддержать"});
+const supportCopyLimits=Object.freeze({"title":56,"qr_label":48,"heading":56,"description":180,"sum_note":72,"footer":120,"button":32});
+function normalizeSupportCopy(value){
+ const result={};
+ for(const [key,fallback] of Object.entries(supportCopyDefaults)){
+  const text=value?.[key];
+  result[key]=typeof text==='string'&&Array.from(text).length<=supportCopyLimits[key]&&(text.trim()||!['title','button'].includes(key))?text:fallback;
+ }
+ return Object.freeze(result);
+}
+function supportCopy(){return supportConfig?.copy||supportCopyDefaults;}
 let supportOpener=null;
 const supportManaged=!isPreview&&document.querySelector('meta[name="shursh-support-managed"]')?.content==='1';
 let supportConfigGeneration=0,supportConfigPending=null,supportLastCheck=0;
 function parseManagedSupport(data){
  if(!data?.enabled||typeof data.url!=='string'||data.url.length>200||!/^\/api\/support\/qr\/[a-f0-9]{20}$/.test(data.qr||'')||!Number.isInteger(data.modules)||data.modules<49||data.modules>69)return null;
  try{const u=new URL(data.url);if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.includes('.'))return null;}catch{return null;}
- return Object.freeze({url:data.url,qr:data.qr,modules:data.modules});
+ return Object.freeze({url:data.url,qr:data.qr,modules:data.modules,copy:normalizeSupportCopy(data.copy)});
 }
 function syncSupportEntryPoints(){
  if(!supportManaged)return;
  for(const el of app.querySelectorAll('.footer-support,.profile-support'))el.hidden=!supportConfig;
+ for(const el of app.querySelectorAll('.profile-support h2'))if(el.textContent!==supportCopy().title)el.textContent=supportCopy().title;
 }
 function applySupportConfig(config){
- const previous=supportConfig?.url;
+ const previous=supportConfig;
  supportConfig=config;syncSupportEntryPoints();
- if(previous!==config?.url&&modalRoot.querySelector('.support-modal'))closeModal();
+ if(JSON.stringify(previous)!==JSON.stringify(config)&&modalRoot.querySelector('.support-modal'))closeModal();
 }
 async function refreshSupportConfig({force=false}={}){
  if(!supportManaged)return supportConfig;
@@ -825,10 +837,11 @@ async function supportModal(opener){
  if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||!opener?.isConnected||modalRoot.firstElementChild)return;
  if(!supportConfig){if(supportManaged)notice('Поддержка временно недоступна',true);return;}
  const modules=supportConfig.modules||49,desktop=Math.floor(196/modules)*modules,mobile=Math.floor(147/modules)*modules;
- modal({title:'сделать доброе дело',size:'support',
-  content:'<div class="support-grid"><div class="support-qr"><div class="support-qr-frame" style="--support-qr-desktop:'+desktop+'px;--support-qr-mobile:'+mobile+'px"><img src="'+attr(supportConfig.qr)+'" alt="QR-код для добровольного перевода" width="'+(modules*12)+'" height="'+(modules*12)+'"></div><span class="support-qr-label">Отсканируй QR-код</span></div>'+
-   '<div class="support-copy"><img class="support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086"><h3>Любая комфортная сумма</h3><p>Твоя поддержка помогает Шуршу развиваться и оставаться бесплатным и без рекламы</p><p class="support-sum-note">Укажи сумму при переводе</p></div></div>',
-  footer:'<div class="support-footer-grid"><p class="support-foot-left">Поддержка добровольная. Спасибо, что ты с нами!</p><a class="btn btn-dark support-bank-link" href="'+attr(supportConfig.url)+'" target="_blank" rel="noopener noreferrer">Поддержать '+ico('heart',18)+'</a></div>'});
+ const copy=supportCopy();
+ modal({title:copy.title,size:'support',
+  content:'<div class="support-grid"><div class="support-qr"><div class="support-qr-frame" style="--support-qr-desktop:'+desktop+'px;--support-qr-mobile:'+mobile+'px"><img src="'+attr(supportConfig.qr)+'" alt="QR-код для добровольного перевода" width="'+(modules*12)+'" height="'+(modules*12)+'"></div><span class="support-qr-label">'+esc(copy.qr_label)+'</span></div>'+
+   '<div class="support-copy"><img class="support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086"><h3>'+esc(copy.heading)+'</h3><p>'+esc(copy.description)+'</p><p class="support-sum-note">'+esc(copy.sum_note)+'</p></div></div>',
+  footer:'<div class="support-footer-grid"><p class="support-foot-left">'+esc(copy.footer)+'</p><a class="btn btn-dark support-bank-link" href="'+attr(supportConfig.url)+'" target="_blank" rel="noopener noreferrer">'+esc(copy.button)+' '+ico('heart',18)+'</a></div>'});
  const dialog=modalRoot.querySelector('.support-modal');
  if(!dialog)return;
  dialog.classList.toggle('support-dense',modules>49);

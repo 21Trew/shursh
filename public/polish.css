@@ -1836,3 +1836,21 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 @media(max-width:900px){.santa-detail-layout[data-santa-board]{grid-template-columns:minmax(0,1fr);gap:14px}.santa-board-width{display:none!important}.santa-board-toolbar [data-board-hint]{text-align:left}}
 @container santa-progress-card (max-width:650px){.santa-progress{grid-template-columns:1fr;padding:10px;border-radius:22px;gap:0}.santa-progress .sp-mascot{padding:10px;min-height:156px;max-height:190px;border-radius:15px}.santa-progress .sp-mascot img{width:166px;max-width:100%;height:auto}.santa-progress .sp-summary{padding:17px 5px 6px}.santa-progress .sp-summary h2{font-size:23px;margin:0 0 12px 4px}.santa-progress .sp-steps{gap:7px}.santa-progress .sp-steps:before{left:16px}.santa-progress .sp-step{grid-template-columns:34px minmax(0,1fr);gap:7px}.santa-progress .sp-step-icon{width:34px;height:34px}.santa-progress .sp-step-icon svg{width:19px;height:19px}.santa-progress .sp-step-content{padding:9px 10px;border-radius:12px}.santa-progress .sp-step-head strong{font-size:14px}.santa-progress .sp-count b{font-size:17px}.santa-progress .sp-count{font-size:12px}.santa-progress .sp-step-sub{font-size:11px;margin:6px 0 0}.santa-progress .sp-track{height:4px}}
 .santa-progress .sp-participants .sp-step-content{background:var(--surface-card);border-color:var(--border)}
+
+/* Support editor: follows the public modal composition without navigating to a payment link. */
+.admin-support-editor{max-width:760px;margin-inline:auto;min-width:0}
+.admin-support-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px;align-items:start}
+.admin-support-qr-column,.admin-support-copy-column,.admin-support-controls{display:grid;gap:12px;min-width:0}
+.admin-support-qr-column .admin-support-preview{margin:0;min-width:0}
+.admin-support-qr-column .admin-support-preview img{width:min(100%,260px);aspect-ratio:1;object-fit:contain}
+.admin-support-qr-column [data-support-qr-empty]{min-height:110px;display:grid;place-items:center;text-align:center;border:1px dashed var(--border);border-radius:12px}
+.admin-support-qr-column [data-support-qr-empty][hidden]{display:none}
+.admin-support-mascot{width:min(100%,160px);height:auto;justify-self:center;object-fit:contain}
+.admin-support-editor :is(input,textarea){min-width:0;max-width:100%;width:100%}
+.admin-support-cta-preview{width:100%;min-height:49px;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+.admin-support-controls{border-top:1px solid var(--border);padding-top:16px}
+.support-modal :is(.support-copy h3,.support-copy p,.support-qr-label,.support-foot-left,.support-bank-link){overflow-wrap:anywhere}
+.support-modal :is(.support-copy h3,.support-copy p,.support-qr-label,.support-foot-left):empty{display:none}
+.support-modal :is(.support-copy p,.support-foot-left){white-space:pre-line}
+.admin-support-editor label{min-width:0}
+@media(max-width:600px){.admin-support-layout{grid-template-columns:1fr;gap:18px}}

@@ -4269,6 +4269,21 @@ def test_managed_support_auth_preview_revision_and_disable(application,monkeypat
         assert disabled['revision']==2 and not disabled['enabled']
         assert call(guest,'GET','/api/support/config').json=={'enabled':False}
         call(guest,'GET',qr,status=404)
+        from cloud.support_settings import COPY_DEFAULTS
+        qr_url='https://qr.example.org/another'
+        copy={**COPY_DEFAULTS,'title':'Помочь проекту','description':'Текст <b>без HTML</b>\nВторая строка','button':'Перевести'}
+        edited={**payload,'revision':2,'qr_url':qr_url,'copy':copy}
+        call(manager,'PATCH',path,{**edited,'qr_url':'https://localhost/x'},400)
+        call(manager,'PATCH',path,{**edited,'copy':{**copy,'button':'x'*33}},400)
+        call(manager,'PATCH',path,{**edited,'copy':{**copy,'title':''}},400)
+        state=call(manager,'PATCH',path,edited).json['settings']
+        assert state['revision']==3 and state['copy']==copy and state['qr_url']==qr_url
+        public=call(guest,'GET','/api/support/config').json
+        assert public['url']==url and public['copy']==copy and public['qr_url']==qr_url
+        assert call(guest,'GET',public['qr']).data==support.qr_png(qr_url)
+        call(guest,'GET',qr,status=404)
+        call(manager,'PATCH',path,edited,409)
+        assert call(manager,'GET',path).json['settings']==state
         with db.transaction() as con:
             events=con.execute("SELECT event,object_id,category FROM admin_audit_events WHERE event IN ('admin.support_settings_changed','admin.support_settings_rejected')").fetchall()
             assert any(r['event']=='admin.support_settings_changed' and r['object_id']==2 for r in events)
