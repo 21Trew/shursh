@@ -5345,6 +5345,10 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             assert layout['cols']==(1 if width<=359 else 2) and layout['qr']==588 and layout['mascot']==1448,layout
                             assert layout['label'][3]<=layout['hint'][1]+1 and layout['arrow'][4]>0 and layout['arrow'][5]>0,layout
                             assert layout['pointer']=='none' and layout['down']==(width<=359),layout
+                            if width>=761 and height>=461:
+                                assert layout['arrow'][4]==64 and layout['arrow'][5]==42,layout
+                            else:
+                                assert layout['arrow'][4]==(37 if width<=760 else 52),layout
                             assert layout['arrow'][0]>=layout['d'][0] and layout['arrow'][2]<=layout['d'][2]+1,layout
                             frame=dialog.locator('.support-qr-frame')
                             frame.scroll_into_view_if_needed()

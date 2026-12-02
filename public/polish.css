@@ -1867,3 +1867,9 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
 @media(max-width:359px){.support-modal .support-arrow-diagonal{display:none}.support-modal .support-arrow-down{display:inline}}
 @media(max-width:500px){.support-modal.support-dense .support-arrow-diagonal{display:none}.support-modal.support-dense .support-arrow-down{display:inline}}
 @media(max-width:600px){.admin-support-editor .support-arrow-diagonal{display:none}.admin-support-editor .support-arrow-down{display:inline}}
+
+/* Desktop QR hint: bring the pencil arrow closer to the payment CTA. */
+@media(min-width:761px) and (min-height:461px){
+ .support-modal .support-qr-hint{justify-content:flex-end;gap:10px;padding-left:12px;margin-top:3px}
+ .support-modal .support-hint-arrow{width:64px;height:42px;flex-basis:64px;transform:translate(12px,16px)}
+}
