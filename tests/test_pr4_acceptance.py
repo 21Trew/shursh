@@ -5232,7 +5232,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
         state=call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':state['revision']}).json['theme']
     if state['active']!='winter':
         state=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':state['revision']}).json['theme']
-    sizes=((1440,900),(1024,768),(768,1024),(760,600),(430,932),(390,844),(360,640),(320,568),(844,390))
+    sizes=((1440,900),(1024,768),(768,1024),(760,600),(761,600),(760,600),(761,460),(761,461),(430,932),(390,844),(360,640),(320,568),(844,390))
     out=OUTPUT/'voluntary-support'/('sber' if 'sberbank.ru' in url else 'paymo');out.mkdir(parents=True,exist_ok=True)
     try:
         with sync_playwright() as play:
@@ -5293,7 +5293,16 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                         page.evaluate("document.fonts.ready")
                         for width,height in sizes:
                             page.set_viewport_size({'width':width,'height':height})
-                            page.evaluate("()=>Promise.all([...document.querySelectorAll('.support-modal img')].map(i=>i.decode()))")
+                            # Resize is asynchronous in the browser. Wait for the viewport and
+                            # media queries, not for the asserted arrow size (which must stay strict).
+                            page.wait_for_function("""([w,h])=>innerWidth===w&&innerHeight===h
+                                &&matchMedia('(max-width:760px)').matches===(w<=760)
+                                &&matchMedia('(min-width:761px) and (min-height:461px)').matches===(w>=761&&h>=461)""",arg=[width,height])
+                            page.evaluate("""async()=>{
+                                await Promise.all([...document.querySelectorAll('.support-modal img')].map(i=>i.decode()));
+                                await document.fonts.ready;
+                                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                            }""")
                             layout=dialog.evaluate("""d=>{
                                 const r=e=>{const b=e.getBoundingClientRect();return [b.x,b.y,b.right,b.bottom,b.width,b.height]};
                                 const q=s=>d.querySelector(s), b=q('.modal-scroll-area');
@@ -5304,6 +5313,8 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                                 qr:q('.support-qr-frame img').naturalWidth,mascot:q('.support-mascot').naturalWidth,
                                 hint:r(q('.support-qr-hint')),arrow:r(q('.support-hint-arrow')),label:r(q('.support-qr-label')),
                                 pointer:getComputedStyle(q('.support-hint-arrow')).pointerEvents,
+                                viewport:[innerWidth,innerHeight],mobile:matchMedia('(max-width:760px)').matches,
+                                desktop:matchMedia('(min-width:761px) and (min-height:461px)').matches,
                                 down:getComputedStyle(q('.support-arrow-down')).display!=='none'};
                             }""")
                             assert layout['overflow']<=1 and layout['d'][0]>=-1 and layout['d'][2]<=width+1,layout
@@ -5313,10 +5324,14 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             assert layout['cols']==(1 if width<=359 else 2) and layout['qr']==588 and layout['mascot']==1448,layout
                             assert layout['label'][3]<=layout['hint'][1]+1 and layout['arrow'][4]>0 and layout['arrow'][5]>0,layout
                             assert layout['pointer']=='none' and layout['down']==(width<=359),layout
+                            assert layout['viewport']==[width,height],layout
+                            assert layout['mobile']==(width<=760) and layout['desktop']==(width>=761 and height>=461),layout
                             if width>=761 and height>=461:
-                                assert layout['arrow'][4]==64 and layout['arrow'][5]==42,layout
+                                assert layout['arrow'][4:]==[64,42],layout
+                            elif width<=760:
+                                assert layout['arrow'][4:]==[37,26],layout
                             else:
-                                assert layout['arrow'][4]==(37 if width<=760 else 52),layout
+                                assert layout['arrow'][4:]==[52,34],layout
                             assert layout['arrow'][0]>=layout['d'][0] and layout['arrow'][2]<=layout['d'][2]+1,layout
                             frame=dialog.locator('.support-qr-frame')
                             frame.scroll_into_view_if_needed()
@@ -5752,6 +5767,16 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
     call(member,'PATCH',f'/api/member/{eid}/preferences',{'wanted':'','unwanted':'Сладкое'})
     out=OUTPUT/'santa-board';out.mkdir(parents=True,exist_ok=True)
     records=[]
+    viewer_states={}
+    def expected_order(role,status):
+        order=['progress','participants','event']
+        if status!='open':order.append('memory')
+        order.append('wishes')
+        if role=='owner' and status=='open':order.append('exclusions')
+        order.append('recipient')
+        if role=='guest':order.append('link')
+        order.append('chat')
+        return order
     try:
         with sync_playwright() as play:
             browser=getattr(play,engine).launch(headless=True)
@@ -5791,12 +5816,9 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
                         order=lambda: grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')
                         expect(grid).to_be_visible()
                         original=order()
-                        expected=['progress','participants','event','memory','wishes']
-                        if role=='owner':expected.append('exclusions')
-                        expected.append('recipient')
-                        if role=='guest':expected.append('link')
-                        expected.append('chat')
+                        expected=expected_order(role,'open')
                         assert original==expected,(role,original,expected)
+                        expect(grid.locator('[data-santa-block="memory"]')).to_have_count(0)
                         expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,.santa-board-card-tools')).to_have_count(0)
                         # Previously saved custom order/width must not affect any viewer.
                         page.evaluate("""()=>{
@@ -5831,8 +5853,52 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
                         page.evaluate("scrollTo({top:0,behavior:'instant'})")
                         page.screenshot(path=str(out/f'{engine}-{role}.png'),animations='disabled')
                         assert not errors,errors
+                        viewer_states[role]=(route,ctx.storage_state())
                     finally:
                         ctx.close()
+                # Advance the actual disposable game, preserving each viewer's
+                # authenticated session and historical localStorage across phases.
+                for phase,action in (('drawn','draw'),('finished','finish')):
+                    call(owner,'POST',base+'/'+action,{})
+                    for role,(route,storage) in viewer_states.items():
+                        ctx=browser.new_context(viewport={'width':1440,'height':900},
+                            ignore_https_errors=True,service_workers='block',reduced_motion='reduce',storage_state=storage)
+                        try:
+                            page=ctx.new_page()
+                            errors=[]
+                            page.on('pageerror',lambda error:errors.append(str(error)))
+                            page.goto(browser_https+route)
+                            grid=page.locator('[data-santa-board]')
+                            expect(grid).to_be_visible()
+                            order=grid.locator(':scope > [data-santa-block]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.santaBlock)')
+                            assert order==expected_order(role,phase),(role,phase,order)
+                            expect(page.locator('[data-board-edit],[data-board-handle],[data-board-width],.santa-board-toolbar,.santa-board-card-tools')).to_have_count(0)
+                            memory=grid.locator(':scope > [data-santa-block="memory"]')
+                            expect(memory).to_have_count(1)
+                            expect(memory.locator('h2')).to_have_text('Фото на память')
+                            if phase=='drawn':
+                                expect(memory).to_contain_text('Фото можно добавить после завершения игры')
+                            else:
+                                expect(memory).to_have_attribute('aria-label','Общее фото на память')
+                            expect(memory.locator('#santa-memory-input')).to_have_count(1 if phase=='finished' and role=='owner' else 0)
+                            expect(grid.locator('#game-chat')).to_have_count(1)
+                            expect(grid.locator('[data-chat-room]')).to_have_count(3)
+                            for width,height in ((390,844),(1440,900)):
+                                page.set_viewport_size({'width':width,'height':height})
+                                page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));}")
+                                geometry=grid.evaluate("""el=>{
+                                  const r=[...el.children].map(n=>n.getBoundingClientRect());
+                                  return {overflow:document.documentElement.scrollWidth-innerWidth,
+                                    overlap:r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)),
+                                    columns:getComputedStyle(el).gridTemplateColumns.split(' ').length};
+                                }""")
+                                assert geometry['overflow']<=2 and not geometry['overlap'],(role,phase,width,geometry)
+                                assert geometry['columns']==(1 if width<=900 else 2),geometry
+                                records.append({'role':role,'phase':phase,'width':width,**geometry})
+                                page.screenshot(path=str(out/f'{engine}-{role}-{phase}-{width}.png'),animations='disabled')
+                            assert not errors,errors
+                        finally:
+                            ctx.close()
             finally:
                 browser.close()
         (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
