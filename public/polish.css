@@ -1869,17 +1869,26 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
  .support-modal .support-hint-arrow{width:64px;height:42px;flex-basis:64px;transform:translate(12px,16px)}
 }
 
-/* Mobile arrow belongs to the fixed CTA, not the scrollable QR column. */
+/* Two-column mobile: a hand-drawn diagonal arrow leads into the CTA's upper-left corner.
+   Keep the single-column variant above the CTA so it cannot leave the modal. */
 .support-modal .support-mobile-arrow{display:none}
 @media(max-width:760px){
  .support-modal .support-qr-hint .support-hint-arrow{display:none}
- .support-modal.support-has-hint .support-footer-grid{padding-top:20px}
+ .support-modal.support-has-hint .support-footer-grid{padding-top:30px}
  .support-modal .support-bank-link{position:relative;overflow:visible}
- .support-modal .support-bank-link>.support-mobile-arrow{display:block;position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:37px;height:26px;max-width:none;color:#c5473c;pointer-events:none}
+ .support-modal .support-bank-link>.support-mobile-arrow{display:block;position:absolute;bottom:calc(100% + 14px);left:-44px;transform:none;width:40px;height:40px;max-width:none;color:#c5473c;pointer-events:none;z-index:1}
+ .support-mobile-arrow .support-mobile-down{display:none}
+}
+@media(max-width:760px) and (max-height:460px){
+ .support-modal.support-has-hint .support-footer-grid{padding-top:44px}
 }
 @media(max-width:359px){
  .support-modal.support-has-hint .support-footer-grid{padding-top:0;gap:30px}
+ .support-modal .support-bank-link>.support-mobile-arrow{bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:37px;height:26px}
+ .support-modal .support-mobile-diagonal{display:none}.support-modal .support-mobile-down{display:inline}
 }
 @media(max-width:500px){
  .support-modal.support-dense.support-has-hint .support-footer-grid{padding-top:0;gap:30px}
+ .support-modal.support-dense .support-bank-link>.support-mobile-arrow{bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:37px;height:26px}
+ .support-modal.support-dense .support-mobile-diagonal{display:none}.support-modal.support-dense .support-mobile-down{display:inline}
 }

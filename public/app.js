@@ -26,7 +26,7 @@ function normalizeSupportCopy(value){
 }
 function supportCopy(){return supportConfig?.copy||supportCopyDefaults;}
 function supportMobileArrowMarkup(text){
- return text?'<svg class="support-mobile-arrow" viewBox="0 0 72 46" width="72" height="46" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 5 C32 0 48 8 44 19 C40 30 25 25 29 16 C33 6 46 20 42 39 M34 30 L42 39 L49 30"/></svg>':'';
+ return text?'<svg class="support-mobile-arrow" viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path class="support-mobile-diagonal" d="M4 11 C12 1 23 5 28 16 C34 30 18 28 19 17 C20 7 31 19 35 29 L43 44 M32 37 L43 44 L42 31"/><path class="support-mobile-down" d="M8 5 C20 0 34 8 30 19 C26 29 15 24 18 15 C21 8 32 19 26 41 M19 33 L26 41 L34 33"/></svg>':'';
 }
 function supportHintMarkup(text){
  return '<div class="support-qr-hint"'+(text?'':' hidden')+'><span data-support-hint-text>'+esc(text)+'</span>'+

@@ -5330,7 +5330,8 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                                 pointer:getComputedStyle(q(matchMedia('(max-width:760px)').matches?'.support-mobile-arrow':'.support-hint-arrow')).pointerEvents,
                                 viewport:[innerWidth,innerHeight],mobile:matchMedia('(max-width:760px)').matches,
                                 desktop:matchMedia('(min-width:761px) and (min-height:461px)').matches,
-                                down:matchMedia('(max-width:760px)').matches||getComputedStyle(q('.support-arrow-down')).display!=='none'};
+                                down:matchMedia('(max-width:760px)').matches?getComputedStyle(q('.support-mobile-down')).display!=='none':getComputedStyle(q('.support-arrow-down')).display!=='none',
+                                diagonal:getComputedStyle(q('.support-mobile-diagonal')).display!=='none'};
                             }""")
                             assert layout['overflow']<=1 and layout['d'][0]>=-1 and layout['d'][2]<=width+1,layout
                             assert layout['d'][1]>=-1 and layout['d'][3]<=height+1,layout
@@ -5338,20 +5339,29 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             assert layout['c'][5]>=44 and layout['c'][3]<=layout['d'][3]+1,layout
                             assert layout['cols']==(1 if width<=359 else 2) and layout['qr']==588 and layout['mascot']==1448,layout
                             assert layout['label'][3]<=layout['hint'][1]+1 and layout['arrow'][4]>0 and layout['arrow'][5]>0,layout
-                            assert layout['pointer']=='none' and layout['down']==(width<=760) and layout['arrowCount']==1,layout
+                            assert layout['pointer']=='none' and layout['arrowCount']==1,layout
                             if width<=760:
                                 a,c,f,foot=layout['arrow'],layout['c'],layout['f'],layout['foot']
-                                assert f[1]<=a[1]+1 and a[3]<=c[1]+1 and c[1]-a[3]<=4,layout
-                                assert c[0]<=a[0] and a[2]<=c[2],layout
-                                assert abs((a[0]+a[2])-(c[0]+c[2]))<=2,layout
-                                assert min(a[2],foot[2])-max(a[0],foot[0])<=1 or min(a[3],foot[3])-max(a[1],foot[1])<=1,layout
-                                assert min(a[2],layout['qrbox'][2])-max(a[0],layout['qrbox'][0])<=1 or min(a[3],layout['qrbox'][3])-max(a[1],layout['qrbox'][1])<=1,layout
+                                assert a[3]<=c[1]+1,layout
+                                if layout['cols']==2:
+                                    assert layout['diagonal'] and not layout['down'],layout
+                                    assert 3<=c[0]-a[2]<=5 and 13<=c[1]-a[3]<=15,layout
+                                    assert f[1]-a[1]<=15 and a[3]>f[1],layout
+                                else:
+                                    assert layout['down'] and not layout['diagonal'],layout
+                                    assert f[1]<=a[1]+1 and c[1]-a[3]<=4,layout
+                                    assert c[0]<=a[0] and a[2]<=c[2],layout
+                                    assert abs((a[0]+a[2])-(c[0]+c[2]))<=2,layout
+                                for box in (foot,layout['qrbox'],layout['hint'],c):
+                                    assert min(a[2],box[2])-max(a[0],box[0])<=1 or min(a[3],box[3])-max(a[1],box[1])<=1,layout
+                            else:
+                                assert not layout['down'],layout
                             assert layout['viewport']==[width,height],layout
                             assert layout['mobile']==(width<=760) and layout['desktop']==(width>=761 and height>=461),layout
                             if width>=761 and height>=461:
                                 assert layout['arrow'][4:]==[64,42],layout
                             elif width<=760:
-                                assert layout['arrow'][4:]==[37,26],layout
+                                assert layout['arrow'][4:]==([40,40] if layout['cols']==2 else [37,26]),layout
                             else:
                                 assert layout['arrow'][4:]==[52,34],layout
                             assert layout['arrow'][0]>=layout['d'][0] and layout['arrow'][2]<=layout['d'][2]+1,layout
@@ -5359,7 +5369,7 @@ def test_voluntary_support_responsive_and_qr(browser_https,application,engine,mo
                             frame.scroll_into_view_if_needed()
                             with Image.open(BytesIO(frame.screenshot(animations='disabled'))) as image:
                                 assert any(code.text==url for code in zxingcpp.read_barcodes(image)),(engine,theme,width,height)
-                            if width in (1440,390,320):
+                            if width in (1440,430,390,360,320):
                                 page.screenshot(path=str(out/f'{engine}-{theme}-{width}.png'),animations='disabled')
                         page.set_viewport_size({'width':390,'height':844})
                         page.evaluate("""()=>{window.__supportHref=null;document.querySelector('.support-bank-link').addEventListener('click',e=>{e.preventDefault();window.__supportHref=e.currentTarget.href},{once:true});}""")
