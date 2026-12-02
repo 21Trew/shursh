@@ -1898,3 +1898,48 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
  .support-modal.support-dense .support-bank-link>.support-mobile-arrow{bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);width:37px;height:26px}
  .support-modal.support-dense .support-mobile-diagonal{display:none}.support-modal.support-dense .support-mobile-down{display:inline}
 }
+
+/* Shared invitation actions: accessible icon-only social brands on phones. */
+@media(max-width:760px){
+ .personal-invite-social,
+ :is(.personal-invite-modal,.santa-share) .personal-invite-social{
+  grid-template-columns:minmax(44px,1.25fr) repeat(4,minmax(44px,1fr));
+ }
+ .personal-invite-social .invite-social-label{display:none}
+ .personal-invite-social>.btn:is(.share-telegram,.share-vk,.share-max){
+  padding-inline:4px;gap:0;justify-content:center;
+ }
+ .personal-invite-social>.btn:is(.share-telegram,.share-vk,.share-max) svg{
+  width:22px;height:22px;flex-shrink:0;
+ }
+}
+/* Game-only header: a single aligned group where it fits, two equal
+   action columns on phones. Status stays distinct from action buttons. */
+.page-hero.santa-game-hero{align-items:center;flex-wrap:wrap}
+.santa-game-hero>.santa-game-status{min-width:0;max-width:100%;gap:8px;align-items:stretch}
+.santa-game-hero>.santa-game-status>:is(.btn,.chip){
+ min-height:44px;margin:0;justify-content:center;box-sizing:border-box;
+}
+.santa-detail-layout .person-row>.avatar.emoji-avatar{font-size:24px;line-height:1}
+@media(max-width:760px){
+ .santa-game-hero>.santa-game-status{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px;
+ }
+ .santa-game-hero>.santa-game-status>.chip{
+  grid-column:1/-1;justify-self:start;order:-1;
+ }
+ .santa-game-hero>.santa-game-status>.btn{
+  width:100%;min-width:0;white-space:normal;padding-inline:8px;text-align:center;
+ }
+ .santa-game-hero>.santa-game-status:not(:has([data-action="finish-santa"]))>.btn{
+  grid-column:1/-1;justify-self:start;width:auto;
+ }
+}
+
+/* Keep the admin QR inside the visible document, not under the fixed header. */
+.admin-support-preview{overflow-anchor:none}
+.admin-support-preview img{scroll-margin-block-start:calc(144px + env(safe-area-inset-top))}
+/* Keep invitation feedback in a reserved, separate row, including when empty. */
+.modal.personal-invite-modal>.modal-scroll-area{order:1}
+.modal.personal-invite-modal>.modal-toast-rail{display:flex;position:static;inset:auto;order:2;flex:0 0 56px;min-height:56px;max-height:56px;margin:0 12px;align-items:flex-start;padding-block:4px;overflow:auto}
+.modal.personal-invite-modal>.modal-fixed-footer{order:3}

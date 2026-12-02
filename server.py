@@ -1103,9 +1103,8 @@ class Handler(BaseHTTPRequestHandler):
             user=self.auth(con);eid=int(match.group(1))
             event=con.execute('SELECT * FROM santa_events WHERE id=? AND owner_id=?',(eid,user['id'])).fetchone()
             if not event: raise ApiError(404,'Игра не найдена')
-            participants=[dict(r) for r in con.execute('''SELECT p.id,p.name,p.user_id,count(pw.id) wish_count
-                               FROM participants p LEFT JOIN participant_wishes pw ON pw.participant_id=p.id
-                               WHERE p.event_id=? GROUP BY p.id ORDER BY p.id''',(eid,))]
+            participants=[{k:v for k,v in row.items() if k!='is_organizer'}
+                          for row in self.santa_roster(con,eid)]
             excluded=[dict(r) for r in con.execute('SELECT giver_id,receiver_id FROM exclusions WHERE event_id=?',(eid,))]
             my_part=con.execute('SELECT id FROM participants WHERE event_id=? AND user_id=?',(eid,user['id'])).fetchone()
             mine=None
@@ -1319,7 +1318,8 @@ class Handler(BaseHTTPRequestHandler):
                 JOIN santa_events e ON e.id=p.event_id WHERE p.access_hash=?''',
                 (token_hash(match.group(1)),)).fetchone()
             if not member: raise ApiError(404,'Личная ссылка недействительна')
-            return 200,{'participants':self.santa_roster(con,member['event_id']),
+            return 200,{'participants':[{k:v for k,v in row.items() if k!='user_id'}
+                                        for row in self.santa_roster(con,member['event_id'])],
                         'status':member['status']},None
         match=re.fullmatch(r'/api/participant/([A-Za-z0-9_\-]+)',path)
         if match and method=='GET':
@@ -1333,12 +1333,8 @@ class Handler(BaseHTTPRequestHandler):
                             FROM santa_events WHERE id=?''',(part['event_id'],)).fetchone()
             # A safe roster projection: never expose emails, user IDs, personal
             # access tokens, exclusions, draw pairings or another person's wishes.
-            participants=[dict(r) for r in con.execute('''SELECT p.id,p.name,count(pw.id) AS wish_count,
-                         CASE WHEN p.user_id=e.owner_id THEN 1 ELSE 0 END AS is_organizer
-                         FROM participants p JOIN santa_events e ON e.id=p.event_id
-                         LEFT JOIN participant_wishes pw ON pw.participant_id=p.id
-                         WHERE p.event_id=? GROUP BY p.id,p.name,p.user_id,e.owner_id
-                         ORDER BY p.id''',(part['event_id'],))]
+            participants=[{k:v for k,v in row.items() if k!='user_id'}
+                          for row in self.santa_roster(con,part['event_id'])]
             public_event=dict(event)
             if public_event['status']!='open':
                 public_event.pop('invite_key')

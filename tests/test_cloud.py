@@ -1627,6 +1627,40 @@ def test_live_santa_roster_is_private_and_updates_on_join(application):
     assert changed['participants'][1]['is_organizer']==0
 
 
+def test_santa_roster_profile_avatars_all_authorized_views(application):
+    owner=login(application)
+    member=login(application,'other@example.test')
+    previous=[call(c,'GET','/api/profile/me').json['profile']['avatar_emoji'] for c in (owner,member)]
+    eid=call(owner,'POST','/api/santas',{'title':'Roster avatar test'},201).json['id']
+    base=f'/api/santas/{eid}'
+    try:
+        call(owner,'PATCH','/api/profile/me',{'avatar_emoji':'🦊'})
+        call(member,'PATCH','/api/profile/me',{'avatar_emoji':'🐼'})
+        key=call(owner,'GET',base).json['event']['invite_key']
+        call(member,'POST',f'/api/invites/{key}/join',{'name':'Member'},201)
+        token=call(owner,'POST',base+'/participants',{'name':'Guest'},201).json['participant_token']
+        guest=application.test_client()
+        viewers=((owner,base),(member,f'/api/member/{eid}'),(guest,f'/api/participant/{token}'))
+        for client,path in viewers:
+            for endpoint in (path,path+'/roster'):
+                roster=call(client,'GET',endpoint).json['participants']
+                assert [p['avatar_emoji'] for p in roster]==['🦊','🐼',None]
+                assert all(not ({'email','access_hash','access_token','giver_id','receiver_id'} & p.keys()) for p in roster)
+        for endpoint in (f'/api/participant/{token}',f'/api/participant/{token}/roster'):
+            assert all('user_id' not in p for p in call(guest,'GET',endpoint).json['participants'])
+        call(member,'PATCH','/api/profile/me',{'avatar_emoji':'🐱'})
+        for client,path in viewers:
+            assert call(client,'GET',path+'/roster').json['participants'][1]['avatar_emoji']=='🐱'
+        call(guest,'GET',base+'/roster',status=401)
+        call(member,'GET',base+'/roster',status=404)
+        public=call(guest,'GET',f'/api/invites/{key}').json
+        assert 'participants' not in public and 'avatar_emoji' not in str(public)
+    finally:
+        call(owner,'DELETE',base,{})
+        for client,avatar in zip((owner,member),previous):
+            call(client,'PATCH','/api/profile/me',{'avatar_emoji':avatar})
+
+
 def test_santa_wishlist_library_single_request_and_owner_only(application):
     owner=login(application)
     other=login(application,'other@example.test')
