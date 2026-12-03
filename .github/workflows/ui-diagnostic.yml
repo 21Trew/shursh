@@ -1,0 +1,91 @@
+name: UI diagnostic (not release acceptance)
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Exact diagnostic profile
+        type: choice
+        options: [all, session, overlays]
+        default: all
+        required: true
+
+concurrency:
+  group: ui-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  auth-diagnostic:
+    name: Focused UI diagnostic (not release acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: shursh_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d shursh_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      SHURSH_DATABASE_URL: postgresql://postgres:ci-only-password@127.0.0.1:5432/shursh_ci
+      SHURSH_RATE_SECRET: ci-only-rate-secret
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Official image bakes both browsers and their system libraries.
+      # Match the pinned Python package version; avoid slow per-run apt mirrors.
+      # Host networking preserves the existing localhost-only disposable DB guard.
+      - name: Pull pinned Playwright Python image
+        run: docker pull mcr.microsoft.com/playwright/python:v1.56.0-noble
+      - uses: actions/cache/restore@v4
+        id: docker_pip_cache
+        with:
+          path: ~/.cache/shursh-playwright-pip
+          key: playwright-pip-noble-1.56.0-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'tools/requirements-ui.txt') }}
+      - name: Targeted auth/session and overlay preflight
+        env:
+          CI_DIAGNOSTIC_PROFILE: ${{ inputs.profile }}
+        run: |
+          mkdir -p "$HOME/.cache/shursh-playwright-pip"
+          docker run --rm --init --network host --ipc=host \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --env SHURSH_DATABASE_URL --env SHURSH_RATE_SECRET --env CI_DIAGNOSTIC_PROFILE --env GITHUB_SHA \
+            --env PIP_CACHE_DIR=/pip-cache \
+            --mount "type=bind,source=$HOME/.cache/shursh-playwright-pip,target=/pip-cache" \
+            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/work" \
+            --workdir /work mcr.microsoft.com/playwright/python:v1.56.0-noble \
+            bash -euc '
+              python --version
+              python -m virtualenv --no-download /tmp/shursh-ci-venv
+              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.56.0
+              /tmp/shursh-ci-venv/bin/python -m playwright --version
+              /tmp/shursh-ci-venv/bin/python tools/ci_auth_preflight.py --profile "$CI_DIAGNOSTIC_PROFILE"
+            '
+      - name: Upload sanitized PR4 browser acceptance screenshots and metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-auth-diagnostic
+          path: |
+            artifacts/pr4-ui/
+            artifacts/auth-preflight/
+          if-no-files-found: warn
+          retention-days: 7
+      # One cache writer avoids competing saves on cold runs.
+      - uses: actions/cache/save@v4
+        if: success() && steps.docker_pip_cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/shursh-playwright-pip
+          key: ${{ steps.docker_pip_cache.outputs.cache-primary-key }}
+

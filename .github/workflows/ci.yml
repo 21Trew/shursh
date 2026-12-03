@@ -103,6 +103,7 @@ jobs:
         run: python -m pytest -vv --durations=0 --durations-min=0 -s tests/test_cloud.py -m "not browser and not fontperf"
 
   browser-e2e:
+    needs: pr4-ui-preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     services:
@@ -136,13 +137,10 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - name: Browser E2E + font loading measurements
         run: python -m pytest -vv --durations=0 --durations-min=0 -s tests/test_cloud.py -m browser
-  pr4-ui-shard:
+  pr4-ui-preflight:
+    name: pr4-ui-shard (ui-0)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [soak-chromium, soak-webkit, ui-0, ui-1, ui-2]
     services:
       postgres:
         image: postgres:17
@@ -166,7 +164,6 @@ jobs:
           persist-credentials: false
       # The source/cascade checks are identical on every shard; run them once.
       - uses: actions/setup-python@v5
-        if: matrix.shard == 'ui-0'
         with:
           python-version: '3.13'
           cache: pip
@@ -175,13 +172,85 @@ jobs:
             requirements-dev.txt
             tools/requirements-ui.txt
       - run: python -m pip install -r tools/requirements-ui.txt
-        if: matrix.shard == 'ui-0'
       - name: UI source rule registry is synchronized
-        if: matrix.shard == 'ui-0'
         run: python tools/ui_audit.py --check
       - name: CSS cascade winners unchanged after refactor
-        if: matrix.shard == 'ui-0'
         run: python tools/css_effective_check.py --check
+      # Official image bakes both browsers and their system libraries.
+      # Match the pinned Python package version; avoid slow per-run apt mirrors.
+      # Host networking preserves the existing localhost-only disposable DB guard.
+      - name: Pull pinned Playwright Python image
+        run: docker pull mcr.microsoft.com/playwright/python:v1.56.0-noble
+      - uses: actions/cache/restore@v4
+        id: docker_pip_cache
+        with:
+          path: ~/.cache/shursh-playwright-pip
+          key: playwright-pip-noble-1.56.0-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'tools/requirements-ui.txt') }}
+      - name: Targeted auth/session and overlay preflight
+        env:
+          CI_UI_SHARD: ui-0
+        run: |
+          mkdir -p "$HOME/.cache/shursh-playwright-pip"
+          docker run --rm --init --network host --ipc=host \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --env SHURSH_DATABASE_URL --env SHURSH_RATE_SECRET --env CI_UI_SHARD --env GITHUB_SHA \
+            --env PIP_CACHE_DIR=/pip-cache \
+            --mount "type=bind,source=$HOME/.cache/shursh-playwright-pip,target=/pip-cache" \
+            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/work" \
+            --workdir /work mcr.microsoft.com/playwright/python:v1.56.0-noble \
+            bash -euc '
+              python --version
+              python -m virtualenv --no-download /tmp/shursh-ci-venv
+              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.56.0
+              /tmp/shursh-ci-venv/bin/python -m playwright --version
+              /tmp/shursh-ci-venv/bin/python tools/ci_ui_shards.py run "$CI_UI_SHARD"
+            '
+      - name: Upload sanitized PR4 browser acceptance screenshots and metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-ui-shard-ui-0
+          path: |
+            artifacts/pr4-ui/
+            artifacts/ci-timing/
+          if-no-files-found: warn
+          retention-days: 7
+      # One cache writer avoids competing saves on cold runs.
+      - uses: actions/cache/save@v4
+        if: success() && steps.docker_pip_cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/shursh-playwright-pip
+          key: ${{ steps.docker_pip_cache.outputs.cache-primary-key }}
+
+  pr4-ui-shard:
+    needs: pr4-ui-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [soak-chromium, soak-webkit, ui-1, ui-2]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: shursh_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d shursh_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      SHURSH_DATABASE_URL: postgresql://postgres:ci-only-password@127.0.0.1:5432/shursh_ci
+      SHURSH_RATE_SECRET: ci-only-rate-secret
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # Official image bakes both browsers and their system libraries.
       # Match the pinned Python package version; avoid slow per-run apt mirrors.
       # Host networking preserves the existing localhost-only disposable DB guard.
@@ -199,7 +268,7 @@ jobs:
           mkdir -p "$HOME/.cache/shursh-playwright-pip"
           docker run --rm --init --network host --ipc=host \
             --user "$(id -u):$(id -g)" --env HOME=/tmp \
-            --env SHURSH_DATABASE_URL --env SHURSH_RATE_SECRET --env CI_UI_SHARD \
+            --env SHURSH_DATABASE_URL --env SHURSH_RATE_SECRET --env CI_UI_SHARD --env GITHUB_SHA \
             --env PIP_CACHE_DIR=/pip-cache \
             --mount "type=bind,source=$HOME/.cache/shursh-playwright-pip,target=/pip-cache" \
             --mount "type=bind,source=${GITHUB_WORKSPACE},target=/work" \
@@ -221,22 +290,17 @@ jobs:
             artifacts/ci-timing/
           if-no-files-found: warn
           retention-days: 7
-      # One cache writer avoids competing saves on cold runs.
-      - uses: actions/cache/save@v4
-        if: success() && matrix.shard == 'ui-0' && steps.docker_pip_cache.outputs.cache-hit != 'true'
-        with:
-          path: ~/.cache/shursh-playwright-pip
-          key: ${{ steps.docker_pip_cache.outputs.cache-primary-key }}
 
   pr4-ui-acceptance:
     runs-on: ubuntu-latest
-    needs: pr4-ui-shard
+    needs: [pr4-ui-preflight, pr4-ui-shard]
     if: always()
     steps:
-      - name: Require successful shards
+      - name: Require successful preflight and all regression shards
         env:
+          PREFLIGHT_RESULT: ${{ needs.pr4-ui-preflight.result }}
           SHARD_RESULT: ${{ needs.pr4-ui-shard.result }}
-        run: test "$SHARD_RESULT" = success
+        run: test "$PREFLIGHT_RESULT" = success && test "$SHARD_RESULT" = success
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -246,7 +310,7 @@ jobs:
           pattern: ci-ui-shard-*
           path: shard-results
       - name: Verify exact test inventory and restore original artifact layout
-        run: python tools/ci_ui_shards.py verify shard-results artifacts/pr4-ui
+        run: python tools/ci_ui_shards.py verify shard-results artifacts/pr4-ui --sha "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
           name: pr4-six-tab-ui-acceptance
