@@ -2077,6 +2077,7 @@ html #toast-root[data-auth-toast]:not(:empty){
  bottom:auto!important;left:auto!important;right:max(16px,env(safe-area-inset-right))!important;
  width:max-content!important;max-width:calc(100vw - max(16px,env(safe-area-inset-left)) - max(16px,env(safe-area-inset-right)))!important;
 }
+html #toast-root[data-auth-toast-pending]{visibility:hidden!important}
 html #toast-root[data-auth-toast]>.toast{
  box-sizing:border-box;max-width:100%!important;max-height:min(84px,22dvh)!important;
  overflow:hidden;animation:none;transform:none;

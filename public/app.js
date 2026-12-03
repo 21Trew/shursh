@@ -676,14 +676,50 @@ let toastRoute=currentPath(),toastRouteEpoch=0;
 function toastRail(dialog=modalRoot.querySelector('.modal')){
  return dialog?.querySelector(':scope > .modal-toast-rail')||null;
 }
+let authToastFrame=0,authToastBackdrop=null;
 function parkPageToast(){
  if(pageToastRoot.parentElement!==document.body)document.body.append(pageToastRoot);
- // Explicit state avoids relying on cross-tree :has() invalidation in WebKit.
- // Both the global notice and the backdrop share a reserved screen lane.
  const backdrop=modalRoot.querySelector('.modal-backdrop');
- const active=!!(pageToastRoot.firstElementChild&&backdrop?.querySelector('.modal[data-auth-screen]'));
+ const dialog=backdrop?.querySelector('.modal[data-auth-screen]');
+ const toast=pageToastRoot.firstElementChild;
+ const active=!!(toast&&dialog);
+ if(authToastFrame)cancelAnimationFrame(authToastFrame);
+ authToastFrame=0;
+ if(authToastBackdrop&&(!active||authToastBackdrop!==backdrop)){
+  authToastBackdrop.style.removeProperty('--auth-toast-lane');
+  authToastBackdrop.style.removeProperty('padding-top');
+  authToastBackdrop.removeAttribute('data-auth-toast');
+  authToastBackdrop=null;
+ }
+ // Measure while hidden: WebKit can paint a new notice before its updated
+ // backdrop padding participates in layout. Never expose an overlapping frame.
+ pageToastRoot.toggleAttribute('data-auth-toast-pending',active);
  pageToastRoot.toggleAttribute('data-auth-toast',active);
  backdrop?.toggleAttribute('data-auth-toast',active);
+ if(!active)return;
+ authToastBackdrop=backdrop;
+ const place=()=>{
+  authToastFrame=0;
+  if(authToastBackdrop!==backdrop||!dialog.isConnected||pageToastRoot.firstElementChild!==toast)return;
+  const a=pageToastRoot.getBoundingClientRect();
+  const lane=Math.ceil(a.bottom)+8+'px';
+  if(backdrop.style.getPropertyValue('--auth-toast-lane')!==lane){
+   backdrop.style.setProperty('--auth-toast-lane',lane);
+   backdrop.style.setProperty('padding-top',lane,'important');
+  }
+  const b=dialog.getBoundingClientRect();
+  const separated=a.bottom+4<=b.top||a.left>=b.right+4||a.right+4<=b.left;
+  if(separated&&a.height>0){
+   pageToastRoot.removeAttribute('data-auth-toast-pending');
+  }else{
+   // The existing notice lifetime bounds the retry; resize, replacement or
+   // closing the dialog cancels it. No arbitrary sleep or relaxed overlap.
+   authToastFrame=requestAnimationFrame(place);
+  }
+ };
+ // Flush the measured lane before the next visible paint; if the compositor
+ // has not caught up, leave the notice hidden until the layout is separated.
+ place();
 }
 function placePageToast(){parkPageToast();}
 function clearNotice(){

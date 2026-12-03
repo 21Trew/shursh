@@ -6238,7 +6238,7 @@ def test_auth_footer_and_global_notice_geometry(browser_https,engine):
     with sync_playwright() as play:
         browser=getattr(play,engine).launch(headless=True)
         try:
-            for width,height in ((320,568),(390,844),(768,600),(1024,600),(1440,900)):
+            for width,height in ((320,568),(390,844),(568,320),(760,600),(761,600),(768,600),(1024,600),(1440,900)):
                 page=browser.new_page(viewport={'width':width,'height':height},reduced_motion='reduce',ignore_https_errors=True)
                 try:
                     page.goto(browser_https+'/')
@@ -6247,7 +6247,19 @@ def test_auth_footer_and_global_notice_geometry(browser_https,engine):
                     expect(page.locator('.auth-footer-help [data-open="recover"]')).to_be_visible()
                     expect(page.locator('.auth-footer-help [data-open="resend"]')).to_be_visible()
                     page.locator('#fld-email').fill('other@example.test')
-                    page.evaluate("notice('Проверка уведомления',true)")
+                    frames=page.evaluate("""async()=>{
+                        notice('Проверка уведомления',true);
+                        const sample=()=>{
+                            const toast=document.querySelector('#toast-root'),dialog=document.querySelector('.modal');
+                            const a=toast.getBoundingClientRect(),b=dialog.getBoundingClientRect();
+                            return {visible:getComputedStyle(toast).visibility==='visible'&&a.height>0,
+                                separated:a.bottom+3<=b.top||a.left>=b.right+3||a.right+3<=b.left};
+                        };
+                        const frames=[sample()];
+                        for(let i=0;i<6;i++){await new Promise(requestAnimationFrame);frames.push(sample());}
+                        return frames;
+                    }""")
+                    assert all(not f['visible'] or f['separated'] for f in frames),(engine,width,height,frames)
                     expect(page.locator('#toast-root>.toast')).to_be_visible()
                     expect(page.locator('.modal-toast-rail .toast')).to_have_count(0)
                     expect(page.locator('#toast-root')).to_have_attribute('data-auth-toast','')
@@ -6269,6 +6281,8 @@ def test_auth_footer_and_global_notice_geometry(browser_https,engine):
                     page.evaluate("clearNotice()")
                     assert page.locator('.modal-backdrop').get_attribute('data-auth-toast') is None
                     assert page.locator('#toast-root').get_attribute('data-auth-toast') is None
+                    assert page.locator('#toast-root').get_attribute('data-auth-toast-pending') is None
+                    assert page.locator('.modal-backdrop').evaluate("el=>!el.style.getPropertyValue('padding-top')&&!el.style.getPropertyValue('--auth-toast-lane')")
                     page.screenshot(path=str(out/f'{engine}-{width}x{height}-login.png'),animations='disabled')
                     page.locator('.auth-footer-help [data-open="recover"]').click()
                     expect(page.locator('.modal')).to_have_attribute('data-auth-screen','recover')
