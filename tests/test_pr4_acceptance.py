@@ -4771,6 +4771,19 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
     records=[]
     original=call(member,'GET','/api/profile/me').json['profile']
     owner_original=call(owner,'GET','/api/profile/me').json['profile']
+    def reset_disposable_viewport_quota():
+        # Independent device scenarios share the same loopback IP in CI.
+        # Keep production throttling active throughout each scenario.
+        # Never execute cleanup against a hosted or differently named database.
+        import os
+        import psycopg
+        from psycopg.conninfo import conninfo_to_dict
+        dsn=os.environ['SHURSH_DATABASE_URL']
+        cfg=conninfo_to_dict(dsn)
+        assert cfg.get('host') in ('localhost','127.0.0.1') and cfg.get('dbname')=='shursh_ci'
+        with psycopg.connect(dsn) as con:
+            con.execute('DELETE FROM public.app_rate_limits')
+
     call(member,'PATCH','/api/profile/me',{'hat_color':'red','hat_position':'left','hat_enabled':False})
     call(owner,'PATCH','/api/profile/me',{'hat_color':'green','hat_position':'right','hat_enabled':True})
     owner_id=str(IDS['owner@example.test'])
@@ -4800,6 +4813,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                 manager.screenshot(path=str(out/f'{engine}-admin-themes.png'),animations='disabled')
                 viewports=((320,568),) if diagnostic_variant else ((320,568),(390,844),(1440,900))
                 for width,height in viewports:
+                    reset_disposable_viewport_quota()
                     call(member,'PATCH','/api/profile/me',{'hat_color':'red','hat_position':'left','hat_enabled':False})
                     call(owner,'PATCH','/api/profile/me',{'hat_color':'green','hat_position':'right','hat_enabled':True})
                     ctx=browser.new_context(ignore_https_errors=True,viewport={'width':width,'height':height},
@@ -5364,6 +5378,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                     finally:ctx.close()
             finally:browser.close()
     finally:
+        reset_disposable_viewport_quota()
         call(member,'PATCH','/api/profile/me',{k:original[k] for k in ('hat_color','hat_position','hat_enabled','hat_transform')})
         call(owner,'PATCH','/api/profile/me',{k:owner_original[k] for k in ('hat_color','hat_position','hat_enabled','hat_transform')})
         call(owner,'DELETE',f'/api/lists/{friend_list}',{})
