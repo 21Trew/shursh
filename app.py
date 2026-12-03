@@ -199,6 +199,26 @@ def api(route):
         # Auth's upstream HTTP request must not run inside a DB transaction:
         # retain transactional session writes, but release the rate limiter
         # socket before the external request.
+        if path == '/api/auth/recover' and request.method == 'POST':
+            data=handler.body()
+            if set(data)!={'email'}:
+                raise ApiError(400,'Укажи почту')
+            email=valid_auth_email(data.get('email'))
+            handler.throttled('auth-recover',3,600)
+            db.close_request_connection()
+            auth.auth_request('recover',email=email)
+            return response({'ok':True},202)
+        if path == '/api/auth/reset-password' and request.method == 'POST':
+            data=handler.body()
+            if set(data)!={'access_token','password'}:
+                raise ApiError(400,'Неверный формат запроса')
+            handler.throttled('auth-reset-password',5,600)
+            password_policy.validate_new_password(data.get('password'))
+            db.close_request_connection()
+            uid=auth.reset_verified_password(data.get('access_token'),data['password'])
+            with db.transaction(write=True,rate_limit=True) as con:
+                con.execute('DELETE FROM app_sessions WHERE user_id=?',(uid,))
+            return response({'ok':True})
         if path == '/api/auth/resend' and request.method == 'POST':
             result=handler.resend_confirmation()
             return response(result[1],result[0],result[2])

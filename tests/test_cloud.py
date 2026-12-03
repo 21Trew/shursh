@@ -4629,3 +4629,60 @@ def test_santa_progress_incremental_query_budget(application,monkeypatch):
         print('SHURSH_SANTA_PROGRESS_PERF='+json.dumps({'scope':'disposable-local-postgres','samples':12,'results':results},sort_keys=True))
     finally:
         call(c,'DELETE',base,{})
+
+
+def test_password_recovery_request_and_session_revocation(application,monkeypatch):
+    from cloud import auth
+    from server import ApiError
+    existing=login(application)
+    other=login(application,'other@example.test')
+    guest=application.test_client()
+    sent=[]
+    monkeypatch.setattr(auth,'auth_request',lambda action,**data: sent.append((action,data)) or {})
+    call(guest,'POST','/api/auth/recover',{'email':'invalid'},400)
+    for email in ('owner@example.test','unknown@example.test'):
+        res=call(guest,'POST','/api/auth/recover',{'email':email},202)
+        assert res.json=={'ok':True} and 'Set-Cookie' not in res.headers
+    assert sent==[('recover',{'email':'owner@example.test'}),('recover',{'email':'unknown@example.test'})]
+    changed=[]
+    def reset(token,password):
+        if token!='valid.recovery.token':
+            raise ApiError(401,'Ссылка истекла')
+        changed.append(password)
+        return IDS['owner@example.test']
+    monkeypatch.setattr(auth,'reset_verified_password',reset)
+    call(guest,'POST','/api/auth/reset-password',{'access_token':'invalid','password':'Strong-Password-123'},401)
+    call(guest,'POST','/api/auth/reset-password',{'access_token':'valid.recovery.token','password':'short'},400)
+    assert not changed
+    res=call(guest,'POST','/api/auth/reset-password',{'access_token':'valid.recovery.token','password':'Strong-Password-123'})
+    assert res.json=={'ok':True} and 'Set-Cookie' not in res.headers
+    assert changed==['Strong-Password-123']
+    assert call(existing,'GET','/api/me').json['user'] is None
+    assert call(other,'GET','/api/me').json['user'] is not None
+    assert call(guest,'GET','/api/me').json['user'] is None
+
+
+def test_recovery_requires_recent_verified_otp(monkeypatch):
+    import io,json,time
+    from cloud import auth
+    from server import ApiError
+    uid=str(IDS['owner@example.test'])
+    monkeypatch.setenv('SUPABASE_URL','https://auth.example.test')
+    monkeypatch.setenv('SUPABASE_PUBLISHABLE_KEY','test-key')
+    monkeypatch.setattr(auth,'assert_staging_target',lambda **kw:None)
+    monkeypatch.setattr(auth,'verified_user',lambda token:{'id':uid,'email':'owner@example.test'})
+    def token(method,offset=0):
+        claims={'sub':uid,'amr':[{'method':method,'timestamp':int(time.time())+offset}]}
+        return 'header.'+base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')+'.signature'
+    requests=[]
+    def upstream(req,timeout):
+        requests.append(req)
+        return io.BytesIO(json.dumps({'id':uid}).encode())
+    monkeypatch.setattr(auth,'urlopen',upstream)
+    for invalid in (token('password'),token('otp',-700),'bad.token.value'):
+        with pytest.raises(ApiError):
+            auth.reset_verified_password(invalid,'Strong-Password-123')
+    assert not requests
+    assert auth.reset_verified_password(token('otp'),'Strong-Password-123')==IDS['owner@example.test']
+    assert len(requests)==1 and requests[0].method=='PUT'
+    assert json.loads(requests[0].data)=={'password':'Strong-Password-123'}
