@@ -4739,7 +4739,11 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                                 const h=Number.isFinite(px(style.height))?px(style.height):el.clientHeight-top-bottom;
                                 const x=rect.left+el.clientLeft+(Number.isFinite(left)?left:el.clientWidth-right-w);
                                 const y=rect.top+el.clientTop+(Number.isFinite(top)?top:el.clientHeight-bottom-h);
-                                const overlaps=[...el.children].filter(c=>c.getClientRects().length).filter(c=>{
+                                // The explicitly decorative background fills the game card by design.
+                                // All foreground children (including mascot and menu) remain checked.
+                                const overlaps=[...el.children].filter(c=>c.getClientRects().length&&!(
+                                    el.matches('.santa-game-hero')&&c.matches('.santa-hero-landscape[aria-hidden="true"]')
+                                )).filter(c=>{
                                     const b=c.getBoundingClientRect();
                                     return x<b.right-.5&&x+w>b.left+.5&&y<b.bottom-.5&&y+h>b.top+.5;
                                 }).length;
@@ -4766,7 +4770,7 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             }""")
                             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
                             if name in ('wishlists','friends','santas','santa-game','profile'):
-                                rail=decoration_rail('.social-page-heading' if name=='profile' else '.page-hero')
+                                rail=decoration_rail({'profile':'.social-page-heading','santa-game':'.santa-game-hero'}.get(name,'.page-hero'))
                                 assert rail['valid'] and rail['overlaps']==0 and rail['pointer']=='none',rail
                                 assert 'winter-' in rail['art'],rail
                                 composition[name]=rail['palette']
@@ -4799,7 +4803,21 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.evaluate("nav('/santas')")
                         capture('santas','.page-hero:has(>.santa-actions-row)')
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
-                        capture('santa-game','.my-wishes-list')
+                        capture('santa-game','.santa-game-hero')
+                        landscape=page.locator('.santa-game-hero .santa-hero-landscape')
+                        assert landscape.evaluate("""el=>{
+                            const snow=getComputedStyle(el,'::before');
+                            return snow.animationName==='shursh-winter-snow'&&snow.pointerEvents==='none'&&getComputedStyle(el).overflow==='hidden';
+                        }""")
+                        assert page.locator('.santa-game-hero').evaluate("""el=>{
+                            const r=el.getBoundingClientRect(),s=el.querySelector('.santa-status-glass'),d=el.querySelector('.santa-game-info p');
+                            const a=s.getBoundingClientRect(),b=d.getBoundingClientRect();
+                            return a.top>=b.bottom-1&&a.bottom<=r.bottom+1&&getComputedStyle(s).backdropFilter.includes('blur');
+                        }""")
+                        page.emulate_media(reduced_motion='reduce')
+                        assert landscape.evaluate("el=>getComputedStyle(el,'::before').animationName==='none'")
+                        page.emulate_media(reduced_motion='no-preference')
+                        assert landscape.evaluate("el=>getComputedStyle(el,'::before').animationName==='shursh-winter-snow'")
                         page.evaluate("nav('/profile')")
                         panel=page.locator('[data-theme-settings]')
                         expect(panel).to_be_visible()
@@ -4893,10 +4911,11 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.locator('.my-wishes-list').screenshot(path=str(out/f'{engine}-{width}-stockings.png'),animations='disabled')
                         cards.first.locator('.game-gift-primary').click()
                         expect(page.locator('.modal')).to_be_visible()
-                        assert page.evaluate("getComputedStyle(document.querySelector('.page-hero'),'::before').animationName==='none'")
+                        assert page.evaluate("getComputedStyle(document.querySelector('.santa-hero-landscape'),'::before').animationName==='none'")
                         page.screenshot(path=str(out/f'{engine}-{width}-gift-modal.png'),animations='disabled')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
+                        assert page.locator('.santa-hero-landscape').evaluate("el=>getComputedStyle(el,'::before').animationName==='shursh-winter-snow'")
                         if width==1440:
                             # Same browser context: switch from a themed user to
                             # an ungranted account, then back while access is valid.

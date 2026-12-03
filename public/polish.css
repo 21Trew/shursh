@@ -1955,6 +1955,31 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
  .santa-hero-landscape svg{width:100%}
 }
 @media(max-width:350px){.santa-game-hero{grid-template-columns:82px minmax(0,1fr);gap:8px;padding-right:44px}.santa-game-info h1{font-size:19px}}
+/* Winter paint for the illustrated game card. Keep its approved grid and
+   glass badge; bound snow to the clipped landscape, never the menu. */
+html[data-christmas] #app .santa-game-hero{
+ background:linear-gradient(125deg,#393451,#51445f);border-color:#51445f;color:#fff6ed;
+}
+html[data-christmas] #app .santa-game-info p{color:#fff0e6}
+html[data-christmas] #app .santa-game-info .santa-inline-field:hover{color:#ffe1b3;text-decoration-color:#ffe1b3}
+html[data-christmas] #app .santa-game-menu summary{color:#fff6ed}
+html[data-christmas] #app .santa-game-hero .santa-status-glass{background:rgba(255,255,255,.72);border-color:rgba(255,255,255,.62);color:#29282b}
+html[data-christmas] #app .santa-hero-landscape svg{opacity:.12}
+html[data-christmas] #app .santa-hero-landscape::before{
+ content:"";position:absolute;inset:-180px 0 0;pointer-events:none;
+ background-image:radial-gradient(circle at 17px 19px,rgba(255,249,242,.85) 0 1.5px,transparent 2.5px),radial-gradient(circle at 79px 87px,rgba(229,230,252,.75) 0 1px,transparent 2px),radial-gradient(circle at 106px 41px,rgba(255,234,201,.72) 0 2px,rgba(255,234,201,.15) 4px,transparent 6px);
+ background-size:181px 180px,137px 180px,257px 180px;opacity:.22;animation:shursh-winter-snow 14s linear infinite;
+}
+html[data-christmas] #app .santa-game-hero::after{
+ content:"";position:absolute;inset:60px 10px 8px auto;width:42px;pointer-events:none;
+ background:var(--winter-icicles) center top/42px auto no-repeat,var(--winter-lantern) center bottom/28px auto no-repeat;
+}
+html[data-christmas] body:has(.modal-backdrop) #app .santa-hero-landscape::before{display:none;animation:none}
+@media(max-width:760px){
+ html[data-christmas] #app .santa-game-hero::after{inset:51px 6px 8px auto;width:30px;background-size:30px auto,23px auto}
+}
+@media(prefers-reduced-motion:reduce){html[data-christmas] #app .santa-hero-landscape::before{animation:none;transform:none}}
+
 /* Keep the admin QR inside the visible document, not under the fixed header. */
 .admin-support-preview{overflow-anchor:none}
 .admin-support-preview img{scroll-margin-block-start:calc(144px + env(safe-area-inset-top))}
