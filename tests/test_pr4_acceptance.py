@@ -1026,8 +1026,10 @@ def test_shursh_ux_followup_finish_game_and_sticky_modal(browser_https):
                 if(!response.ok)throw Error('Could not draw');
             }""",id)
             page.evaluate("id => nav('/santa/'+id,{force:true})",id)
-            expect(page.locator('[data-action="finish-santa"]')).to_be_visible()
+            expect(page.locator('[data-action="finish-santa"]')).to_be_hidden()
             expect(page.locator('.santa-game-status')).to_contain_text('Игра началась')
+            page.locator('.santa-game-menu summary').click()
+            expect(page.locator('[data-action="finish-santa"]')).to_be_visible()
             page.locator('[data-action="finish-santa"]').click()
             dialog=page.get_by_role('dialog',name='Завершить Тайного Санту?')
             expect(dialog).to_be_visible()
@@ -4737,7 +4739,11 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                                 const h=Number.isFinite(px(style.height))?px(style.height):el.clientHeight-top-bottom;
                                 const x=rect.left+el.clientLeft+(Number.isFinite(left)?left:el.clientWidth-right-w);
                                 const y=rect.top+el.clientTop+(Number.isFinite(top)?top:el.clientHeight-bottom-h);
-                                const overlaps=[...el.children].filter(c=>c.getClientRects().length).filter(c=>{
+                                // The explicitly decorative background fills the game card by design.
+                                // All foreground children (including mascot and menu) remain checked.
+                                const overlaps=[...el.children].filter(c=>c.getClientRects().length&&!(
+                                    el.matches('.santa-game-hero')&&c.matches('.santa-hero-landscape[aria-hidden="true"]')
+                                )).filter(c=>{
                                     const b=c.getBoundingClientRect();
                                     return x<b.right-.5&&x+w>b.left+.5&&y<b.bottom-.5&&y+h>b.top+.5;
                                 }).length;
@@ -4764,7 +4770,7 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             }""")
                             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
                             if name in ('wishlists','friends','santas','santa-game','profile'):
-                                rail=decoration_rail('.social-page-heading' if name=='profile' else '.page-hero')
+                                rail=decoration_rail({'profile':'.social-page-heading','santa-game':'.santa-game-hero'}.get(name,'.page-hero'))
                                 assert rail['valid'] and rail['overlaps']==0 and rail['pointer']=='none',rail
                                 assert 'winter-' in rail['art'],rail
                                 composition[name]=rail['palette']
@@ -4797,7 +4803,21 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.evaluate("nav('/santas')")
                         capture('santas','.page-hero:has(>.santa-actions-row)')
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
-                        capture('santa-game','.my-wishes-list')
+                        capture('santa-game','.santa-game-hero')
+                        landscape=page.locator('.santa-game-hero .santa-hero-landscape')
+                        assert landscape.evaluate("""el=>{
+                            const snow=getComputedStyle(el,'::before');
+                            return snow.animationName==='shursh-winter-snow'&&snow.pointerEvents==='none'&&getComputedStyle(el).overflow==='hidden';
+                        }""")
+                        assert page.locator('.santa-game-hero').evaluate("""el=>{
+                            const r=el.getBoundingClientRect(),s=el.querySelector('.santa-status-glass'),d=el.querySelector('.santa-game-info p');
+                            const a=s.getBoundingClientRect(),b=d.getBoundingClientRect();
+                            return a.top>=b.bottom-1&&a.bottom<=r.bottom+1&&getComputedStyle(s).backdropFilter.includes('blur');
+                        }""")
+                        page.emulate_media(reduced_motion='reduce')
+                        assert landscape.evaluate("el=>getComputedStyle(el,'::before').animationName==='none'")
+                        page.emulate_media(reduced_motion='no-preference')
+                        assert landscape.evaluate("el=>getComputedStyle(el,'::before').animationName==='shursh-winter-snow'")
                         page.evaluate("nav('/profile')")
                         panel=page.locator('[data-theme-settings]')
                         expect(panel).to_be_visible()
@@ -4891,10 +4911,11 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.locator('.my-wishes-list').screenshot(path=str(out/f'{engine}-{width}-stockings.png'),animations='disabled')
                         cards.first.locator('.game-gift-primary').click()
                         expect(page.locator('.modal')).to_be_visible()
-                        assert page.evaluate("getComputedStyle(document.querySelector('.page-hero'),'::before').animationName==='none'")
+                        assert page.evaluate("getComputedStyle(document.querySelector('.santa-hero-landscape'),'::before').animationName==='none'")
                         page.screenshot(path=str(out/f'{engine}-{width}-gift-modal.png'),animations='disabled')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
+                        assert page.locator('.santa-hero-landscape').evaluate("el=>getComputedStyle(el,'::before').animationName==='shursh-winter-snow'")
                         if width==1440:
                             # Same browser context: switch from a themed user to
                             # an ungranted account, then back while access is valid.
@@ -5907,19 +5928,34 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
         else:
             assert geometry['left'][3]<=geometry['right'][1]+1,geometry
         check_structure(page,grid,role,phase)
-        status=page.locator('.santa-game-hero>.santa-game-status')
-        assert status.evaluate("""el=>{
-          const p=el.closest('.santa-game-hero').getBoundingClientRect();
-          const nodes=[...el.children],r=nodes.map(n=>n.getBoundingClientRect());
-          return r.every(b=>b.height>=43&&b.left>=p.left-1&&b.right<=p.right+1)
-              && !r.some((a,i)=>r.some((b,j)=>i!==j&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1));
-        }""")
-        if role=='owner' and phase!='finished' and width<=760:
-            assert status.evaluate("""el=>{
-              const [a,b]=[...el.querySelectorAll('button')].map(n=>n.getBoundingClientRect());
-              const c=el.querySelector('.chip').getBoundingClientRect();
-              return Math.abs(a.top-b.top)<=1&&Math.abs(a.width-b.width)<=1&&Math.abs(a.height-b.height)<=1&&c.bottom<=a.top+1&&Math.abs(c.left-a.left)<=1;
+        hero=page.locator('.santa-game-hero')
+        status=hero.locator('.santa-status-glass')
+        expect(status).to_have_text({'open':'Приём открыт','drawn':'Игра началась','finished':'Игра завершена'}[phase])
+        expect(hero.locator('.section-label')).to_have_count(0)
+        assert hero.evaluate("""el=>{
+          const p=el.getBoundingClientRect(),info=el.querySelector('.santa-game-info'),
+                art=el.querySelector('.santa-hero-art').getBoundingClientRect(),
+                r=info.getBoundingClientRect(),t=info.querySelector('h1').getBoundingClientRect(),
+                d=info.querySelector('p').getBoundingClientRect(),
+                s=info.querySelector('.santa-status-glass').getBoundingClientRect();
+          return r.left>=art.right-1&&r.right<=p.right+1&&t.bottom<=d.top+1&&d.bottom<=s.top+1&&s.bottom<=p.bottom+1;
+        }"""),(role,phase,width)
+        menu=hero.locator('.santa-game-menu')
+        if role=='owner':
+            expect(menu).to_have_count(1)
+            expect(menu.locator('[data-action="delete-santa"]')).to_be_hidden()
+            menu.locator('summary').click()
+            expect(menu.locator('[data-action="delete-santa"]')).to_be_visible()
+            expect(menu.locator('[data-action="edit-santa-identity"]')).to_be_visible()
+            expect(menu.locator('[data-action="finish-santa"]')).to_have_count(0 if phase=='finished' else 1)
+            assert menu.locator('.santa-game-popover').evaluate("""e=>{
+              const r=e.getBoundingClientRect();
+              return r.left>=0&&r.right<=innerWidth+1&&[...e.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=44);
             }""")
+            page.keyboard.press('Escape')
+            expect(menu).not_to_have_attribute('open','')
+        else:
+            expect(menu).to_have_count(0)
         records.append({'role':role,'phase':phase,'width':width,**geometry})
     try:
         with sync_playwright() as play:
