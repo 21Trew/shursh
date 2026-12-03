@@ -93,3 +93,32 @@ def test_gate_rejects_invalid_artifacts(artifacts, defect):
     tree.write(xml)
     with pytest.raises(ValueError):
         verify(root, target, WEIGHTS)
+
+
+def test_winter_preflight_exact_partition_and_soak_isolation():
+    from tools.ci_ui_shards import WINTER
+    inventory=NODES+list(WINTER)
+    groups=partition(inventory,WEIGHTS,profile='winter')
+    assert set(groups['ui-0'])==set(WINTER) and len(groups['ui-0'])==2
+    assert groups['soak-chromium']==NODES[:1] and groups['soak-webkit']==NODES[1:2]
+    assert Counter(n for group in groups.values() for n in group)==Counter(inventory)
+    assert not set(groups['ui-0']) & set(groups['ui-1']+groups['ui-2'])
+    with pytest.raises(ValueError,match='Missing required'):
+        partition(inventory[:-1],WEIGHTS,profile='winter')
+
+
+@pytest.mark.parametrize('bad',['missing','skipped','duplicate','failure','error'])
+def test_focused_exit_zero_cannot_hide_nonpassing_case(tmp_path,bad):
+    from tools.ci_ui_shards import WINTER,verify_selected_junit
+    report=tmp_path/'junit.xml'
+    suite=ET.Element('testsuite')
+    for node in WINTER:
+        ET.SubElement(suite,'testcase',name=node.split('::',1)[1],time='0.1')
+    ET.ElementTree(suite).write(report)
+    assert len(verify_selected_junit(report,WINTER))==2
+    if bad=='missing':suite.remove(suite[0])
+    elif bad=='duplicate':suite.append(suite[0])
+    else:ET.SubElement(suite[0],bad)
+    ET.ElementTree(suite).write(report)
+    with pytest.raises(ValueError):
+        verify_selected_junit(report,WINTER)
