@@ -227,7 +227,7 @@ def api(route):
                 if fresh['id']!=actor['id']: raise ApiError(403,'Недостаточно прав')
                 audit.require_ready(con)
                 state=support_settings.save(con,fresh,next_state)
-            return response({'settings':state})
+            return response({'settings':support_settings.admin_state(state)})
         visibility=re.fullmatch(r'/api/admin/users/([0-9a-fA-F-]{36})/discoverable',path)
         if visibility and request.method=='PATCH':
             # Verify administrator before upstream auth, and again in a fresh
@@ -428,10 +428,15 @@ def support_qr(key):
     if not re.fullmatch(r'[a-f0-9]{20}',key):
         return response({'error':'Поддержка недоступна'},404)
     try:
-        state=public_support_state()
-        if not state['enabled'] or key != support.qr_key(state['qr_url']):
+        if support_settings.managed():
+            with db.transaction() as con:
+                raw=support_settings.read(con,include_image=True,image_key=key)
+        else:
+            raw=support_settings.legacy_state()
+        state=support_settings.public_state(raw)
+        if not state['enabled'] or state['qr']!='/api/support/qr/'+key:
             return response({'error':'Поддержка недоступна'},404)
-        return Response(support.qr_png(state['qr_url']),mimetype='image/png')
+        return Response(bytes(raw['qr_image']) if raw.get('qr_image_key') else support.qr_png(state['qr_url']),mimetype='image/png')
     except Exception as exc:
         app.logger.error('Support QR unavailable: %s',type(exc).__name__)
         return response({'error':'Поддержка недоступна'},503)

@@ -4361,6 +4361,72 @@ def test_support_editor_independent_qr_and_copy(application,monkeypatch):
             con.execute('DELETE FROM site_support_settings')
 
 
+def test_support_uploaded_qr_validation_and_storage(application,monkeypatch):
+    from cloud import db,support
+    from cloud.support_settings import COPY_DEFAULTS
+    from PIL import Image,ImageDraw
+    import base64,io,zxingcpp,qrcode
+    monkeypatch.setenv('SHURSH_SUPPORT_MANAGED','1')
+    monkeypatch.setenv('SHURSH_SUPPORT_ENABLED','0')
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    path='/api/admin/support'
+    url='https://donate.example.org/pay'
+    qr_url='https://qr.example.org/another'
+    fixture=qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_H,box_size=12,border=4)
+    fixture.add_data(qr_url)
+    fixture.make(fit=True)
+    branded=fixture.make_image(fill_color='black',back_color='white').convert('RGB')
+    c=branded.width//2
+    ImageDraw.Draw(branded).rectangle((c-20,c-20,c+20,c+20),fill='#e87844')
+    def data_url(image,fmt,mime):
+        buf=io.BytesIO()
+        image.save(buf,format=fmt)
+        return 'data:image/'+mime+';base64,'+base64.b64encode(buf.getvalue()).decode('ascii')
+    data=data_url(branded,'PNG','png')
+    bad=data_url(Image.new('RGB',(256,256),'white'),'PNG','png')
+    payload={'enabled':True,'provider':'Example','url':url,'qr_url':qr_url,'copy':COPY_DEFAULTS,
+             'revision':0,'current_password':'valid-password','confirmed_public':True,'qr_image':data}
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM site_support_settings')
+    try:
+        call(member,'POST',path+'/preview',{'image':data},403)
+        call(manager,'POST',path+'/preview',{'image':bad},400)
+        for fmt,mime in (('JPEG','jpeg'),('WEBP','webp')):
+            assert call(manager,'POST',path+'/preview',{'image':data_url(branded,fmt,mime)}).json['qr_url']==qr_url
+        preview=call(manager,'POST',path+'/preview',{'image':data}).json
+        assert preview['qr_url']==qr_url and preview['qr_uploaded']
+        call(manager,'PATCH',path,{**payload,'qr_image':bad},400)
+        call(manager,'PATCH',path,{**payload,'qr_url':url},400)
+        state=call(manager,'PATCH',path,payload).json['settings']
+        assert state['qr_uploaded'] and state['qr_image']==preview['image']
+        assert call(manager,'GET',path).json['settings']==state
+        public=call(guest,'GET','/api/support/config').json
+        assert public['qr_uploaded'] and 'qr_image' not in public and public['url']==url
+        png=call(guest,'GET',public['qr']).data
+        assert png==base64.b64decode(preview['image'].split(',',1)[1])
+        im=Image.open(io.BytesIO(png))
+        assert im.getpixel((384,384))==(232,120,68)
+        assert zxingcpp.read_barcode(im).text==qr_url
+        call(guest,'GET','/api/support/qr/'+support.qr_key(qr_url),status=404)
+        call(manager,'PATCH',path,payload,409)
+        # A previous release can change the URL; stale image must never be shown.
+        with db.transaction(write=True) as con:
+            con.execute('UPDATE site_support_settings SET qr_url=? WHERE singleton=true',(url,))
+        fallback=call(guest,'GET','/api/support/config').json
+        assert not fallback.get('qr_uploaded') and fallback['qr_url']==url
+        call(guest,'GET',public['qr'],status=404)
+        assert call(guest,'GET',fallback['qr']).data==support.qr_png(url)
+        generated=call(manager,'PATCH',path,{**payload,'revision':1,'qr_image':None}).json['settings']
+        assert not generated['qr_uploaded'] and generated['qr_image'] is None
+        assert call(guest,'GET','/api/support/qr/'+support.qr_key(qr_url)).data==support.qr_png(qr_url)
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM site_support_settings')
+
+
 def test_santa_progress_api_authority_and_concurrency(application):
     """Real Flask/session middleware and disposable PostgreSQL; only upstream Auth is stubbed."""
     owner=login(application)

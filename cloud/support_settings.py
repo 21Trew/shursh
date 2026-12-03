@@ -1,10 +1,11 @@
 """Opt-in administrator-managed public support configuration; no bank requests."""
 import base64
 import json
+import hashlib
 import os
 from urllib.parse import urlsplit
 from server import ApiError
-from cloud import support, audit
+from cloud import support, audit, support_qr_upload
 
 
 COPY_DEFAULTS = {
@@ -58,11 +59,19 @@ def require_managed():
 def legacy_state():
     url=support.configured_url() or ''
     return {'enabled':bool(url),'provider':('Сбер' if 'sberbank.ru' in url else 'ВТБ') if url else '',
-            'url':url,'revision':0,'qr_url':'','copy':dict(COPY_DEFAULTS)}
+            'url':url,'revision':0,'qr_url':'','qr_image_key':None,'copy':dict(COPY_DEFAULTS)}
 
 
-def read(con):
-    row=con.execute('SELECT enabled,provider,url,revision,qr_url,modal_copy FROM site_support_settings WHERE singleton=true').fetchone()
+def read(con,include_image=False,image_key=None):
+    columns=''
+    params=()
+    if include_image:
+        condition='qr_image_url=qr_url'
+        if image_key is not None:
+            condition+=' AND qr_image_key=?'
+            params=(image_key,)
+        columns=',CASE WHEN '+condition+' THEN qr_image ELSE NULL END AS qr_image'
+    row=con.execute('SELECT enabled,provider,url,revision,qr_url,modal_copy,CASE WHEN qr_image_url=qr_url THEN qr_image_key ELSE NULL END AS qr_image_key'+columns+' FROM site_support_settings WHERE singleton=true',params).fetchone()
     if not row:
         return legacy_state()
     state=dict(row)
@@ -70,18 +79,30 @@ def read(con):
     return state
 
 
+def admin_state(state):
+    result=dict(state)
+    raw=result.pop('qr_image',None)
+    result['qr_uploaded']=bool(result.pop('qr_image_key',None))
+    result['qr_image']='data:image/png;base64,'+base64.b64encode(raw).decode('ascii') if raw else None
+    return result
+
+
 def public_state(state):
     url=state['url']
     qr_url=state.get('qr_url') or url
     if not state['enabled'] or not support.valid_public_url(url) or not support.valid_public_url(qr_url):
         return {'enabled':False}
-    return {'enabled':True,'url':url,'qr_url':qr_url,'qr':'/api/support/qr/'+support.qr_key(qr_url),
+    key=state.get('qr_image_key')
+    result={'enabled':True,'url':url,'qr_url':qr_url,'qr':'/api/support/qr/'+(key or support.qr_key(qr_url)),
             'modules':support.module_count(qr_url),'copy':normalize_copy(state.get('copy',{}))}
+    if key:
+        result.update(qr_uploaded=True,qr_size=support_qr_upload.SIZE)
+    return result
 
 
 def parse_update(data):
     required={'enabled','provider','url','revision','current_password','confirmed_public'}
-    if set(data) not in (required,required|{'qr_url','copy'}):
+    if set(data) not in (required,required|{'qr_url','copy'},required|{'qr_url','copy','qr_image'}):
         raise ApiError(400,'Неверный формат настройки')
     enabled,provider,url,revision,password=data['enabled'],data['provider'],data['url'],data['revision'],data['current_password']
     if type(enabled) is not bool or not isinstance(provider,str) or len(provider.strip())>60 or any(ord(c)<32 for c in provider):
@@ -102,23 +123,36 @@ def parse_update(data):
             raise ApiError(400,'Укажи корректную HTTPS-ссылку для QR')
         state['qr_url']=qr_url
         state['copy']=normalize_copy(data['copy'],strict=True)
+    if 'qr_image' in data:
+        if data['qr_image'] is None:
+            state['qr_image']=None
+        else:
+            decoded_url,png=support_qr_upload.normalize(data['qr_image'])
+            if decoded_url!=state['qr_url']:
+                raise ApiError(400,'Ссылка QR не совпадает с содержимым изображения')
+            state['qr_image']=png
     return state,password
 
 
 def save(con,actor,next_state):
-    old=read(con)
+    old=read(con,include_image=True)
     if old['revision']!=next_state['revision']:
         raise ApiError(409,'Настройка изменилась. Открой её снова')
     # The existing business write transaction serializes concurrent writers.
     # Always materialize the initial row so future changes are independent of env.
     qr_url=next_state.get('qr_url',old['qr_url'])
     copy=next_state.get('copy',old['copy'])
-    row=con.execute("""INSERT INTO site_support_settings(singleton,enabled,provider,url,revision,qr_url,modal_copy)
-        VALUES(true,?,?,?,?,?,CAST(? AS jsonb)) ON CONFLICT(singleton) DO UPDATE SET
+    image=next_state.get('qr_image',old.get('qr_image'))
+    if image and 'qr_image' not in next_state and qr_url!=old['qr_url']:
+        raise ApiError(400,'Сначала замени изображение QR или переключись на генерацию по ссылке')
+    key=hashlib.sha256(b'shursh-uploaded-qr:'+bytes(image)).hexdigest()[:20] if image else None
+    row=con.execute("""INSERT INTO site_support_settings(singleton,enabled,provider,url,revision,qr_url,modal_copy,qr_image,qr_image_url,qr_image_key)
+        VALUES(true,?,?,?,?,?,CAST(? AS jsonb),?,?,?) ON CONFLICT(singleton) DO UPDATE SET
         enabled=EXCLUDED.enabled,provider=EXCLUDED.provider,url=EXCLUDED.url,revision=EXCLUDED.revision,
-        qr_url=EXCLUDED.qr_url,modal_copy=EXCLUDED.modal_copy
-        RETURNING enabled,provider,url,revision,qr_url,modal_copy""",
-        (next_state['enabled'],next_state['provider'],next_state['url'],old['revision']+1,qr_url,json.dumps(copy,ensure_ascii=False))).fetchone()
+        qr_url=EXCLUDED.qr_url,modal_copy=EXCLUDED.modal_copy,qr_image=EXCLUDED.qr_image,
+        qr_image_url=EXCLUDED.qr_image_url,qr_image_key=EXCLUDED.qr_image_key
+        RETURNING enabled,provider,url,revision,qr_url,modal_copy,qr_image,qr_image_key""",
+        (next_state['enabled'],next_state['provider'],next_state['url'],old['revision']+1,qr_url,json.dumps(copy,ensure_ascii=False),image,qr_url if image else None,key)).fetchone()
     state=dict(row)
     state['copy']=normalize_copy(state.pop('modal_copy'))
     audit.record(con,actor,'admin.support_settings_changed',object_id=state['revision'],
@@ -132,9 +166,13 @@ def handle(handler,method,path,con):
     require_managed()
     handler.is_site_admin(con)
     if path=='/api/admin/support' and method=='GET':
-        return 200,{'settings':read(con)},None
+        return 200,{'settings':admin_state(read(con,include_image=True))},None
     if path=='/api/admin/support/preview' and method=='POST':
         data=handler.body()
+        if set(data)=={'image'}:
+            url,png=support_qr_upload.normalize(data['image'])
+            return 200,{'host':urlsplit(url).hostname,'qr_url':url,'qr_uploaded':True,'qr_size':support_qr_upload.SIZE,
+                        'image':'data:image/png;base64,'+base64.b64encode(png).decode('ascii')},None
         if set(data)!={'url'} or not support.valid_public_url(data['url']):
             raise ApiError(400,'Укажи корректную публичную HTTPS-ссылку до 200 символов')
         url=data['url']

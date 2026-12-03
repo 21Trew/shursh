@@ -558,10 +558,12 @@ async function socialAdminSupportPage(marker=lastRenderToken){
  '<p class="note" data-support-qr-empty>QR ещё не сформирован</p>'+
  field('Ссылка QR','qr_url','Как у кнопки, если пусто','url',settings.qr_url||'',false,'maxlength="200" autocomplete="off"')+
  '<button type="button" class="btn btn-soft" data-support-preview>'+ico('qr',20)+' Заменить / обновить QR</button>'+
+ '<label class="field">Загрузить готовый QR<input type="file" name="qr_file" accept="image/png,image/jpeg,image/webp"><span class="note">PNG, JPG, WebP · до 1,5 МБ</span></label>'+
+ '<p class="note" data-support-upload-status role="status"></p><button type="button" class="btn btn-soft" data-support-use-link hidden>Использовать QR по ссылке</button>'+
  field('Подпись QR','copy_qr_label','','text',normalizeSupportCopy(settings.copy).qr_label,false,'maxlength="48"')+
  field('Вторая строка под QR','copy_qr_hint','','text',normalizeSupportCopy(settings.copy).qr_hint,false,'maxlength="48"')+
  supportHintMarkup(normalizeSupportCopy(settings.copy).qr_hint)+
- '<p class="note">QR формируется из этой ссылки. Если поле пустое, используется ссылка кнопки.</p></div>'+
+ '<p class="note">Загрузи банковский QR или сформируй его по ссылке. Изображение и ссылка кнопки могут отличаться.</p></div>'+
  '<div class="admin-support-copy-column"><img class="admin-support-mascot" src="'+attr(landingArtPrefix+'shurshik-support1.webp')+'" alt="" width="1448" height="1086">'+
  field('Подзаголовок','copy_heading','','text',normalizeSupportCopy(settings.copy).heading,false,'maxlength="56"')+
  '<label>Описание<textarea name="copy_description" maxlength="180" rows="3">'+esc(normalizeSupportCopy(settings.copy).description)+'</textarea></label>'+
@@ -579,21 +581,26 @@ async function socialAdminSupportPage(marker=lastRenderToken){
  field('Текущий пароль','current_password','','password','',true,'autocomplete="current-password" maxlength="200"')+
  '<div class="form-actions"><button type="submit" class="btn btn-dark">Сохранить настройки</button></div></form></section></main>');
  const form=document.getElementById('admin-support-form'),preview=form.querySelector('[data-support-preview]'),output=form.querySelector('[data-support-preview-result]'),save=form.querySelector('[type=submit]');
- let previewSequence=0;
+ let previewSequence=0,uploaded=!!settings.qr_uploaded,uploadDirty=false,uploadRaw=null,uploadBusy=false;
+ const file=form.elements.qr_file,uploadStatus=form.querySelector('[data-support-upload-status]'),useLink=form.querySelector('[data-support-use-link]');
  const stillCurrent=()=>form.isConnected&&marker===lastRenderToken&&epoch===ownerSessionEpoch&&currentUser?.is_admin;
  const empty=form.querySelector('[data-support-qr-empty]');
  const qrSource=()=>form.elements.qr_url.value.trim()||form.elements.url.value.trim();
  const clearPreview=()=>{output.hidden=true;output.replaceChildren();empty.hidden=false;};
  const invalidatePreview=()=>{previewSequence++;preview.disabled=false;clearPreview();};
- form.elements.qr_url.addEventListener('input',invalidatePreview);
- form.elements.url.addEventListener('input',()=>{if(!form.elements.qr_url.value.trim())invalidatePreview();});
+ const updateUploadUI=()=>{
+  form.elements.qr_url.readOnly=uploaded||uploadBusy;preview.hidden=uploaded;useLink.hidden=!uploaded;
+  if(!uploadBusy)uploadStatus.textContent=uploaded?'QR из файла · ссылка проверена':'';
+ };
+ form.elements.qr_url.addEventListener('input',()=>{if(!uploaded&&!uploadBusy)invalidatePreview();});
+ form.elements.url.addEventListener('input',()=>{if(!uploaded&&!uploadBusy&&!form.elements.qr_url.value.trim())invalidatePreview();});
  form.elements.copy_button.addEventListener('input',()=>{form.querySelector('[data-support-button-label]').textContent=form.elements.copy_button.value;});
  form.elements.copy_qr_hint.addEventListener('input',()=>{
   const text=form.elements.copy_qr_hint.value.trim(),hint=form.querySelector('.support-qr-hint');
   hint.hidden=!text;hint.querySelector('[data-support-hint-text]').textContent=text;
  });
  async function renderPreview({reveal=false}={}){
-  const url=qrSource();if(!url||preview.disabled)return;
+  const url=qrSource();if(uploaded||uploadBusy||!url||preview.disabled)return;
   const sequence=++previewSequence;preview.disabled=true;clearPreview();
   const current=()=>stillCurrent()&&sequence===previewSequence&&url===qrSource();
   try{
@@ -623,20 +630,74 @@ async function socialAdminSupportPage(marker=lastRenderToken){
   }catch(error){if(current())notice(error.message,true);}
   finally{if(current())preview.disabled=false;}
  }
+ async function showUploaded(image,url,sequence,reveal=false){
+  if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image||''))throw new Error('QR недоступен');
+  const img=document.createElement('img');img.src=image;img.alt='QR-код для проверки';img.className='support-uploaded-preview';
+  await img.decode();
+  if(!stillCurrent()||sequence!==previewSequence)return false;
+  if(img.naturalWidth!==768||img.naturalHeight!==768)throw new Error('QR недоступен');
+  const host=document.createElement('p');host.className='note';host.textContent='Домен: '+new URL(url).hostname;
+  output.replaceChildren(img,host);output.hidden=false;empty.hidden=true;
+  if(reveal){
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+   if(stillCurrent()&&sequence===previewSequence){
+    const box=img.getBoundingClientRect(),header=document.querySelector('.site-header')?.getBoundingClientRect();
+    const viewport=window.visualViewport;
+    const top=Math.max(viewport?.offsetTop||0,header?.bottom||0)+8;
+    const bottom=(viewport?.offsetTop||0)+(viewport?.height||innerHeight)-8;
+    if(box.top<top||box.bottom>bottom)img.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   }
+  }
+  return stillCurrent()&&sequence===previewSequence;
+ }
+ file.addEventListener('change',async()=>{
+  const selected=file.files?.[0];file.value='';if(!selected||!stillCurrent()||save.disabled||uploadBusy)return;
+  if(!['image/png','image/jpeg','image/webp'].includes(selected.type)||selected.size>1500000){notice('Выбери PNG, JPG или WebP до 1,5 МБ',true);return;}
+  const oldSource=qrSource(),sequence=++previewSequence;
+  uploadBusy=true;save.disabled=true;preview.disabled=true;useLink.disabled=true;file.disabled=true;
+  updateUploadUI();uploadStatus.textContent='Проверяем QR…';
+  const current=()=>stillCurrent()&&sequence===previewSequence;
+  let accepted=false;
+  try{
+   const raw=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Не удалось прочитать файл'));reader.readAsDataURL(selected);});
+   if(!current())return;
+   const data=await api('/api/admin/support/preview',{method:'POST',body:{image:raw}});
+   if(!current())return;
+   if(data.qr_uploaded!==true||data.qr_size!==768||typeof data.qr_url!=='string')throw new Error('QR недоступен');
+   if(!await showUploaded(data.image,data.qr_url,sequence,true)||!current())return;
+   uploaded=true;uploadDirty=true;uploadRaw=raw;form.elements.qr_url.value=data.qr_url;
+   form.elements.confirmed_public.checked=false;accepted=true;
+  }catch(error){if(current())notice(error.message,true);}
+  finally{if(current()){
+   uploadBusy=false;save.disabled=false;preview.disabled=false;useLink.disabled=false;file.disabled=false;updateUploadUI();
+   if(!accepted){
+    uploadStatus.textContent='Новый QR не принят. Предыдущая настройка сохранена.';
+    if(!uploaded&&(oldSource!==qrSource()||output.hidden)){invalidatePreview();if(qrSource())void renderPreview();}
+   }
+  }}
+ });
+ useLink.addEventListener('click',()=>{
+  if(uploadBusy||save.disabled)return;
+  uploaded=false;uploadDirty=true;uploadRaw=null;form.elements.confirmed_public.checked=false;
+  invalidatePreview();updateUploadUI();void renderPreview({reveal:true});
+ });
  preview.addEventListener('click',()=>void renderPreview({reveal:true}));
- if(qrSource())void renderPreview();
+ updateUploadUI();
+ if(uploaded){const sequence=++previewSequence;void showUploaded(settings.qr_image,settings.qr_url,sequence).catch(error=>{if(stillCurrent())notice(error.message,true);});}
+ else if(qrSource())void renderPreview();
  form.addEventListener('submit',async e=>{
-  e.preventDefault();if(save.disabled)return;save.disabled=true;
+  e.preventDefault();if(save.disabled||uploadBusy)return;save.disabled=true;file.disabled=true;useLink.disabled=true;
   const payload={enabled:form.elements.enabled.checked,provider:form.elements.provider.value.trim(),url:form.elements.url.value.trim(),qr_url:form.elements.qr_url.value.trim(),copy:Object.fromEntries(Object.keys(supportCopyDefaults).map(key=>[key,form.elements['copy_'+key].value.trim()])),revision:settings.revision,current_password:form.elements.current_password.value,confirmed_public:form.elements.confirmed_public.checked};
+  if(uploadDirty)payload.qr_image=uploaded?uploadRaw:null;
   try{
    const result=await api('/api/admin/support',{method:'PATCH',body:payload});
-   settings=result.settings;
+   settings=result.settings;uploadDirty=false;uploadRaw=null;
    await refreshSupportConfig({force:true});
    if(!stillCurrent())return;
    form.elements.current_password.value='';form.elements.confirmed_public.checked=false;
    notice('Настройки поддержки сохранены');
   }catch(error){if(stillCurrent())notice(error.message,true);}
-  finally{if(form.isConnected)save.disabled=false;}
+  finally{if(form.isConnected){save.disabled=false;file.disabled=false;useLink.disabled=false;}}
  });
 }
 async function socialAdminUsersPage(marker=lastRenderToken){
