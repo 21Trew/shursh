@@ -1913,29 +1913,48 @@ html[data-christmas] #modal-root .support-modal .support-bank-link:is(:hover,:fo
   width:22px;height:22px;flex-shrink:0;
  }
 }
-/* Game-only header: a single aligned group where it fits, two equal
-   action columns on phones. Status stays distinct from action buttons. */
-.page-hero.santa-game-hero{align-items:center;flex-wrap:wrap}
-.santa-game-hero>.santa-game-status{min-width:0;max-width:100%;gap:8px;align-items:stretch}
-.santa-game-hero>.santa-game-status>:is(.btn,.chip){
- min-height:44px;margin:0;justify-content:center;box-sizing:border-box;
-}
+/* Santa header: approved illustrated card, scoped outside generic page heroes. */
+.santa-game-hero{position:relative;isolation:isolate;z-index:2;display:grid;grid-template-columns:clamp(150px,20vw,235px) minmax(0,1fr);align-items:center;gap:24px;min-height:172px;padding:20px 62px 20px 12px;border:1px solid #e8dfef;border-radius:24px;background:linear-gradient(112deg,#f3e7ed 0%,#eee5f6 56%,#e9e5f7 100%);margin:0 0 18px;color:#27272b}
+.santa-hero-landscape{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;z-index:-1}
+.santa-hero-landscape svg{position:absolute;width:60%;height:100%;right:0;bottom:0;opacity:.5}
+.santa-hero-art{position:relative;align-self:stretch;min-height:124px;pointer-events:none}
+.santa-hero-art img{position:absolute;max-width:none;width:100%;height:calc(100% + 24px);object-fit:contain;object-position:center bottom;bottom:-20px;left:0;filter:drop-shadow(0 5px 5px #66371713)}
+.santa-game-info{min-width:0;display:grid;justify-items:start;gap:6px}
+.santa-game-info h1{font:800 clamp(26px,3vw,38px)/1.16 var(--heading);letter-spacing:-.055em;overflow-wrap:anywhere;max-width:100%;margin:0;color:inherit}
+.santa-game-info p{color:#5c5856;font-size:16px;line-height:1.35;overflow-wrap:anywhere;max-width:100%;margin:0}
+.santa-game-info .santa-inline-editor{max-width:100%;width:100%}
+.santa-game-hero .santa-status-glass{display:inline-flex;align-items:center;gap:8px;margin-top:5px;border-radius:100px;padding:6px 12px;background:rgba(255,255,255,.48);border:1px solid rgba(255,255,255,.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:12px;font-weight:750;color:#29282b;line-height:1.25;box-shadow:inset 0 1px 0 #ffffff35;max-width:100%;overflow-wrap:anywhere}
+.santa-status-dot{width:7px;height:7px;border-radius:50%;background:#79ba49;flex:none}
+.santa-status-glass[data-status="drawn"] .santa-status-dot{background:#b49a54}
+.santa-status-glass[data-status="finished"] .santa-status-dot{background:#919391}
+.santa-game-menu{position:absolute;right:13px;top:12px;z-index:5}
+.santa-game-menu summary{list-style:none;cursor:pointer;display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;border-radius:12px;color:#27272b}
+.santa-game-menu summary::-webkit-details-marker{display:none}
+.santa-game-menu summary:hover{background:#ffffff70}
+.santa-game-menu summary:focus-visible{outline:3px solid var(--focus-color);outline-offset:2px}
+.santa-game-menu summary svg{width:21px;height:21px}
+.santa-game-popover{position:absolute;right:0;top:48px;width:min(226px,calc(100vw - 48px));padding:6px;background:#fffdf9;border:1px solid #e8e1d8;box-shadow:0 12px 30px #29282b1c;border-radius:14px}
+.santa-game-menu:not([open]) .santa-game-popover{display:none}
+.santa-game-popover button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:none;color:#27272b;border-radius:9px;padding:10px;font-size:13px;font-weight:650;min-height:44px}
+.santa-game-popover button:hover{background:#f1e9f4}
+.santa-game-popover .danger{color:#ab463e}
+.santa-game-popover hr{border:0;border-top:1px solid var(--border);margin:4px}
+.santa-game-popover svg{width:18px;height:18px;flex-shrink:0}
 .santa-detail-layout .person-row>.avatar.emoji-avatar{font-size:24px;line-height:1}
+.guest-topline:has(+.santa-game-hero){margin-bottom:16px}
 @media(max-width:760px){
- .santa-game-hero>.santa-game-status{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px;
- }
- .santa-game-hero>.santa-game-status>.chip{
-  grid-column:1/-1;justify-self:start;order:-1;
- }
- .santa-game-hero>.santa-game-status>.btn{
-  width:100%;min-width:0;white-space:normal;padding-inline:8px;text-align:center;
- }
- .santa-game-hero>.santa-game-status:not(:has([data-action="finish-santa"]))>.btn{
-  grid-column:1/-1;justify-self:start;width:auto;
- }
+ .guest-topline:has(+.santa-game-hero){margin-bottom:10px}
+ .santa-game-hero{grid-template-columns:minmax(84px,31%) minmax(0,1fr);gap:10px;min-height:142px;padding:15px 44px 15px 6px;border-radius:20px;margin-bottom:14px}
+ .santa-hero-art{min-height:100px}
+ .santa-hero-art img{height:calc(100% + 16px);width:116%;left:-8%;bottom:-15px}
+ .santa-game-info h1{font-size:clamp(20px,5.6vw,27px);line-height:1.18}
+ .santa-game-info p{font-size:13px}
+ .santa-game-info{gap:5px}
+ .santa-game-hero .santa-status-glass{font-size:11px;padding:5px 9px;margin-top:4px;gap:6px}
+ .santa-game-menu{right:1px;top:2px}
+ .santa-hero-landscape svg{width:100%}
 }
-
+@media(max-width:350px){.santa-game-hero{grid-template-columns:82px minmax(0,1fr);gap:8px;padding-right:44px}.santa-game-info h1{font-size:19px}}
 /* Keep the admin QR inside the visible document, not under the fixed header. */
 .admin-support-preview{overflow-anchor:none}
 .admin-support-preview img{scroll-margin-block-start:calc(144px + env(safe-area-inset-top))}
