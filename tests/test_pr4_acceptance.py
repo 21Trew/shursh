@@ -5045,6 +5045,40 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         capture('profile','.social-page-heading')
+                        # A gradient-to-solid background transition previously exposed
+                        # white text on a transparent background. Keep an opaque base
+                        # and check the actual button in both engines and every viewport.
+                        contrast_button=page.locator('.profile-main-card [data-social-action=edit-profile]')
+                        contrast_button.scroll_into_view_if_needed()
+                        def contrast_state():
+                            return contrast_button.evaluate("""el=>{
+                                const s=getComputedStyle(el);
+                                return {color:s.color,bg:s.backgroundColor,image:s.backgroundImage,
+                                    transition:s.transitionProperty,opacity:s.opacity};
+                            }""")
+                        samples=[]
+                        page.mouse.move(1,1)
+                        for _ in range(3):
+                            samples.append(contrast_state())
+                        bounds=contrast_button.bounding_box()
+                        page.mouse.move(bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2)
+                        for _ in range(8):
+                            samples.append(contrast_state())
+                            page.wait_for_timeout(15)
+                        page.mouse.move(1,1)
+                        for _ in range(8):
+                            samples.append(contrast_state())
+                            page.wait_for_timeout(15)
+                        contrast_button.focus()
+                        samples.append(contrast_state())
+                        contrast_button.evaluate('el=>el.blur()')
+                        (out/f'{engine}-{width}-button-contrast.json').write_text(json.dumps(samples,indent=2),encoding='utf-8')
+                        for sample in samples:
+                            assert sample['color']=='rgb(255, 255, 255)' and sample['opacity']=='1',sample
+                            assert sample['bg'] in ('rgb(134, 39, 56)','rgb(121, 38, 55)'),sample
+                            assert 'background' not in sample['transition'] and 'all' not in sample['transition'],sample
+                        page.evaluate("scrollTo({top:0,behavior:'instant'})")
+
                         assert len(composition)==5 and len(set(composition.values()))==5,composition
                         page.locator('[data-profile-tab-choice=customization]').click()
                         page.screenshot(path=str(out/f'{engine}-{width}-settings.png'),animations='disabled')

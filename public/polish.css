@@ -1452,7 +1452,7 @@ html[data-christmas] .site-header{background:var(--paper2);border-bottom-color:#
 html[data-christmas] .logo span{color:var(--winter-red)}
 html[data-christmas] .site-header .nav a[aria-current]{color:var(--winter-red-dark)}
 html[data-christmas] .site-header .nav a[aria-current]::before{background:#ecd3d5}
-html[data-christmas] .btn-dark{background:linear-gradient(145deg,#b24151,#862738);border-color:#862738;color:#fff}
+html[data-christmas] .btn-dark{background:#862738 linear-gradient(145deg,#b24151,#862738);border-color:#862738;color:#fff;transition-property:transform,box-shadow}
 html[data-christmas] .btn-dark:hover{background:#792637;color:#fff}
 html[data-christmas] .btn-peach{background:#f2ded2;border-color:#e5c4b8;color:#492f37}
 html[data-christmas] .btn-peach:hover{background:#eed0c2;color:#492f37}
