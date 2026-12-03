@@ -4740,3 +4740,107 @@ def test_browser_password_recovery_mobile_flow(browser_http,monkeypatch):
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
         finally:
             browser.close()
+
+
+def test_confirmation_session_ttl_and_diagnostics(application,monkeypatch):
+    from cloud import auth
+    from cloud.backend import SESSION_SECONDS,REMEMBER_SESSION_SECONDS
+    from server import token_hash
+    monkeypatch.setattr(auth,'verified_user',lambda token:{
+        'id':str(IDS['other@example.test']),'email':'other@example.test',
+        'email_confirmed_at':'2026-01-01T00:00:00Z','user_metadata':{'name':'Other'}})
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','')
+    ordinary=application.test_client()
+    result=call(ordinary,'POST','/api/auth/complete',{'access_token':'header.payload.signature'})
+    assert f'Max-Age={REMEMBER_SESSION_SECONDS}' in result.headers['Set-Cookie']
+    assert call(ordinary,'GET','/api/me').headers['X-Shursh-Session-State']=='active'
+    token=ordinary.get_cookie('shursh_sid',domain='localhost').value
+    with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+        con.execute('UPDATE public.app_sessions SET expires_at=0 WHERE token_hash=%s',(token_hash(token),))
+    res=call(ordinary,'GET','/api/me')
+    assert res.json['user'] is None and res.headers['X-Shursh-Session-State']=='expired'
+    assert token not in str(res.headers)
+    empty=application.test_client()
+    assert call(empty,'GET','/api/me').headers['X-Shursh-Session-State']=='no-cookie'
+    empty.set_cookie('shursh_sid','bad',domain='localhost')
+    assert call(empty,'GET','/api/me').headers['X-Shursh-Session-State']=='invalid-cookie'
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','other@example.test')
+    manager=application.test_client()
+    result=call(manager,'POST','/api/auth/complete',{'access_token':'header.payload.signature'})
+    assert f'Max-Age={SESSION_SECONDS}' in result.headers['Set-Cookie']
+    assert result.json['user']['is_admin'] is True
+
+
+@pytest.mark.browser
+def test_transient_owner_401_preserves_session_and_revocation_clears_it(browser_http):
+    from playwright.sync_api import sync_playwright,expect
+    with sync_playwright() as play:
+        for engine in ('chromium','webkit'):
+            browser=getattr(play,engine).launch(headless=True)
+            try:
+                page=browser.new_page(viewport={'width':390,'height':844})
+                page.goto(browser_http+'/')
+                page.locator('header [data-open="login"]').click()
+                page.locator('#fld-email').fill('other@example.test')
+                page.locator('#fld-password').fill('valid-password')
+                page.locator('.modal-fixed-footer [type=submit]').click()
+                expect(page.locator('.dashboard-page h1')).to_contain_text('Other')
+                result=page.evaluate("""async()=>{
+                    const native=window.fetch,epoch=ownerSessionEpoch,id=currentUser.id;
+                    let checks=0;
+                    window.fetch=async (url,options)=>{
+                        if(url==='/api/profile/me')return new Response('{"error":"temporary"}',{status:401,headers:{'Content-Type':'application/json'}});
+                        if(url==='/api/me')checks++;
+                        return native.call(window,url,options);
+                    };
+                    try{
+                        dropOwnerRead('/api/profile/me');
+                        let status;
+                        try{await api('/api/profile/me');}catch(error){status=error.status;}
+                        return {same:currentUser?.id===id,epoch:ownerSessionEpoch===epoch,checks,status};
+                    }finally{window.fetch=native;}
+                }""")
+                assert result=={'same':True,'epoch':True,'checks':1,'status':503},result
+                page.evaluate("""async()=>{
+                    await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+                    dropOwnerRead('/api/profile/me');
+                    try{await api('/api/profile/me');}catch{}
+                }""")
+                expect(page.locator('header [data-open="login"]')).to_be_visible()
+                assert page.evaluate('currentUser===null')
+            finally:
+                browser.close()
+
+
+@pytest.mark.browser
+def test_auth_footer_and_global_notice_geometry(browser_http):
+    from playwright.sync_api import sync_playwright,expect
+    with sync_playwright() as play:
+        for engine in ('chromium','webkit'):
+            browser=getattr(play,engine).launch(headless=True)
+            try:
+                for width,height in ((320,568),(390,844),(1440,900)):
+                    page=browser.new_page(viewport={'width':width,'height':height},reduced_motion='reduce')
+                    try:
+                        page.goto(browser_http+'/')
+                        page.locator('header [data-open="login"]').click()
+                        expect(page.locator('.auth-footer-main [data-open="register"]')).to_be_visible()
+                        expect(page.locator('.auth-footer-help [data-open="recover"]')).to_be_visible()
+                        expect(page.locator('.auth-footer-help [data-open="resend"]')).to_be_visible()
+                        page.locator('#fld-email').fill('other@example.test')
+                        page.evaluate("notice('Проверка уведомления',true)")
+                        expect(page.locator('#toast-root>.toast')).to_be_visible()
+                        expect(page.locator('.modal-toast-rail .toast')).to_have_count(0)
+                        geometry=page.evaluate("""()=>{
+                            const box=s=>document.querySelector(s).getBoundingClientRect(),
+                                a=box('#toast-root'),b=box('.modal');
+                            return {outside:a.bottom<=b.top+1||a.left>=b.right-1||a.right<=b.left+1,
+                                top:a.top>=0,overflow:document.documentElement.scrollWidth-innerWidth,
+                                email:document.querySelector('#fld-email').value};
+                        }""")
+                        assert geometry['outside'] and geometry['top'] and geometry['overflow']<=2,geometry
+                        assert geometry['email']=='other@example.test'
+                    finally:
+                        page.close()
+            finally:
+                browser.close()

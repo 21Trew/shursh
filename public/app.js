@@ -317,6 +317,33 @@ async function logoutOwner(){
   if(pending.resetRequested&&currentUser)resetOwnerSession();
  }
 }
+// A failed owner resource is not proof that the login cookie is gone.
+let ownerSessionCheck=null;
+function confirmOwnerSession(epoch=ownerSessionEpoch,identity=currentUser?.id){
+ if(ownerLogoutPending){ownerLogoutPending.resetRequested=true;return Promise.resolve('changed');}
+ if(epoch!==ownerSessionEpoch||currentUser?.id!==identity||!identity)return Promise.resolve('changed');
+ if(ownerSessionCheck?.epoch===epoch)return ownerSessionCheck.job;
+ const check={epoch,job:null};
+ check.job=(async()=>{
+  try{
+   const {response,data}=await withApiDeadline('GET',{timeoutMs:9000},async signal=>{
+    const response=await fetch('/api/me',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','X-Shursh-Session-Check':'1'},signal});
+    return {response,data:response.ok?await response.json():null};
+   });
+   if(epoch!==ownerSessionEpoch||currentUser?.id!==identity)return 'changed';
+   if(!response.ok||!data||!Object.hasOwn(data,'user'))return 'unavailable';
+   if(data.user!==null&&(typeof data.user!=='object'||typeof data.user.id!=='string'))return 'unavailable';
+   if(data.user===null||data.user.id!==identity||!!data.user.is_admin!==!!currentUser.is_admin||
+      !verifyOwnerViewer(response,identity)){
+    resetOwnerSession();return 'changed';
+   }
+   applyAccountThemeHeader(response,identity);
+   return 'active';
+  }catch{return epoch===ownerSessionEpoch?'unavailable':'changed';}
+ })().finally(()=>{if(ownerSessionCheck===check)ownerSessionCheck=null;});
+ ownerSessionCheck=check;
+ return check.job;
+}
 function verifyOwnerViewer(response,identity){
  // Local standalone server does not supply the cloud UI/version header.
  if(!identity||!response.headers.has('X-Shursh-UI-Version'))return true;
@@ -515,7 +542,7 @@ function revalidateOwnerRead(path,entry){
    if(!response.ok){
     if((response.status===401||response.status===403||response.status===404)&&epoch===ownerSessionEpoch&&ownerDataCache.get(path)===entry){
      dropOwnerRead(path);
-     if(response.status===401){resetOwnerSession();return;}
+     if(response.status===401){await confirmOwnerSession(epoch,identity);return;}
      if(!ownerPinned(path))return;
      const tab=['/','/lists','/santas','/friends','/profile','/notifications'].find(t=>ownerApiForTab(t)===path);
      if(tab)clearOwnerTabViews([tab]);
@@ -592,7 +619,13 @@ async function api(path,opts={}){
   });
   if(epoch!==ownerSessionEpoch||currentUser?.id!==identity)throw sessionChangedError();
   if(cached&&ownerPending.get(path)?.request!==request)return api(path,opts);
-  if(cached&&((response.ok&&!verifyOwnerViewer(response,identity))||response.status===401)){resetOwnerSession();throw sessionChangedError();}
+  if(cached&&response.ok&&!verifyOwnerViewer(response,identity)){resetOwnerSession();throw sessionChangedError();}
+  if(cached&&response.status===401){
+   const state=await confirmOwnerSession(epoch,identity);
+   if(state==='changed'||epoch!==ownerSessionEpoch||currentUser?.id!==identity)throw sessionChangedError();
+   const error=new Error(state==='active'?'Не удалось открыть данные. Попробуй ещё раз':'Не удалось проверить сеанс. Попробуй ещё раз');
+   error.status=503;throw error;
+  }
   if(!response.ok){const err=new Error(data.error||'Произошла ошибка');err.status=response.status;err.apiPath=path;err.requestId=response.headers.get('x-vercel-id')||'';err.uiVersion=response.headers.get('x-shursh-ui-version')||'';throw err;}
   if(epoch!==ownerSessionEpoch||currentUser?.id!==identity)throw sessionChangedError();
   if(cached&&ownerPending.get(path)?.request!==request)return api(path,opts);
@@ -627,6 +660,12 @@ function refreshVisibleOwner(){
 }
 setInterval(refreshVisibleOwner,45000);
 document.addEventListener('visibilitychange',refreshVisibleOwner);
+window.addEventListener('pageshow',event=>{
+ if(event.persisted&&!isPreview&&currentUser)void confirmOwnerSession();
+});
+window.addEventListener('online',()=>{
+ if(!isPreview&&currentUser)void confirmOwnerSession();
+});
 async function startupApi(path){
  try{return await api(path,{timeoutMs:9000,visit:true});}
  catch(error){if(error.name==='TimeoutError')throw new Error('Не удалось дождаться ответа сервера. Проверь соединение и попробуй ещё раз');throw error;}
@@ -667,6 +706,7 @@ function syncModalToastGeometry(dialog=modalRoot.querySelector('.modal')){
 }
 function syncToastPlacement(){
  syncModalToastGeometry();
+ if(modalRoot.querySelector('.modal[data-auth-screen]'))return;
  const rail=toastRail();
  if(!rail||modalExit)return;
  if(pageToastRoot.firstElementChild){rail.replaceChildren(pageToastRoot.firstElementChild);parkPageToast();}
@@ -680,7 +720,7 @@ function notice(message,error=false){
  n.textContent=error?localizedError(message):message;
  const rail=toastRail();
  pageToastRoot.replaceChildren();rail?.replaceChildren();
- if(rail&&!modalExit){rail.append(n);syncModalToastGeometry();parkPageToast();}
+ if(rail&&!modalExit&&!modalRoot.querySelector('.modal[data-auth-screen]')){rail.append(n);syncModalToastGeometry();parkPageToast();}
  else{pageToastRoot.append(n);placePageToast();}
  clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>{n.remove();parkPageToast();},4500);
 }
@@ -2425,13 +2465,13 @@ function showAuthFormWarning(error,form){
  warning.focus();
 }
 function confirmationModal(email){
- modal({title:'Проверь почту 💌',subtitle:'Ещё один маленький шаг - и все желания будут под рукой',
+ modal({authScreen:'confirm',title:'Проверь почту 💌',subtitle:'Ещё один маленький шаг - и все желания будут под рукой',
   content:'<div class="auth-confirm-card" role="status"><span class="auth-confirm-symbol" aria-hidden="true">'+ico('mail',28)+'</span><div class="auth-confirm-message"><strong>Запрос принят</strong><p>Если адрес <b>'+esc(email)+'</b> ожидает подтверждения, письмо должно прийти на эту почту</p></div></div>'+
    '<p class="auth-confirm-help">Если аккаунт уже есть, новое письмо может не прийти - войди с прежним паролем. Проверь адрес и «Спам», прежде чем запрашивать новое письмо</p>',
   footer:'<button type="button" data-open="resend" data-email="'+attr(email)+'">Отправить письмо ещё раз</button> · <button type="button" data-open="login" data-email="'+attr(email)+'">Войти</button>'});
 }
 function resendConfirmationModal(email=''){
- modal({title:'Повторить подтверждение',subtitle:'Если адрес ожидает подтверждения, отправим ещё одно письмо',
+ modal({authScreen:'resend',title:'Повторить подтверждение',subtitle:'Если адрес ожидает подтверждения, отправим ещё одно письмо',
   content:field('Почта','email','you@example.com','text',email,true,'inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="200"')+
     '<p class="auth-confirm-help">Используй адрес, указанный при регистрации. Отправка нового письма может быть ограничена по частоте</p>'+authFormWarning(),
   onError:showAuthFormWarning,
@@ -2441,7 +2481,7 @@ function resendConfirmationModal(email=''){
    const payload=readForm(form);
    await api('/api/auth/resend',{method:'POST',body:payload});
    if(!form.isConnected)return;
-   modal({title:'Проверь почту 💌',content:'<p>Запрос принят. Если адрес ещё не подтверждён, проверь входящие и «Спам». Если аккаунт уже подтверждён, войди с паролем</p>',
+   modal({authScreen:'resend-sent',title:'Проверь почту 💌',content:'<p>Запрос принят. Если адрес ещё не подтверждён, проверь входящие и «Спам». Если аккаунт уже подтверждён, войди с паролем</p>',
      footer:'<button type="button" data-open="login" data-email="'+attr(payload.email)+'">Войти в аккаунт</button>'});
   },
   footer:'Уже подтвердил адрес? <button type="button" data-open="login" data-email="'+attr(email)+'">Войти</button>'});
@@ -2449,7 +2489,7 @@ function resendConfirmationModal(email=''){
 }
 function recoverPasswordModal(email=''){
  if(isPreview)return;
- modal({title:'Восстановление пароля',subtitle:'Укажи почту своего аккаунта',
+ modal({authScreen:'recover',title:'Восстановление пароля',subtitle:'Укажи почту своего аккаунта',
   content:field('Почта','email','you@example.com','text',email,true,'inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="200"')+authFormWarning(),
   submitLabel:'Отправить письмо',onError:showAuthFormWarning,
   onSubmit:async form=>{
@@ -2457,14 +2497,14 @@ function recoverPasswordModal(email=''){
    const payload=readForm(form);
    await api('/api/auth/recover',{method:'POST',body:{email:payload.email}});
    if(!form.isConnected)return;
-   modal({title:'Проверь почту',content:'<p>Если аккаунт существует, на указанную почту придёт ссылка для восстановления. Проверь также папку «Спам».</p>',
+   modal({authScreen:'recover-sent',title:'Проверь почту',content:'<p>Если аккаунт существует, на указанную почту придёт ссылка для восстановления. Проверь также папку «Спам».</p>',
     footer:'<button type="button" data-open="login">Войти</button> · <button type="button" data-open="recover">Запросить снова</button>'});
   },
   footer:'<button type="button" data-open="login">Вернуться ко входу</button>'});
  setupAuthFormValidation(modalRoot.querySelector('#modal-form'),false);
 }
 function resetPasswordModal(token){
- modal({title:'Новый пароль',subtitle:'Придумай новый пароль для своего аккаунта',
+ modal({authScreen:'reset',title:'Новый пароль',subtitle:'Придумай новый пароль для своего аккаунта',
   content:passwordField(true)+confirmPasswordField()+authFormWarning(),
   submitLabel:'Сохранить пароль',onError:(error,form)=>{
    if(error.status===401){token=null;recoverPasswordModal();notice('Ссылка истекла. Запроси новую',true);}
@@ -2831,10 +2871,10 @@ function loginModal(mode='login',email=''){
    if(!register&&result.user)offerLoginCredential(payload.email,payload.password);
    await authSuccess(result,register);
   },
-  footer:(register?'Уже есть аккаунт?':'Нет аккаунта?')+
-   ' <button type="button" data-open="'+(register?'login':'register')+'">'+(register?'Войти':'Зарегистрироваться')+'</button>'+
-   (!register&&!isPreview?'<span> · </span><button type="button" data-open="recover">Забыли пароль?</button>':'')+
-   (!register?'<span> · </span><button type="button" data-open="resend">Не пришло подтверждение?</button>':'')+
+  footer:'<div class="auth-footer-main">'+(register?'Уже есть аккаунт?':'Нет аккаунта?')+
+   ' <button type="button" data-open="'+(register?'login':'register')+'">'+(register?'Войти':'Зарегистрироваться')+'</button></div>'+
+   (!register?'<div class="auth-footer-help">'+(!isPreview?'<button type="button" data-open="recover">Забыли пароль?</button>':'')+
+    '<button type="button" data-open="resend">Не пришло письмо?</button></div>':'')+
    (!register&&isDemo?'<p style="margin-top:12px"><button type="button" data-action="demo-login">Войти в демонстрационный аккаунт →</button></p>':'')
  });
  const form=modalRoot.querySelector('#modal-form');
@@ -3144,9 +3184,10 @@ async function dispatch(action,el){const epoch=toastRouteEpoch;try{
  }
  }catch(err){if(epoch===toastRouteEpoch)notice(err.message,true)}}
 // Invalidate sensitive owner RAM cache across browser tabs after sign-in/out.
-const sessionChannel=(!isPreview&&'BroadcastChannel' in window)?
- new BroadcastChannel('shursh-session-changed'):null;
-function broadcastSessionChange(){sessionChannel?.postMessage('changed');}
+// Some restricted WebViews expose BroadcastChannel but reject construction.
+let sessionChannel=null;
+try{if(!isPreview&&'BroadcastChannel' in window)sessionChannel=new BroadcastChannel('shursh-session-changed');}catch{}
+function broadcastSessionChange(){try{sessionChannel?.postMessage('changed');}catch{}}
 sessionChannel?.addEventListener('message',event=>{
  if(event.data!=='changed')return;
  resetOwnerSession();

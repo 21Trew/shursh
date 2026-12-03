@@ -2061,3 +2061,26 @@ html[data-christmas] body:has(.modal-backdrop) #app .santa-hero-landscape::befor
 .modal.personal-invite-modal>.modal-scroll-area{order:1}
 .modal.personal-invite-modal>.modal-toast-rail{display:flex;position:static;inset:auto;order:2;flex:0 0 56px;min-height:56px;max-height:56px;margin:0 12px;align-items:flex-start;padding-block:4px;overflow:auto}
 .modal.personal-invite-modal>.modal-fixed-footer{order:3}
+
+
+/* Authentication: global notices, not an overlay on form contents. */
+.modal[data-auth-screen]>.modal-fixed-footer .modal-foot{text-align:center}
+.modal[data-auth-screen] .auth-footer-main{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;column-gap:5px;line-height:1.45}
+.modal[data-auth-screen] .auth-footer-main button{color:var(--ink);font-weight:750;text-decoration:underline;text-underline-offset:3px}
+.modal[data-auth-screen] .auth-footer-help{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;column-gap:16px;row-gap:2px;margin-top:3px}
+.modal[data-auth-screen] .auth-footer-help button{min-height:32px;font-size:12px;line-height:1.35;color:#705a85;font-weight:650;text-decoration:none}
+.modal[data-auth-screen] .auth-footer-help button:hover{text-decoration:underline}
+html:root body:has(#modal-root .modal[data-auth-screen]) #toast-root:not(:empty){
+ top:max(16px,env(safe-area-inset-top));bottom:auto!important;left:auto!important;
+ right:max(16px,env(safe-area-inset-right));max-width:calc(100vw - 32px);width:max-content;
+}
+html:root body:has(#modal-root .modal[data-auth-screen]) #toast-root>.toast{
+ max-height:min(84px,22dvh);animation:none;transform:none;
+}
+@media(max-width:760px){
+ html:root body:has(#modal-root .modal[data-auth-screen]):has(#toast-root:not(:empty)) #modal-root .modal[data-auth-screen]{
+  max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - min(84px,22dvh) - 8px)!important;
+ }
+ .modal[data-auth-screen] .auth-footer-help{column-gap:12px}
+ .modal[data-auth-screen] .auth-footer-help button{min-height:36px}
+}
