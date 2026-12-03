@@ -1686,6 +1686,12 @@ html[data-christmas] #app :is(.admin-page,.admin-feedback-page) .page-hero :is(p
 html[data-christmas] #modal-root .modal-fixed-header{
  background:linear-gradient(120deg,#fbebdf,#f0e5f1);border-bottom-color:#e1cfc7;box-shadow:inset 0 3px 0 #b88959;
 }
+/* Reserve the ornament's own lane using the same selector as the art.
+   Do not rely on the separate :has(header avatar) cascade, which can
+   change during authenticated shell updates and viewport transitions. */
+html[data-christmas] #modal-root .modal:not(.gift-deck-modal)>.modal-fixed-header{
+ position:relative;padding-top:26px;
+}
 html[data-christmas] #modal-root .modal:not(.gift-deck-modal)>.modal-fixed-header::before{
  content:"";position:absolute;inset:3px 16px auto;height:16px;pointer-events:none;
  background:var(--winter-fir) left center/42px 16px no-repeat,var(--winter-garland) right center/74px 16px no-repeat;

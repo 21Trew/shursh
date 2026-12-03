@@ -4846,8 +4846,27 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             raise
                         assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
                         modal_rail=decoration_rail('#modal-root .modal-fixed-header','::before')
+                        if not (modal_rail['valid'] and modal_rail['overlaps']==0 and modal_rail['pointer']=='none'):
+                            page.screenshot(path=str(out/f'{engine}-{width}-profile-modal-rail-failure.png'),animations='disabled')
+                            print('WINTER_MODAL_RAIL_FAILURE', modal_rail, page.locator('#modal-root .modal-fixed-header').evaluate("""el=>{
+                                const s=getComputedStyle(el),p=getComputedStyle(el,'::before');
+                                const rect=node=>{const r=node.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+                                return {header:rect(el),children:[...el.children].map(c=>({tag:c.tagName,rect:rect(c)})),
+                                    paddingTop:s.paddingTop,position:s.position,top:p.top,height:p.height,
+                                    avatarSelector:document.documentElement.matches(':has(#app>.site-header .header-avatar)')};
+                            }"""),flush=True)
                         assert modal_rail['valid'] and modal_rail['overlaps']==0 and modal_rail['pointer']=='none',modal_rail
                         assert 'winter-fir.webp' in modal_rail['art'] and 'winter-garland.webp' in modal_rail['art']
+                        # The seasonal rail reserves its own space even during a shell
+                        # change where the authenticated header selector no longer matches.
+                        avatar=page.locator('#app>.site-header .header-avatar').first
+                        expect(avatar).to_have_count(1)
+                        avatar.evaluate("el=>el.classList.remove('header-avatar')")
+                        try:
+                            independent_rail=decoration_rail('#modal-root .modal-fixed-header','::before')
+                            assert independent_rail['valid'] and independent_rail['overlaps']==0 and independent_rail['pointer']=='none',independent_rail
+                        finally:
+                            page.locator('#app>.site-header [aria-label="Открыть профиль"]').evaluate("el=>el.classList.add('header-avatar')")
                         page.screenshot(path=str(out/f'{engine}-{width}-profile-modal.png'),animations='disabled')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
