@@ -1872,18 +1872,18 @@ html[data-christmas] .santa-progress[data-layout=grid] .sp-done{background:#edf4
 @media(max-width:900px){.santa-progress[data-layout=grid] .sp-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.santa-progress{padding:15px 13px;border-radius:20px;margin-bottom:14px}.santa-progress .sp-summary h2{font-size:22px;margin-bottom:14px}.santa-progress .sp-step-head strong{font-size:14px}.santa-progress .sp-count{font-size:13px}.santa-progress .sp-count b{font-size:19px}.santa-progress .sp-percent{font-size:11px}}
 @media(max-width:650px){
- .santa-progress[data-layout=grid] .sp-steps{grid-template-columns:minmax(0,1fr);gap:7px}
- .santa-progress[data-layout=grid] .sp-step{grid-template-columns:32px minmax(0,1fr) auto;grid-template-rows:auto auto;gap:6px 9px;padding:10px;align-items:center}
- .santa-progress[data-layout=grid] .sp-step-icon{grid-column:1;grid-row:1/3;width:32px;height:32px}
- .santa-progress[data-layout=grid] .sp-step-head strong{grid-column:2;grid-row:1;font-size:14px}
- .santa-progress[data-layout=grid] .sp-count{grid-column:3;grid-row:1;justify-self:end;align-self:center;font-size:13px}
+ .santa-progress[data-layout=grid] .sp-steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;grid-auto-rows:1fr}
+ .santa-progress[data-layout=grid] .sp-step{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:32px 1fr auto;gap:7px 5px;padding:10px;align-items:center}
+ .santa-progress[data-layout=grid] .sp-step-icon{grid-column:1;grid-row:1;width:32px;height:32px}
+ .santa-progress[data-layout=grid] .sp-step-head strong{grid-column:1/-1;grid-row:2;font-size:14px;min-height:2.4em;align-self:start}
+ .santa-progress[data-layout=grid] .sp-count{grid-column:2;grid-row:1;justify-self:end;align-self:center;font-size:13px}
  .santa-progress[data-layout=grid] .sp-count b{font-size:19px}
- .santa-progress[data-layout=grid] .sp-track{grid-column:2;grid-row:2;height:4px}
- .santa-progress[data-layout=grid] .sp-percent{grid-column:3;grid-row:2;justify-self:end;align-self:center;font-size:11px}
+ .santa-progress[data-layout=grid] .sp-track{grid-column:1;grid-row:3;height:4px}
+ .santa-progress[data-layout=grid] .sp-percent{grid-column:2;grid-row:3;justify-self:end;align-self:center;font-size:11px}
  .santa-progress[data-layout=list] .sp-step{grid-template-columns:34px minmax(0,1fr);gap:10px;padding:10px 0}
  .santa-progress[data-layout=list] .sp-step-icon{width:34px;height:34px}
 }
-@media(max-width:350px){.santa-progress{padding:12px 10px}.santa-progress .sp-summary h2{font-size:20px}.santa-progress .sp-step-head strong{font-size:13px}.santa-progress .sp-count b{font-size:17px}.santa-progress[data-layout=grid] .sp-step{grid-template-columns:28px minmax(0,1fr) auto;padding:8px;gap:6px}.santa-progress[data-layout=grid] .sp-step-icon{width:28px;height:28px}.santa-progress[data-layout=grid] .sp-step-head strong{font-size:13px}}
+@media(max-width:350px){.santa-progress{padding:12px 10px}.santa-progress .sp-summary h2{font-size:20px}.santa-progress .sp-step-head strong{font-size:13px}.santa-progress .sp-count b{font-size:17px}.santa-progress[data-layout=grid] .sp-step{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:28px 1fr auto;padding:8px;gap:6px 4px}.santa-progress[data-layout=grid] .sp-step-icon{width:28px;height:28px}.santa-progress[data-layout=grid] .sp-step-head strong{font-size:13px}.santa-progress[data-layout=grid] .sp-count b{font-size:17px}}
 .santa-layout-choices{padding:0;margin:0;border:0;min-width:0}
 .santa-layout-choices legend{font-weight:750;font-size:13px;margin-bottom:8px}
 .santa-layout-choices .santa-layout-choice{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid var(--border);border-radius:14px;margin:0 0 8px;cursor:pointer;background:var(--surface-card)}

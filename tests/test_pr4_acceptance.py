@@ -5831,9 +5831,15 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                                 controls:[...document.querySelectorAll('[data-santa-progress-action]')].map(b)};
                             }""")
                             assert not data['overlap'] and data['overflow']<=2,data
-                            assert data['columns']==(1 if layout=='list' or width<=650 else 2 if width<=900 else 4),data
+                            assert data['columns']==(1 if layout=='list' else 2 if width<=900 else 4),data
                             assert data['isolated'] and data['wordPolicy'] and not data['brokenWords'],data
                             assert len(data['rows'])==4 and not data['clipped'] and not data['leafOverlaps'],data
+                            if layout=='grid' and width<=650:
+                                a,b,c,d=data['rows']
+                                assert abs(a['y']-b['y'])<=1 and abs(c['y']-d['y'])<=1,data
+                                assert abs(a['x']-c['x'])<=1 and abs(b['x']-d['x'])<=1,data
+                                assert a['right']<=b['x']+1 and a['bottom']<=c['y']+1,data
+                                assert max(r['h'] for r in data['rows'])-min(r['h'] for r in data['rows'])<=1,data
                             assert all(r['h']>=44 for r in data['controls']),data
                             card.screenshot(path=str(out/f'{engine}-{theme}-{layout}-{width}.png'),animations='disabled')
                             if width==320:
@@ -5866,12 +5872,22 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                     readSantaProgressLayout({...s,memberView:true,memberId:999999})==='grid'&&
                     !saveSantaProgressLayout(s,'invalid');
                 }""")
+                page.set_viewport_size({'width':390,'height':844})
+                def mobile_columns(expected):
+                    assert card.evaluate("""el=>new Set([...el.querySelectorAll('.sp-steps > .sp-step')].map(e=>Math.round(e.getBoundingClientRect().x))).size""")==expected
                 page.reload()
                 expect(card).to_have_attribute('data-layout','list')
                 expect(card.locator('.sp-steps>li')).to_have_count(4)
+                mobile_columns(1)
                 choose_layout('grid')
+                mobile_columns(2)
                 page.reload()
                 expect(card).to_have_attribute('data-layout','grid')
+                mobile_columns(2)
+                choose_layout('list')
+                mobile_columns(1)
+                choose_layout('grid')
+                mobile_columns(2)
                 assert not errors,errors
                 assert sum(m=='PATCH' and p==base+'/progress' for m,p in requests)==patch_count+2
             finally:
