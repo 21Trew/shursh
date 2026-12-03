@@ -132,6 +132,7 @@ function socialSessionsMarkup(data){
  (s.current?'<span class="chip chip-green">Этот сеанс</span>':'<button type="button" class="btn btn-soft btn-small" data-social-action="revoke-session" data-session-id="'+attr(s.id)+'">Завершить</button>')+'</div>').join('')+'</div></section>';
 }
 function patchLiveProfile(markup){
+ if(profileHatGesture?.epoch===ownerSessionEpoch&&profileHatGesture.id===currentUser?.id&&profileHatGesture.button.isConnected&&currentPath()==='/profile')return true;
  const live=app.querySelector('#page-view > main.social-profile-page');
  if(ownerPatchRoot||currentPath()!=='/profile'||!currentUser||live?.dataset.profileView!==String(currentUser.id)+':'+ownerSessionEpoch)return false;
  const next=document.createElement('template');next.innerHTML=markup;
@@ -151,10 +152,16 @@ function profileCustomizationMarkup(p){
  choices.map(([value,label])=>'<button type="button" class="btn btn-soft" data-hat-field="'+field+'" data-hat-choice="'+value+'" aria-pressed="'+(value===selected)+'">'+
  (field==='hat_color'?'<span class="hat-color-swatch" data-swatch="'+value+'" aria-hidden="true"></span>':'')+label+'</button>').join('')+'</div>';
  return '<div id="profile-pane-customization" role="tabpanel" aria-labelledby="profile-tab-customization"'+(profileCustomizationTab==='customization'?'':' hidden')+'>'+
- themeSettingsMarkup()+(currentUser?.theme?.available?.includes('winter')?'':'<section class="panel"><h2>Оформление</h2><p class="note">Сейчас доступна базовая тема.</p></section>')+'<section class="panel profile-hat-settings"><h2>Шапка на аватарке</h2><p class="note">Настройка сохраняется в аккаунте. Шапка видна в зимней теме.</p>'+
- '<div class="profile-hat-preview">'+socialAvatar(p,'customization-preview')+'</div>'+
+ themeSettingsMarkup()+(currentUser?.theme?.available?.includes('winter')?'':'<section class="panel"><h2>Оформление</h2><p class="note">Сейчас доступна базовая тема.</p></section>')+'<section class="panel profile-hat-settings"><h2>Шапка на аватарке</h2><p class="note">Шапка видна в зимней теме только после твоего выбора. Положение сохраняется в аккаунте.</p>'+
+ '<button type="button" class="btn btn-soft hat-enable-toggle" data-hat-enable aria-pressed="'+h.enabled+'">'+(h.enabled?'Снять шапку':'Надеть шапку')+'</button>'+
+ '<div class="profile-hat-preview"><div class="profile-hat-stage" data-hat-stage'+avatarHatAttrs(p)+'>'+socialAvatar(p,'customization-preview')+
+ '<button type="button" class="hat-editor-drag" data-hat-gesture="move" aria-label="Переместить шапку стрелками или перетаскиванием"'+(!h.enabled?' hidden':'')+'></button>'+
+ '<button type="button" class="hat-editor-rotate" data-hat-gesture="rotate" aria-label="Повернуть шапку"'+(!h.enabled?' hidden':'')+'>↻</button></div>'+
+ '<p class="note hat-editor-help">Перетаскивай шапку, а за ↻ поворачивай её.</p>'+
+ '<label class="hat-editor-angle">Наклон <output data-hat-angle-value>'+avatarHatGeometry(h).angle+'°</output><input type="range" min="-180" max="180" step="1" value="'+avatarHatGeometry(h).angle+'" data-hat-angle aria-label="Наклон шапки"'+(!h.enabled?' disabled':'')+'></label>'+
+ '<span class="note hat-editor-status" role="status" data-hat-status></span></div>'+
  '<h3>Цвет</h3>'+options('hat_color',[['red','Красная'],['green','Зелёная'],['cream','Кремовая']],h.color)+
- '<h3>Расположение</h3>'+options('hat_position',[['left','Слева'],['center','По центру'],['right','Справа'],['none','Без шапки']],h.position)+'</section></div>';
+ '<h3>Расположение</h3>'+options('hat_position',[['left','Слева'],['center','По центру'],['right','Справа'],['none','Без шапки']],!h.enabled?'none':h.transform?'custom':h.position)+'</section></div>';
 }
 function selectProfileTab(root,key){
  if(!root||!['profile','customization'].includes(key))return;
@@ -166,28 +173,110 @@ function selectProfileTab(root,key){
   const pane=root.querySelector('#profile-pane-'+name);if(pane)pane.hidden=name!==key;
  }
 }
-let profileHatPending=null;
-document.addEventListener('click',async event=>{
- const tab=event.target.closest('[data-profile-tab-choice]');
- if(tab){selectProfileTab(tab.closest('main'),tab.dataset.profileTabChoice);return;}
- const button=event.target.closest('[data-hat-field][data-hat-choice]');
- if(!button||!currentUser||isPreview)return;
- const field=button.dataset.hatField,value=button.dataset.hatChoice,epoch=ownerSessionEpoch,id=currentUser.id;
- if(!['hat_color','hat_position'].includes(field)||profileHatPending?.epoch===epoch)return;
- const pending={epoch};profileHatPending=pending;
+let profileHatPending=null,profileHatGesture=null;
+function profileHatRoot(){return app.querySelector('#page-view > main[data-profile-view]');}
+function paintProfileHat(p,committed=false){
+ const h=avatarHatState(p),g=avatarHatGeometry(h),root=profileHatRoot();
+ if(!root||currentPath()!=='/profile')return;
+ root.querySelectorAll('.customization-preview,[data-hat-stage]').forEach(el=>syncAvatarHat(el,p));
+ if(committed)root.querySelectorAll('.profile-main-card .winter-avatar').forEach(el=>syncAvatarHat(el,p));
+ root.querySelectorAll('[data-hat-gesture]').forEach(el=>{el.hidden=!h.enabled;});
+ const toggle=root.querySelector('[data-hat-enable]');
+ if(toggle){setAttrIfChanged(toggle,'aria-pressed',String(h.enabled));const label=h.enabled?'Снять шапку':'Надеть шапку';if(toggle.textContent!==label)toggle.textContent=label;}
+ const range=root.querySelector('[data-hat-angle]');if(range){range.value=String(g.angle);range.disabled=!h.enabled;}
+ const output=root.querySelector('[data-hat-angle-value]');if(output)output.textContent=g.angle+'°';
+ root.querySelectorAll('[data-hat-field][data-hat-choice]').forEach(el=>setAttrIfChanged(el,'aria-pressed',String(el.dataset.hatChoice===(el.dataset.hatField==='hat_color'?h.color:!h.enabled?'none':h.transform?'custom':h.position))));
+}
+function profileHatStatus(value){const el=profileHatRoot()?.querySelector('[data-hat-status]');if(el)el.textContent=value;}
+function profileHatAvailable(){return !!currentUser&&!isPreview&&currentPath()==='/profile'&&profileHatPending?.epoch!==ownerSessionEpoch;}
+async function saveProfileHat(body){
+ if(!profileHatAvailable())return;
+ const epoch=ownerSessionEpoch,id=currentUser.id,pending={epoch};profileHatPending=pending;profileHatStatus('Сохраняем…');
  try{
-  const result=await api('/api/profile/me',{method:'PATCH',body:{[field]:value}});
+  const result=await api('/api/profile/me',{method:'PATCH',body});
   if(epoch!==ownerSessionEpoch||currentUser?.id!==id)return;
   const p=result.profile,h=avatarHatState(p);
-  currentUser.hat_color=h.color;currentUser.hat_position=h.position;
-  syncHeaderAvatar();
-  const root=app.querySelector('#page-view > main[data-profile-view]');
-  if(root&&currentPath()==='/profile'){
-   root.querySelectorAll('.profile-main-card .winter-avatar,.customization-preview').forEach(el=>syncAvatarHat(el,p));
-   root.querySelectorAll('[data-hat-field][data-hat-choice]').forEach(el=>setAttrIfChanged(el,'aria-pressed',String(el.dataset.hatChoice===(el.dataset.hatField==='hat_color'?h.color:h.position))));
-  }
- }catch(error){if(epoch===ownerSessionEpoch&&currentUser?.id===id)notice(error.message,true);}
+  currentUser.hat_color=h.color;currentUser.hat_position=h.position;currentUser.hat_enabled=h.enabled;currentUser.hat_transform=h.transform;
+  syncHeaderAvatar();paintProfileHat(p,true);profileHatStatus('Сохранено');
+ }catch(error){if(epoch===ownerSessionEpoch&&currentUser?.id===id){paintProfileHat(currentUser,true);profileHatStatus('Не сохранено');notice(error.message,true);}}
  finally{if(profileHatPending===pending)profileHatPending=null;}
+}
+function clampHat(n,lo,hi){return Math.max(lo,Math.min(hi,Math.round(n)));}
+function profileHatDraft(g){return {...currentUser,hat_enabled:true,hat_position:'left',hat_transform:g};}
+function persistHatGeometry(g){return saveProfileHat({hat_enabled:true,hat_position:'left',hat_transform:g});}
+function endProfileHatGesture(event,commit){
+ const s=profileHatGesture;if(!s||event.pointerId!==s.pointerId)return;
+ profileHatGesture=null;
+ if(s.button.hasPointerCapture?.(s.pointerId))s.button.releasePointerCapture(s.pointerId);
+ if(s.epoch!==ownerSessionEpoch||s.id!==currentUser?.id)return;
+ if(commit&&s.changed&&s.button.isConnected&&currentPath()==='/profile')void persistHatGeometry(s.next);
+ else paintProfileHat(currentUser);
+}
+document.addEventListener('pointerdown',event=>{
+ const button=event.target.closest('[data-hat-gesture]');
+ if(!button||!profileHatAvailable()||!avatarHatState(currentUser).enabled||profileHatGesture||event.button!==0)return;
+ const rect=button.closest('[data-hat-stage]').getBoundingClientRect(),g=avatarHatGeometry(avatarHatState(currentUser));
+ if(!rect.width||!rect.height)return;
+ event.preventDefault();
+ const cx=rect.left+(g.x+29)*rect.width/100,cy=rect.top+(g.y+29)*rect.height/100;
+ profileHatGesture={button,pointerId:event.pointerId,epoch:ownerSessionEpoch,id:currentUser.id,kind:button.dataset.hatGesture,
+  x:event.clientX,y:event.clientY,w:rect.width,h:rect.height,cx,cy,start:Math.atan2(event.clientY-cy,event.clientX-cx),g,next:g,changed:false};
+ try{button.setPointerCapture(event.pointerId);}catch{}
+});
+document.addEventListener('pointermove',event=>{
+ const s=profileHatGesture;if(!s||s.pointerId!==event.pointerId)return;
+ if(s.epoch!==ownerSessionEpoch||s.id!==currentUser?.id||!s.button.isConnected){profileHatGesture=null;return;}
+ event.preventDefault();
+ const g={...s.g};
+ if(s.kind==='move'){
+  g.x=clampHat(g.x+(event.clientX-s.x)*100/s.w,-20,62);
+  g.y=clampHat(g.y+(event.clientY-s.y)*100/s.h,-40,62);
+ }else{
+  const delta=(Math.atan2(event.clientY-s.cy,event.clientX-s.cx)-s.start)*180/Math.PI;
+  g.angle=((Math.round(g.angle+delta)+180)%360+360)%360-180;
+ }
+ s.next=g;s.changed=g.x!==s.g.x||g.y!==s.g.y||g.angle!==s.g.angle;
+ paintProfileHat(profileHatDraft(g));
+},{passive:false});
+document.addEventListener('pointerup',e=>endProfileHatGesture(e,true));
+document.addEventListener('pointercancel',e=>endProfileHatGesture(e,false));
+document.addEventListener('lostpointercapture',e=>endProfileHatGesture(e,false));
+document.addEventListener('input',event=>{
+ if(!event.target.matches('[data-hat-angle]')||!profileHatAvailable()||!avatarHatState(currentUser).enabled)return;
+ const g=avatarHatGeometry(avatarHatState(currentUser));
+ paintProfileHat(profileHatDraft({...g,angle:clampHat(Number(event.target.value),-180,180)}));
+});
+document.addEventListener('change',event=>{
+ if(!event.target.matches('[data-hat-angle]')||!profileHatAvailable()||!avatarHatState(currentUser).enabled)return;
+ const g=avatarHatGeometry(avatarHatState(currentUser));
+ void persistHatGeometry({...g,angle:clampHat(Number(event.target.value),-180,180)});
+});
+document.addEventListener('keydown',event=>{
+ const button=event.target.closest('[data-hat-gesture]');
+ if(!button||!profileHatAvailable()||!avatarHatState(currentUser).enabled||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
+ event.preventDefault();
+ const g={...avatarHatGeometry(avatarHatState(currentUser))},d=event.shiftKey?5:1;
+ if(button.dataset.hatGesture==='rotate')g.angle=clampHat(g.angle+(['ArrowLeft','ArrowDown'].includes(event.key)?-5:5),-180,180);
+ else{
+  if(event.key==='ArrowLeft')g.x=clampHat(g.x-d,-20,62);
+  if(event.key==='ArrowRight')g.x=clampHat(g.x+d,-20,62);
+  if(event.key==='ArrowUp')g.y=clampHat(g.y-d,-40,62);
+  if(event.key==='ArrowDown')g.y=clampHat(g.y+d,-40,62);
+ }
+ paintProfileHat(profileHatDraft(g));void persistHatGeometry(g);
+});
+document.addEventListener('click',event=>{
+ const tab=event.target.closest('[data-profile-tab-choice]');
+ if(tab){selectProfileTab(tab.closest('main'),tab.dataset.profileTabChoice);return;}
+ const button=event.target.closest('[data-hat-field][data-hat-choice],[data-hat-enable]');
+ if(!button||!profileHatAvailable()||profileHatGesture)return;
+ if(button.hasAttribute('data-hat-enable')){
+  const h=avatarHatState(currentUser);
+  void saveProfileHat(h.enabled?{hat_enabled:false}:{hat_enabled:true,...(h.position==='none'?{hat_position:'left'}:{})});return;
+ }
+ const field=button.dataset.hatField,value=button.dataset.hatChoice;
+ if(field==='hat_color')void saveProfileHat({hat_color:value});
+ if(field==='hat_position')void saveProfileHat({hat_position:value,hat_enabled:value!=='none'});
 });
 document.addEventListener('keydown',event=>{
  const tab=event.target.closest('[data-profile-tab-choice]');

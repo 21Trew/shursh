@@ -12,7 +12,8 @@
       "fix/support-sber-20261201": false,
       "feat/support-admin-20261201": false,
       "feat/santa-progress-integrated-20261201": false,
-      "feat/santa-board-edit-20261201": false
+      "feat/santa-board-edit-20261201": false,
+      "feat/winter-hat-editor-night-20261203": false
     }
   },
   "framework": "flask",

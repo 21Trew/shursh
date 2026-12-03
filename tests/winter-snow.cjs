@@ -6,8 +6,14 @@ assert(start>=0&&end>start,'Winter component must exist');
 const code=source.slice(start,end);
 const script=new vm.Script(code+String.raw`
  let seed=123456;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
- assert.deepEqual(JSON.parse(JSON.stringify(avatarHatState({}))),{color:'red',position:'left'});
- assert.deepEqual(JSON.parse(JSON.stringify(avatarHatState({hat_color:'x',hat_position:'x'}))),{color:'red',position:'left'});
+ assert.deepEqual(JSON.parse(JSON.stringify(avatarHatState({}))),{color:'red',position:'left',enabled:false,transform:null});
+ assert.deepEqual(JSON.parse(JSON.stringify(avatarHatState({hat_color:'x',hat_position:'x'}))),{color:'red',position:'left',enabled:false,transform:null});
+ assert.equal(avatarHatState({hat_enabled:true}).enabled,true);
+ assert.equal(avatarHatState({hat_enabled:'true'}).enabled,false);
+ assert.equal(avatarHatState({hat_enabled:true,hat_position:'none'}).enabled,false);
+ assert.deepEqual(JSON.parse(JSON.stringify(avatarHatTransform({x:22,y:-12,angle:50}))),{x:22,y:-12,angle:50});
+ assert.equal(avatarHatTransform({x:1.5,y:0,angle:0}),null);
+ assert.equal(avatarHatTransform({x:22,y:-12,angle:181}),null);
  assert.equal(WINTER_SNOW_LAYERS.length,7);
  const particles=Array.from({length:7},(_,i)=>Array.from({length:20},()=>createWinterFlake(i,320,568,true,random))).flat();
  assert.equal(new Set(particles.map(f=>JSON.stringify(f.lines))).size,140);
@@ -27,6 +33,12 @@ const script=new vm.Script(code+String.raw`
  assert(winterSnow&&winterSnow.particles.length<=73);
  assert.equal(new Set(winterSnow.particles.map(f=>f.layer)).size,7);
  assert(winterSnow.canvas.width*winterSnow.canvas.height<=2400000);
+ const toggled=winterSnow;
+ setWinterSnowEnabled(false);
+ assert.equal(winterSnow,null);assert.equal(toggled.particles.length,0);assert.equal(frames.size,0);
+ assert.equal(localStorage.getItem('shursh-winter-snow-v1'),'off');
+ syncWinterSnow();assert.equal(winterSnow,null);
+ setWinterSnowEnabled(true);assert(winterSnow);assert.equal(localStorage.getItem('shursh-winter-snow-v1'),'on');
  const state=winterSnow;
  syncWinterSnow();assert.equal(winterSnow,state);
  assert.equal(frames.size,1);
@@ -42,13 +54,15 @@ const script=new vm.Script(code+String.raw`
 `);
 const callbacks={},frames=new Map();let sequence=0;
 const motion={matches:false,addEventListener(){}};
+const storage=new Map();
 const context={
+ localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},
  assert,console,frames,callbacks,motion,innerHeight:900,devicePixelRatio:3,
  matchMedia:()=>motion,window:{addEventListener:(name,fn)=>{callbacks[name]=fn}},
  requestAnimationFrame:fn=>{frames.set(++sequence,fn);return sequence},
  cancelAnimationFrame:id=>frames.delete(id),
  document:{hidden:false,documentElement:{clientWidth:1440,hasAttribute:()=>true},
-  body:{append(){}},addEventListener(){},createElement:()=>({width:0,height:0,setAttribute(){},remove(){},getContext:()=>({setTransform(){}})})},
+  body:{append(){}},querySelectorAll:()=>[],addEventListener(){},createElement:()=>({width:0,height:0,setAttribute(){},remove(){},getContext:()=>({setTransform(){}})})},
  hidden:value=>{context.document.hidden=value},
 };
 script.runInNewContext(context);
