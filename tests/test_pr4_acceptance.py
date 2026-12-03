@@ -4723,6 +4723,33 @@ def diagnose_winter_canvas_reload(play,engine,browser_https,out):
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
 def test_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys):
+    """Unmodified acceptance path remains mandatory; probes cannot turn RED into GREEN."""
+    if engine=='webkit':
+        monkeypatch.setenv('DEBUG','pw:browser')
+    try:
+        run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys)
+    except Exception as error:
+        if engine=='webkit' and 'Page crashed' in str(error):
+            out=OUTPUT/'christmas-mode'
+            results=[]
+            for variant in ('blur_before_reload','detach_before_zero','no_snow_raster'):
+                row={'variant':variant,'status':'running'}
+                results.append(row)
+                report=out/'webkit-full-app-reload-diagnostic.json'
+                report.write_text(json.dumps(results,indent=2),encoding='utf-8')
+                try:
+                    run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,
+                                                            diagnostic_variant=variant)
+                    row['status']='reloaded'
+                except Exception as probe_error:
+                    row.update(status='failed',error_type=type(probe_error).__name__,
+                               page_crashed='Page crashed' in str(probe_error))
+                finally:
+                    report.write_text(json.dumps(results,indent=2),encoding='utf-8')
+        raise
+
+
+def run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,diagnostic_variant=None):
     """Server-owned access, account preference and the seasonal rendering hooks."""
     from test_cloud import login,call,IDS
     from cloud import db
@@ -4737,7 +4764,10 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
     png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAU0lEQVR4nGP8/uY6Ay0BE01NH7Vg1AKqABbilb441A5nS9hVEqlr6AfRQMTBHPd0rEp9qhUIqknZORNNZOgH0agFoxaMWjBqwWCwgHG06Tj8LQAA5BoN6M6BEwYAAAAASUVORK5CYII='
     call(member,'POST',f'/api/santas/{eid}/my-wishes',{'title':'Winter photo','image_data':png},201)
     call(member,'POST',f'/api/santas/{eid}/my-wishes',{'title':'Winter wish'},201)
-    out=OUTPUT/'christmas-mode';out.mkdir(parents=True,exist_ok=True)
+    out=OUTPUT/'christmas-mode'
+    if diagnostic_variant:
+        out=out/'diagnostic'/diagnostic_variant
+    out.mkdir(parents=True,exist_ok=True)
     records=[]
     original=call(member,'GET','/api/profile/me').json['profile']
     owner_original=call(owner,'GET','/api/profile/me').json['profile']
@@ -4768,15 +4798,37 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                 manager.locator('.modal button[type=submit]').click()
                 expect(grant).to_have_text('Зимняя доступна')
                 manager.screenshot(path=str(out/f'{engine}-admin-themes.png'),animations='disabled')
-                for width,height in ((320,568),(390,844),(1440,900)):
+                viewports=((320,568),) if diagnostic_variant else ((320,568),(390,844),(1440,900))
+                for width,height in viewports:
                     ctx=browser.new_context(ignore_https_errors=True,viewport={'width':width,'height':height},
                         has_touch=width<=390,reduced_motion='no-preference',service_workers='block')
                     try:
+                        if diagnostic_variant in ('detach_before_zero','no_snow_raster'):
+                            # Intercept only this diagnostic browser's local JS response.
+                            # The normal test and repository application source are unchanged.
+                            source=Path('public/app.js').read_text(encoding='utf-8')
+                            if diagnostic_variant=='detach_before_zero':
+                                before='old.canvas.width=0;old.canvas.height=0;old.canvas.remove();'
+                                after='old.canvas.remove();old.canvas.width=0;old.canvas.height=0;'
+                            else:
+                                before='for(const f of state.particles)drawWinterFlake(ctx,f);'
+                                after='/* diagnostic only: skip rasterizing snow, retain lifecycle */'
+                            assert source.count(before)==1
+                            modified=source.replace(before,after)
+                            def serve_probe_script(route):
+                                response=route.fetch()
+                                assert response.ok
+                                route.fulfill(response=response,body=modified)
+                            ctx.route(re.compile(r'/app\.js(?:\?|$)'),serve_probe_script)
                         page=ctx.new_page()
                         errors=[]
+                        crash_trace=[]
+                        page.on('crash',lambda _:crash_trace.append('crash'))
                         def stage(label):
                             with capsys.disabled():
-                                print(f'WINTER_ACCEPTANCE {engine}/{width}: {label}',flush=True)
+                                print(f'WINTER_ACCEPTANCE {engine}/{width}/{diagnostic_variant or "acceptance"}: {label}',flush=True)
+                            if diagnostic_variant:
+                                (out/'stage.json').write_text(json.dumps({'stage':label,'crashes':crash_trace}),encoding='utf-8')
                         page.on('pageerror',lambda err:errors.append(str(err)))
                         seasonal_requests=[]
                         page.on('request',lambda req:seasonal_requests.append(req.url) if '/art/crayon/winter-' in req.url else None)
@@ -5003,21 +5055,28 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         expect(normal).to_have_attribute('aria-pressed','true')
                         assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                         expect(page.locator('#winter-snow')).to_have_count(0)
+                        if diagnostic_variant=='blur_before_reload':
+                            page.evaluate('document.activeElement?.blur()')
+                        snapshot=page.evaluate("""()=>({scroll:scrollY,focus:document.activeElement?.tagName,
+                            active_theme:currentUser?.theme?.active,canvas_removed:winterSnow===null,
+                            dom_nodes:document.querySelectorAll('*').length,
+                            viewport:[innerWidth,innerHeight],visibility:document.visibilityState,
+                            heap_bytes:performance.memory?.usedJSHeapSize??null})""")
+                        snapshot['server_theme']=call(owner,'GET',path).json['theme']['active']
+                        (out/f'{engine}-{width}-before-base-reload.json').write_text(json.dumps(snapshot,indent=2),encoding='utf-8')
+                        stage('reload after base theme')
                         try:
                             page.reload()
-                        except Exception as error:
-                            if engine=='webkit' and 'Page crashed' in str(error):
-                                try:
-                                    diagnose_winter_canvas_reload(play,engine,browser_https,out)
-                                except Exception as diagnostic_error:
-                                    with capsys.disabled():
-                                        print('WINTER_CANVAS_DIAGNOSTIC_ERROR',type(diagnostic_error).__name__,flush=True)
+                        except Exception:
+                            (out/f'{engine}-{width}-reload-crash.json').write_text(json.dumps({'crashes':crash_trace}),encoding='utf-8')
                             raise
                         expect(page.locator('.profile-main-card')).to_be_visible()
                         page.locator('[data-profile-tab-choice=customization]').click()
                         expect(normal).to_have_attribute('aria-pressed','true')
                         expect(panel).to_be_visible()
                         stage('base preference persisted; open game')
+                        if diagnostic_variant:
+                            return
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
                         cards=page.locator('.my-wishes-list .game-gift-card')
                         expect(cards).to_have_count(2)
