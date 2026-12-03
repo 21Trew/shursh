@@ -739,10 +739,14 @@ function finishModalExit(){
 function animateModalEntrance(backdrop,dialog){
  if(motionReduced()||!dialog.animate)return;
  const mobile=matchMedia('(max-width:760px)').matches;
+ // Keep the decorative rail and its foreground in one stable layout while
+ // WebKit composites the opening. The seasonal dialog still fades in.
+ const winterRail=document.documentElement.hasAttribute('data-christmas')&&!dialog.classList.contains('gift-deck-modal');
+ const frames=winterRail?[{opacity:0},{opacity:1}]:
+  [{transform:mobile?'translateY(100%)':'translateY(12px) scale(.985)'},{transform:'none'}];
  modalEntrance=[
   backdrop.animate([{opacity:0},{opacity:1}],{duration:200,easing:'ease-out'}),
-  dialog.animate([{transform:mobile?'translateY(100%)':'translateY(12px) scale(.985)'},{transform:'none'}],
-    {duration:280,easing:'cubic-bezier(.2,.75,.2,1)'})
+  dialog.animate(frames,{duration:280,easing:'cubic-bezier(.2,.75,.2,1)'})
  ];
  const batch=modalEntrance;
  Promise.allSettled(batch.map(a=>a.finished)).then(()=>{if(modalEntrance===batch)modalEntrance=[];});

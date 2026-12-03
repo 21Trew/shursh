@@ -4845,6 +4845,7 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             print('WINTER_PROFILE_MODAL_FAILURE',diagnostic,'pageErrors',errors,flush=True)
                             raise
                         assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
+                        assert page.locator('.modal').evaluate("el=>getComputedStyle(el).transform==='none'")
                         modal_rail=decoration_rail('#modal-root .modal-fixed-header','::before')
                         if not (modal_rail['valid'] and modal_rail['overlaps']==0 and modal_rail['pointer']=='none'):
                             page.screenshot(path=str(out/f'{engine}-{width}-profile-modal-rail-failure.png'),animations='disabled')
@@ -5553,7 +5554,8 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                     return src
                 check_preview(url,'initial-390',user_revealed=True)
                 form.locator('[name=enabled]').check(force=True)
-                form.locator('[name=confirmed_public]').check(force=True)
+                form.locator('label.shursh-checkbox').filter(has=form.locator('[name=confirmed_public]')).locator('.shursh-checkbox-mark').click()
+                expect(form.locator('[name=confirmed_public]')).to_be_checked()
                 form.locator('[name=current_password]').fill('valid-password')
                 form.locator('[type=submit]').click()
                 footer=page.locator('.footer-support')
@@ -5653,7 +5655,8 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                     cols=form.locator('.admin-support-layout').evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")
                     assert cols==(2 if width>600 else 1)
                     page.screenshot(path=str(out/f'{engine}-editor-{width}.png'),animations='disabled')
-                form.locator('[name=confirmed_public]').check(force=True)
+                form.locator('label.shursh-checkbox').filter(has=form.locator('[name=confirmed_public]')).locator('.shursh-checkbox-mark').click()
+                expect(form.locator('[name=confirmed_public]')).to_be_checked()
                 form.locator('[name=current_password]').fill('valid-password')
                 form.locator('[type=submit]').click()
                 expect(form.locator('[name=current_password]')).to_have_value('')
@@ -5680,8 +5683,13 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 expect(form.locator('[name=copy_button]')).to_have_value('Перевести')
                 expect(form.locator('[name=copy_qr_hint]')).to_have_value('Или выбери кнопку')
                 expect(form.locator('[name=enabled]')).to_be_checked()
-                form.locator('[name=enabled]').uncheck(force=True)
-                form.locator('[name=confirmed_public]').check(force=True)
+                enabled_label=form.locator('label.shursh-checkbox').filter(has=form.locator('[name=enabled]'))
+                enabled_label.locator('.shursh-checkbox-mark').click()
+                expect(form.locator('[name=enabled]')).not_to_be_checked()
+                confirmed_label=form.locator('label.shursh-checkbox').filter(has=form.locator('[name=confirmed_public]'))
+                confirmed_label.locator('.shursh-checkbox-mark').click()
+                expect(form.locator('[name=confirmed_public]')).to_be_checked()
+                page.screenshot(path=str(out/f'{engine}-disable-checkbox.png'),animations='disabled')
                 form.locator('[name=current_password]').fill('valid-password')
                 form.locator('[type=submit]').click()
                 expect(footer).to_be_hidden()
@@ -6132,3 +6140,136 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
         (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
     finally:
         call(owner,'DELETE',base,{})
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_transient_owner_401_preserves_session_and_revocation_clears_it(browser_https,engine):
+    with sync_playwright() as play:
+        browser=getattr(play,engine).launch(headless=True)
+        try:
+            context=browser.new_context(viewport={'width':390,'height':844},ignore_https_errors=True)
+            page=context.new_page()
+            page.goto(browser_https+'/')
+            browser_login(page,'other@example.test')
+            page.wait_for_function("ownerWarmupReady")
+            result=page.evaluate("""async()=>{
+                const native=window.fetch,epoch=ownerSessionEpoch,id=currentUser.id;
+                let checks=0;
+                window.fetch=async (url,options)=>{
+                    if(url==='/api/profile/me')return new Response('{"error":"temporary"}',{status:401,headers:{'Content-Type':'application/json'}});
+                    if(url==='/api/me')checks++;
+                    return native.call(window,url,options);
+                };
+                try{
+                    dropOwnerRead('/api/profile/me');
+                    let status;
+                    try{await api('/api/profile/me');}catch(error){status=error.status;}
+                    return {same:currentUser?.id===id,epoch:ownerSessionEpoch===epoch,checks,status};
+                }finally{window.fetch=native;}
+            }""")
+            assert result=={'same':True,'epoch':True,'checks':1,'status':503},result
+            # A failed session-check transport is not proof of logout.
+            result=page.evaluate("""async()=>{
+                const native=window.fetch,epoch=ownerSessionEpoch,id=currentUser.id;
+                window.fetch=async(url,opts)=>url==='/api/me'?new Response('',{status:503}):native.call(window,url,opts);
+                try{return {state:await confirmOwnerSession(),same:currentUser?.id===id,epoch:ownerSessionEpoch===epoch};}
+                finally{window.fetch=native;}
+            }""")
+            assert result=={'state':'unavailable','same':True,'epoch':True},result
+            # Cross-tab message must still clear private owner state after explicit logout.
+            other=context.new_page()
+            other.goto(browser_https+'/')
+            expect(other.locator('.dashboard-page h1')).to_contain_text('Other')
+            page.locator('header [data-action="logout"]').click()
+            expect(page.locator('header [data-open="login"]')).to_be_visible()
+            expect(other.locator('header [data-open="login"]')).to_be_visible()
+            assert other.evaluate('currentUser===null && ownerDataCache.size===0')
+            # Revocation without BroadcastChannel still clears the owner on a 401.
+            browser_login(page,'other@example.test')
+            page.wait_for_function("ownerWarmupReady")
+            page.evaluate("""async()=>{
+                const reply=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+                if(!reply.ok)throw Error('logout failed');
+                dropOwnerRead('/api/profile/me');
+                try{await api('/api/profile/me');}catch{}
+            }""")
+            expect(page.locator('header [data-open="login"]')).to_be_visible()
+            assert page.evaluate('currentUser===null')
+            context.close()
+        finally:
+            browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_session_reconnect_without_broadcast_channel(browser_https,engine):
+    with sync_playwright() as play:
+        browser=getattr(play,engine).launch(headless=True)
+        try:
+            context=browser.new_context(viewport={'width':390,'height':844},ignore_https_errors=True)
+            context.add_init_script("window.BroadcastChannel=class{constructor(){throw new Error('restricted WebView')}}")
+            page=context.new_page()
+            page.goto(browser_https+'/')
+            browser_login(page,'other@example.test')
+            page.wait_for_function("ownerWarmupReady")
+            assert page.evaluate("sessionChannel===null")
+            # Verify PWA/BFCache reconnect hook preserves a valid session.
+            page.evaluate("window.dispatchEvent(new Event('online'))")
+            page.wait_for_function("ownerSessionCheck===null")
+            assert page.evaluate("currentUser!==null")
+            # Revoke the actual server session without client-side state changes.
+            page.evaluate("""async()=>{
+                const r=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+                if(!r.ok)throw Error('logout failed');
+                window.dispatchEvent(new Event('online'));
+            }""")
+            expect(page.locator('header [data-open="login"]')).to_be_visible()
+            assert page.evaluate('currentUser===null && ownerDataCache.size===0')
+            context.close()
+        finally:
+            browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_auth_footer_and_global_notice_geometry(browser_https,engine):
+    out=OUTPUT/'auth-session-layout';out.mkdir(parents=True,exist_ok=True)
+    with sync_playwright() as play:
+        browser=getattr(play,engine).launch(headless=True)
+        try:
+            for width,height in ((320,568),(390,844),(768,600),(1024,600),(1440,900)):
+                page=browser.new_page(viewport={'width':width,'height':height},reduced_motion='reduce',ignore_https_errors=True)
+                try:
+                    page.goto(browser_https+'/')
+                    page.locator('header [data-open="login"]').click()
+                    expect(page.locator('.auth-footer-main [data-open="register"]')).to_be_visible()
+                    expect(page.locator('.auth-footer-help [data-open="recover"]')).to_be_visible()
+                    expect(page.locator('.auth-footer-help [data-open="resend"]')).to_be_visible()
+                    page.locator('#fld-email').fill('other@example.test')
+                    page.evaluate("notice('Проверка уведомления',true)")
+                    expect(page.locator('#toast-root>.toast')).to_be_visible()
+                    expect(page.locator('.modal-toast-rail .toast')).to_have_count(0)
+                    geometry=page.evaluate("""()=>{
+                        const box=s=>document.querySelector(s).getBoundingClientRect(),
+                            a=box('#toast-root'),b=box('.modal');
+                        return {outside:a.bottom<=b.top+1||a.left>=b.right-1||a.right<=b.left+1,
+                            top:a.top>=0,overflow:document.documentElement.scrollWidth-innerWidth,
+                            email:document.querySelector('#fld-email').value};
+                    }""")
+                    assert geometry['outside'] and geometry['top'] and geometry['overflow']<=2,geometry
+                    assert geometry['email']=='other@example.test'
+                    page.screenshot(path=str(out/f'{engine}-{width}x{height}-login-toast.png'),animations='disabled')
+                    page.evaluate("clearNotice()")
+                    page.screenshot(path=str(out/f'{engine}-{width}x{height}-login.png'),animations='disabled')
+                    page.locator('.auth-footer-help [data-open="recover"]').click()
+                    expect(page.locator('.modal')).to_have_attribute('data-auth-screen','recover')
+                    expect(page.locator('#fld-email')).to_have_value('other@example.test')
+                    page.evaluate("notice('Проверка восстановления')")
+                    expect(page.locator('#toast-root>.toast')).to_be_visible()
+                    expect(page.locator('.modal-toast-rail .toast')).to_have_count(0)
+                    page.screenshot(path=str(out/f'{engine}-{width}x{height}-recovery-toast.png'),animations='disabled')
+                finally:
+                    page.close()
+        finally:
+            browser.close()

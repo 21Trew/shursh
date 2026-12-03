@@ -2084,3 +2084,14 @@ html:root body:has(#modal-root .modal[data-auth-screen]) #toast-root>.toast{
  .modal[data-auth-screen] .auth-footer-help{column-gap:12px}
  .modal[data-auth-screen] .auth-footer-help button{min-height:36px}
 }
+
+/* The global auth toast owns a separate lane on tablet and short desktop
+   viewports too; no text or dialog controls sit behind that lane. */
+@media(min-width:761px){
+ html:root body:has(#toast-root:not(:empty)) #modal-root .modal-backdrop:has(>.modal[data-auth-screen]){
+  padding-top:calc(max(16px,env(safe-area-inset-top)) + min(84px,22dvh) + 8px);
+ }
+ html:root body:has(#toast-root:not(:empty)) #modal-root .modal[data-auth-screen]{
+  max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - min(84px,22dvh) - 28px)!important;
+ }
+}
