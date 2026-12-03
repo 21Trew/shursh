@@ -4771,8 +4771,21 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
     records=[]
     original=call(member,'GET','/api/profile/me').json['profile']
     owner_original=call(owner,'GET','/api/profile/me').json['profile']
-    call(member,'PATCH','/api/profile/me',{'hat_color':'red','hat_position':'left'})
-    call(owner,'PATCH','/api/profile/me',{'hat_color':'green','hat_position':'right'})
+    def reset_disposable_viewport_quota():
+        # Independent device scenarios share the same loopback IP in CI.
+        # Keep production throttling active throughout each scenario.
+        # Never execute cleanup against a hosted or differently named database.
+        import os
+        import psycopg
+        from psycopg.conninfo import conninfo_to_dict
+        dsn=os.environ['SHURSH_DATABASE_URL']
+        cfg=conninfo_to_dict(dsn)
+        assert cfg.get('host') in ('localhost','127.0.0.1') and cfg.get('dbname')=='shursh_ci'
+        with psycopg.connect(dsn) as con:
+            con.execute('DELETE FROM public.app_rate_limits')
+
+    call(member,'PATCH','/api/profile/me',{'hat_color':'red','hat_position':'left','hat_enabled':False})
+    call(owner,'PATCH','/api/profile/me',{'hat_color':'green','hat_position':'right','hat_enabled':True})
     owner_id=str(IDS['owner@example.test'])
     friend_list=call(owner,'POST','/api/lists',{'title':'Winter friend wishlist','visibility':'link'},201).json['id']
     with db.transaction(write=True) as con:
@@ -4800,6 +4813,9 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                 manager.screenshot(path=str(out/f'{engine}-admin-themes.png'),animations='disabled')
                 viewports=((320,568),) if diagnostic_variant else ((320,568),(390,844),(1440,900))
                 for width,height in viewports:
+                    reset_disposable_viewport_quota()
+                    call(member,'PATCH','/api/profile/me',{'hat_color':'red','hat_position':'left','hat_enabled':False})
+                    call(owner,'PATCH','/api/profile/me',{'hat_color':'green','hat_position':'right','hat_enabled':True})
                     ctx=browser.new_context(ignore_https_errors=True,viewport={'width':width,'height':height},
                         has_touch=width<=390,reduced_motion='no-preference',service_workers='block')
                     try:
@@ -4868,17 +4884,23 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                   new Set(particles.map(f=>f.layer)).size===7&&
                                   new Set(particles.map(f=>JSON.stringify(f.lines))).size===particles.length;
                             }""")
-                        def check_hat(locator,color='red',position='left'):
+                        def check_hat(locator,color='red',position='left',enabled=None,geometry=None):
+                            if enabled is None: enabled=position!='none'
                             expect(locator).to_have_attribute('data-hat-color',color)
                             expect(locator).to_have_attribute('data-hat-position',position)
-                            assert locator.evaluate("""(el,position)=>{
+                            expect(locator).to_have_attribute('data-hat-enabled',str(enabled).lower())
+                            assert locator.evaluate("""(el,arg)=>{
                                 const style=getComputedStyle(el,'::after'),r=el.getBoundingClientRect();
-                                if(position==='none')return style.content==='none'||style.content==='normal';
-                                const x=parseFloat(style.left),w=parseFloat(style.width),h=parseFloat(style.height);
+                                if(!arg.enabled)return style.content==='none'||style.content==='normal';
+                                const x=parseFloat(style.left),y=parseFloat(style.top),w=parseFloat(style.width),h=parseFloat(style.height);
+                                const expected=arg.geometry||{x:({left:0,center:21,right:42})[arg.position],y:-18,angle:({left:-15,center:0,right:15})[arg.position]};
+                                const matrix=new DOMMatrix(style.transform==='none'?'matrix(1,0,0,1,0,0)':style.transform);
+                                const actual=Math.atan2(matrix.b,matrix.a)*180/Math.PI;
                                 return style.backgroundImage.includes('winter-hat-'+el.dataset.hatColor+'.webp')&&
                                   style.pointerEvents==='none'&&Math.abs(w/r.width-.58)<.05&&Math.abs(h/r.height-.58)<.05&&
-                                  Math.abs(x/r.width-({left:0,center:.21,right:.42}[position]))<.06;
-                            }""",position)
+                                  Math.abs(x/r.width-expected.x/100)<.06&&Math.abs(y/r.height-expected.y/100)<.06&&
+                                  Math.abs(Math.sin((actual-expected.angle)*Math.PI/360))<.035;
+                            }""",{'position':position,'enabled':enabled,'geometry':geometry})
                         def capture(name,selector):
                             expect(page.locator(selector).first).to_be_visible()
                             page.evaluate("()=>Promise.race([document.fonts.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('font readiness timeout')),8000))])")
@@ -4915,7 +4937,23 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             page.screenshot(path=str(out/f'{engine}-{width}-{name}.png'),animations='disabled',timeout=15000)
                             stage('captured '+name)
                         capture('dashboard','.dashboard-welcome')
-                        check_hat(page.locator('.header-avatar'))
+                        check_hat(page.locator('.header-avatar'),enabled=False)
+                        snow_toggle=page.locator('[data-winter-snow-toggle]')
+                        expect(snow_toggle).to_be_visible()
+                        expect(snow_toggle).to_have_attribute('aria-pressed','true')
+                        assert snow_toggle.evaluate("el=>el.nextElementSibling.classList.contains('header-bell') && getComputedStyle(el).borderTopWidth==='0px'")
+                        page.evaluate('window.__offSnow=winterSnow')
+                        snow_toggle.click()
+                        expect(snow_toggle).to_have_attribute('aria-pressed','false')
+                        expect(page.locator('#winter-snow')).to_have_count(0)
+                        assert page.evaluate("winterSnow===null&&window.__offSnow.particles.length===0&&window.__offSnow.canvas.width===0&&document.documentElement.hasAttribute('data-christmas')")
+                        page.evaluate('delete window.__offSnow')
+                        page.reload()
+                        expect(snow_toggle).to_have_attribute('aria-pressed','false')
+                        expect(page.locator('#winter-snow')).to_have_count(0)
+                        snow_toggle.click()
+                        check_snow()
+                        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
                         # Measure real page rendering separately from isolated particle tests.
                         snow_metrics=page.evaluate("""()=>new Promise(resolve=>{
                             const start=performance.now(),gaps=[];let last=winterSnow.last,raf=0,frames=0;
@@ -4966,13 +5004,18 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         expect(page.locator('.profile-main-card .profile-emoji')).to_be_visible()
                         check_hat(page.locator('.profile-main-card .profile-emoji'),'green','right')
                         page.screenshot(path=str(out/f'{engine}-{width}-friend-profile.png'),animations='disabled')
+                        call(owner,'PATCH','/api/profile/me',{'hat_enabled':False})
+                        page.reload()
+                        check_hat(page.locator('.profile-main-card .profile-emoji'),'green','right',False)
+                        assert page.evaluate("document.documentElement.hasAttribute('data-christmas')")
+                        call(owner,'PATCH','/api/profile/me',{'hat_enabled':True})
                         page.evaluate("nav('/santas')")
                         capture('santas','.page-hero:has(>.santa-actions-row)')
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
                         capture('santa-game','.santa-game-hero')
                         landscape=page.locator('.santa-game-hero .santa-hero-landscape')
                         assert landscape.evaluate("el=>getComputedStyle(el).overflow==='hidden'")
-                        check_hat(page.locator('.person-row .winter-avatar').first)
+                        check_hat(page.locator('.person-row .winter-avatar').first,enabled=False)
                         assert page.locator('.santa-game-hero').evaluate("""el=>{
                             const r=el.getBoundingClientRect(),s=el.querySelector('.santa-status-glass'),d=el.querySelector('.santa-game-info p');
                             const a=s.getBoundingClientRect(),b=d.getBoundingClientRect();
@@ -4988,11 +5031,16 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         check_snow()
                         page.evaluate("nav('/profile')")
                         expect(page.locator('.profile-main-card .profile-emoji')).to_be_visible()
-                        check_hat(page.locator('.profile-main-card .profile-emoji'))
+                        check_hat(page.locator('.profile-main-card .profile-emoji'),enabled=False)
                         page.locator('[data-profile-tab-choice=customization]').click()
                         panel=page.locator('[data-theme-settings]')
                         expect(panel).to_be_visible()
                         expect(page.locator('#profile-pane-profile')).to_be_hidden()
+                        enable=page.locator('[data-hat-enable]')
+                        expect(enable).to_have_attribute('aria-pressed','false')
+                        enable.click()
+                        expect(enable).to_have_attribute('aria-pressed','true')
+                        check_hat(page.locator('.header-avatar'))
                         # Every explicit choice is saved to the server and reflected
                         # by both the large profile avatar and the small header.
                         color=page.locator('[data-hat-field=hat_color][data-hat-choice=cream]')
@@ -5006,7 +5054,86 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             check_hat(page.locator('.profile-main-card .profile-emoji'),'cream',position)
                             check_hat(page.locator('.customization-preview'),'cream',position)
                         persisted=call(member,'GET','/api/profile/me').json['profile']
-                        assert persisted['hat_color']=='cream' and persisted['hat_position']=='left'
+                        assert persisted['hat_color']=='cream' and persisted['hat_position']=='left' and persisted['hat_enabled']
+                        # Actual mouse drag, angular drag and a cancelled touch-pointer gesture.
+                        drag=page.locator('[data-hat-gesture=move]')
+                        # Center the whole editor, not just the moving handle: the latter can
+                        # be technically in the viewport but under fixed mobile navigation.
+                        drag.evaluate("el=>el.closest('[data-hat-stage]').scrollIntoView({block:'center',behavior:'instant'})")
+                        page.wait_for_function("""()=>{
+                            const el=document.querySelector('[data-hat-gesture=move]'),r=el.getBoundingClientRect();
+                            return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                        }""",timeout=5000)
+                        page.evaluate("""()=>{
+                            window.__hatPointerTrace=[];
+                            for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture']){
+                                document.addEventListener(type,e=>{
+                                    if(window.__hatPointerTrace.length<100)window.__hatPointerTrace.push({type,x:e.clientX,y:e.clientY,
+                                        target:e.target.closest?.('[data-hat-gesture]')?.dataset.hatGesture||e.target.tagName,
+                                        pending:!!profileHatPending,gesture:!!profileHatGesture});
+                                },true);
+                            }
+                        }""")
+                        box=drag.bounding_box()
+                        stage_box=page.locator('[data-hat-stage]').bounding_box()
+                        page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
+                        page.mouse.down()
+                        page.mouse.move(box['x']+box['width']/2+stage_box['width']*.24,box['y']+box['height']/2+stage_box['height']*.10,steps=6)
+                        page.mouse.up()
+                        try:
+                            page.wait_for_function("()=>currentUser.hat_transform?.x>=20 && !profileHatPending",timeout=5000)
+                        except Exception:
+                            evidence=page.evaluate("()=>({trace:window.__hatPointerTrace,transform:currentUser.hat_transform,status:document.querySelector('[data-hat-status]')?.textContent})")
+                            (out/f'{engine}-{width}-hat-drag-failure.json').write_text(json.dumps(evidence,indent=2),encoding='utf-8')
+                            page.screenshot(path=str(out/f'{engine}-{width}-hat-drag-failure.png'),animations='disabled')
+                            raise
+                        (out/f'{engine}-{width}-hat-drag.json').write_text(json.dumps(page.evaluate("window.__hatPointerTrace"),indent=2),encoding='utf-8')
+                        moved=call(member,'GET','/api/profile/me').json['profile']['hat_transform']
+                        assert abs(moved['x']-24)<=2 and abs(moved['y']+8)<=2,moved
+                        rotate=page.locator('[data-hat-gesture=rotate]')
+                        rotate.evaluate("el=>el.closest('[data-hat-stage]').scrollIntoView({block:'center',behavior:'instant'})")
+                        page.wait_for_function("""()=>{
+                            const el=document.querySelector('[data-hat-gesture=rotate]'),r=el.getBoundingClientRect();
+                            return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                        }""",timeout=5000)
+                        rb=rotate.bounding_box()
+                        sb=page.locator('[data-hat-stage]').bounding_box()
+                        cx=sb['x']+(moved['x']+29)*sb['width']/100
+                        cy=sb['y']+(moved['y']+29)*sb['height']/100
+                        page.mouse.move(rb['x']+rb['width']/2,rb['y']+rb['height']/2)
+                        page.mouse.down()
+                        page.mouse.move(cx+sb['width']*.29,cy,steps=6)
+                        page.mouse.up()
+                        page.wait_for_function("()=>currentUser.hat_transform?.angle>45 && !profileHatPending")
+                        custom=call(member,'GET','/api/profile/me').json['profile']['hat_transform']
+                        assert abs(custom['angle']-75)<=5,custom
+                        check_hat(page.locator('.header-avatar'),'cream','left',True,custom)
+                        check_hat(page.locator('.customization-preview'),'cream','left',True,custom)
+                        page.evaluate("""()=>{
+                            const el=document.querySelector('[data-hat-gesture=move]'),r=el.getBoundingClientRect();
+                            const opts={bubbles:true,cancelable:true,pointerId:91,pointerType:'touch',button:0,clientX:r.x+r.width/2,clientY:r.y+r.height/2};
+                            el.dispatchEvent(new PointerEvent('pointerdown',opts));
+                            el.dispatchEvent(new PointerEvent('pointermove',{...opts,clientX:opts.clientX+10}));
+                            el.dispatchEvent(new PointerEvent('pointercancel',opts));
+                        }""")
+                        assert call(member,'GET','/api/profile/me').json['profile']['hat_transform']==custom
+                        page.reload()
+                        expect(page.locator('.profile-main-card .profile-emoji')).to_be_visible()
+                        check_hat(page.locator('.header-avatar'),'cream','left',True,custom)
+                        page.locator('[data-profile-tab-choice=customization]').click()
+                        check_hat(page.locator('.customization-preview'),'cream','left',True,custom)
+                        page.locator('#profile-pane-customization').screenshot(path=str(out/f'{engine}-{width}-full-customization-editor.png'),animations='disabled')
+                        enable.click()
+                        expect(enable).to_have_attribute('aria-pressed','false')
+                        check_hat(page.locator('.header-avatar'),'cream','left',False)
+                        assert call(member,'GET','/api/profile/me').json['profile']['hat_transform']==custom
+                        enable.click()
+                        expect(enable).to_have_attribute('aria-pressed','true')
+                        check_hat(page.locator('.header-avatar'),'cream','left',True,custom)
+                        choice=page.locator('[data-hat-field=hat_position][data-hat-choice=left]')
+                        choice.click()
+                        expect(choice).to_have_attribute('aria-pressed','true')
+                        assert call(member,'GET','/api/profile/me').json['profile']['hat_transform'] is None
                         page.reload()
                         expect(page.locator('.profile-main-card .profile-emoji')).to_be_visible()
                         check_hat(page.locator('.header-avatar'),'cream','left')
@@ -5251,8 +5378,9 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                     finally:ctx.close()
             finally:browser.close()
     finally:
-        call(member,'PATCH','/api/profile/me',{'hat_color':original['hat_color'],'hat_position':original['hat_position']})
-        call(owner,'PATCH','/api/profile/me',{'hat_color':owner_original['hat_color'],'hat_position':owner_original['hat_position']})
+        reset_disposable_viewport_quota()
+        call(member,'PATCH','/api/profile/me',{k:original[k] for k in ('hat_color','hat_position','hat_enabled','hat_transform')})
+        call(owner,'PATCH','/api/profile/me',{k:owner_original[k] for k in ('hat_color','hat_position','hat_enabled','hat_transform')})
         call(owner,'DELETE',f'/api/lists/{friend_list}',{})
         with db.transaction(write=True) as con:
             con.execute('DELETE FROM friendships WHERE user_low=? AND user_high=?',(owner_id,uid))

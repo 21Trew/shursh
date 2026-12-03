@@ -149,7 +149,7 @@ class CloudRequest(Handler):
             g.shursh_session_state = 'invalid-cookie' if raw else 'no-cookie'
             if re.fullmatch(r'[A-Za-z0-9_-]{43}', raw):
                 g.shursh_session_state = 'missing-or-revoked'
-                self._user = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.hat_color,p.hat_position,p.handle,s.email,s.created_at AS session_created_at,s.expires_at AS session_expires_at,(a.user_id IS NOT NULL) AS admin_granted,'''+themes.COLUMNS+''' FROM app_sessions s
+                self._user = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.hat_color,p.hat_position,p.hat_enabled,p.hat_transform,p.handle,s.email,s.created_at AS session_created_at,s.expires_at AS session_expires_at,(a.user_id IS NOT NULL) AS admin_granted,'''+themes.COLUMNS+''' FROM app_sessions s
                     JOIN profiles p ON p.id=s.user_id LEFT JOIN site_admins a ON a.user_id=p.id '''+themes.JOIN+''' WHERE s.token_hash=?''',
                     (token_hash(raw),)).fetchone()
                 if self._user:
@@ -285,7 +285,7 @@ class CloudRequest(Handler):
         previous = self.request.cookies.get('shursh_sid','')
         if re.fullmatch(r'[A-Za-z0-9_-]{43}',previous):
             con.execute('DELETE FROM app_sessions WHERE token_hash=?',(token_hash(previous),))
-        rec = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.hat_color,p.hat_position,p.handle,
+        rec = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.hat_color,p.hat_position,p.hat_enabled,p.hat_transform,p.handle,
                         (a.user_id IS NOT NULL) AS admin_granted,'''+themes.COLUMNS+'''
                         FROM profiles p LEFT JOIN site_admins a ON a.user_id=p.id '''+themes.JOIN+'''
                         WHERE p.id=?''',(uid,)).fetchone()
@@ -450,23 +450,25 @@ class CloudRequest(Handler):
         return [dict(r) for r in con.execute('''SELECT p.id,p.name,p.user_id,
             count(pw.id) AS wish_count,
             CASE WHEN p.user_id=e.owner_id THEN 1 ELSE 0 END AS is_organizer,
-            profile.avatar_emoji,profile.hat_color,profile.hat_position
+            profile.avatar_emoji,profile.hat_color,profile.hat_position,profile.hat_enabled,profile.hat_transform
             FROM participants p JOIN santa_events e ON e.id=p.event_id
             LEFT JOIN participant_wishes pw ON pw.participant_id=p.id
             LEFT JOIN profiles profile ON profile.id=p.user_id
             WHERE p.event_id=?
-            GROUP BY p.id,p.name,p.user_id,e.owner_id,profile.avatar_emoji,profile.hat_color,profile.hat_position
+            GROUP BY p.id,p.name,p.user_id,e.owner_id,profile.avatar_emoji,profile.hat_color,profile.hat_position,profile.hat_enabled,profile.hat_transform
             ORDER BY p.id''',(eid,))]
 
     def assignment_view(self, con, eid, pid):
         result = super().assignment_view(con, eid, pid)
         if result and result.get('revealed') and result.get('receiver_user_id'):
-            profile = con.execute('SELECT avatar_emoji,hat_color,hat_position FROM profiles WHERE id=?',
+            profile = con.execute('SELECT avatar_emoji,hat_color,hat_position,hat_enabled,hat_transform FROM profiles WHERE id=?',
                                   (result['receiver_user_id'],)).fetchone()
             if profile:
                 result['receiver_avatar_emoji'] = profile['avatar_emoji']
                 result['receiver_hat_color'] = profile['hat_color']
                 result['receiver_hat_position'] = profile['hat_position']
+                result['receiver_hat_enabled'] = profile['hat_enabled']
+                result['receiver_hat_transform'] = profile['hat_transform']
         return result
 
     def store_image(self, con, list_id, data):

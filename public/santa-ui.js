@@ -527,7 +527,7 @@ function setupSantaRoster(state){
  // Detail and polling projections encode organizer differently. Compare the
  // visible semantics, not the presence of an optional field.
  const rosterSignature=people=>JSON.stringify(people.map(p=>[
-  p.id,p.name,p.wish_count,!!p.is_organizer||(!state.memberView&&p.user_id===state.currentUserId),p.user_id??null,p.avatar_emoji??null,p.hat_color??'red',p.hat_position??'left'
+  p.id,p.name,p.wish_count,!!p.is_organizer||(!state.memberView&&p.user_id===state.currentUserId),p.user_id??null,p.avatar_emoji??null,p.hat_color??'red',p.hat_position??'left',p.hat_enabled===true,p.hat_transform??null
  ]));
  let disposed=false,delay=15000,running=false,previous=rosterSignature(state.participants||[]),failures=0;
  const update=async()=>{
