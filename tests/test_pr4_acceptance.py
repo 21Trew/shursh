@@ -4665,6 +4665,61 @@ def test_personal_mobile_navigation_modes_drag_rotation_and_storage(browser_http
         finally:ctx.close();browser.close()
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,indent=2),encoding='utf-8')
 
+def diagnose_winter_canvas_reload(play,engine,browser_https,out):
+    """Failure-only comparison, never a substitute for the original UI test."""
+    source=Path('public/app.js').read_text(encoding='utf-8')
+    source=source[source.index('function avatarHatState('):source.index('// Theme permission and selection')]
+    teardown='old.canvas.width=0;old.canvas.height=0;old.canvas.remove();'
+    assert source.count(teardown)==1 and source.count('if(winterSnow)return;')==1
+    variants={'original':source,
+        'detach_then_shrink':source.replace(teardown,'old.canvas.remove();old.canvas.width=1;old.canvas.height=1;'),
+        'without_canvas':source.replace('if(winterSnow)return;','return;')}
+    report=[]
+    path=out/f'{engine}-canvas-reload-diagnostic.json'
+    probe_url=browser_https+'/__winter_canvas_probe__'
+    browser=getattr(play,engine).launch(headless=True)
+    try:
+        for variant,code in variants.items():
+            row={'variant':variant,'completed_cycles':0,'crashes':0,'stage':'setup'}
+            ctx=None
+            try:
+                ctx=browser.new_context(ignore_https_errors=True,viewport={'width':320,'height':568},
+                    has_touch=True,reduced_motion='no-preference',service_workers='block')
+                page=ctx.new_page()
+                def crashed(_):
+                    row['crashes']+=1
+                page.on('crash',crashed)
+                html='<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>#winter-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}</style><body></body><script>'+code+'</script>'
+                ctx.route(probe_url,lambda route:route.fulfill(content_type='text/html',body=html))
+                page.goto(probe_url,timeout=8000)
+                for _ in range(5):
+                    row['stage']='start'
+                    page.evaluate("document.documentElement.setAttribute('data-christmas','');syncWinterSnow()")
+                    if variant!='without_canvas':
+                        page.wait_for_function('winterSnow?.last>0',timeout=3000)
+                    row['stage']='stop'
+                    page.evaluate("document.documentElement.removeAttribute('data-christmas');syncWinterSnow()")
+                    assert page.evaluate("winterSnow===null&&!document.querySelector('#winter-snow')")
+                    row['stage']='reload'
+                    page.reload(timeout=8000)
+                    row['completed_cycles']+=1
+                row['stage']='complete'
+            except Exception as error:
+                row['error_type']=type(error).__name__
+                row['page_crashed']='Page crashed' in str(error)
+            finally:
+                report.append(row)
+                path.write_text(json.dumps(report,indent=2),encoding='utf-8')
+                if ctx is not None:
+                    try:
+                        ctx.close()
+                    except Exception:
+                        row['close_error']=True
+                path.write_text(json.dumps(report,indent=2),encoding='utf-8')
+    finally:
+        browser.close()
+
+
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
 def test_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys):
@@ -4809,6 +4864,31 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             stage('captured '+name)
                         capture('dashboard','.dashboard-welcome')
                         check_hat(page.locator('.header-avatar'))
+                        # Measure real page rendering separately from isolated particle tests.
+                        snow_metrics=page.evaluate("""()=>new Promise(resolve=>{
+                            const start=performance.now(),gaps=[];let last=winterSnow.last,raf=0,frames=0;
+                            function step(now){
+                                raf++;
+                                const s=winterSnow;
+                                if(!s){resolve({stopped:true});return;}
+                                if(s.last!==last){gaps.push(s.last-last);last=s.last;frames++;}
+                                if(now-start<1200){requestAnimationFrame(step);return;}
+                                const p=s.particles,ms=now-start,ordered=gaps.sort((a,b)=>a-b);
+                                resolve({duration_ms:ms,raf_fps:raf*1000/ms,snow_fps:frames*1000/ms,
+                                    p95_gap_ms:ordered[Math.max(0,Math.ceil(ordered.length*.95)-1)]??null,
+                                    particles:p.length,layers:new Set(p.map(f=>f.layer)).size,
+                                    unique_geometry:new Set(p.map(f=>JSON.stringify(f.lines))).size,
+                                    unique_speed:new Set(p.map(f=>f.speed)).size,
+                                    canvas_pixels:s.canvas.width*s.canvas.height,
+                                    rgba_single_buffer_bytes:s.canvas.width*s.canvas.height*4,
+                                    js_heap_used_bytes:performance.memory?.usedJSHeapSize??null});
+                            }
+                            requestAnimationFrame(step);
+                        })""")
+                        (out/f'{engine}-{width}-snow-runtime.json').write_text(json.dumps(snow_metrics,indent=2),encoding='utf-8')
+                        assert not snow_metrics.get('stopped') and snow_metrics['snow_fps']>0,snow_metrics
+                        assert snow_metrics['layers']==7 and snow_metrics['unique_geometry']==snow_metrics['unique_speed']==snow_metrics['particles'],snow_metrics
+                        assert snow_metrics['canvas_pixels']<=2400000,snow_metrics
                         page.evaluate('window.__snowCanvas=document.querySelector("#winter-snow")')
                         # The public landing remains base by design. Render its real
                         # component with the already-authorized test account solely
@@ -4923,7 +5003,16 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         expect(normal).to_have_attribute('aria-pressed','true')
                         assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                         expect(page.locator('#winter-snow')).to_have_count(0)
-                        page.reload()
+                        try:
+                            page.reload()
+                        except Exception as error:
+                            if engine=='webkit' and 'Page crashed' in str(error):
+                                try:
+                                    diagnose_winter_canvas_reload(play,engine,browser_https,out)
+                                except Exception as diagnostic_error:
+                                    with capsys.disabled():
+                                        print('WINTER_CANVAS_DIAGNOSTIC_ERROR',type(diagnostic_error).__name__,flush=True)
+                            raise
                         expect(page.locator('.profile-main-card')).to_be_visible()
                         page.locator('[data-profile-tab-choice=customization]').click()
                         expect(normal).to_have_attribute('aria-pressed','true')
