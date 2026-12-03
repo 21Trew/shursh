@@ -4740,3 +4740,42 @@ def test_browser_password_recovery_mobile_flow(browser_http,monkeypatch):
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
         finally:
             browser.close()
+
+
+def test_confirmation_session_ttl_and_diagnostics(application,monkeypatch):
+    from cloud import auth
+    from cloud.backend import SESSION_SECONDS,REMEMBER_SESSION_SECONDS
+    from server import token_hash
+    monkeypatch.setattr(auth,'verified_user',lambda token:{
+        'id':str(IDS['other@example.test']),'email':'other@example.test',
+        'email_confirmed_at':'2026-01-01T00:00:00Z','user_metadata':{'name':'Other'}})
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','')
+    ordinary=application.test_client()
+    result=call(ordinary,'POST','/api/auth/complete',{'access_token':'header.payload.signature'})
+    assert f'Max-Age={REMEMBER_SESSION_SECONDS}' in result.headers['Set-Cookie']
+    assert call(ordinary,'GET','/api/me').headers['X-Shursh-Session-State']=='active'
+    token=ordinary.get_cookie('shursh_sid',domain='localhost').value
+    with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+        con.execute('UPDATE public.app_sessions SET expires_at=0 WHERE token_hash=%s',(token_hash(token),))
+    res=call(ordinary,'GET','/api/me')
+    assert res.json['user'] is None and res.headers['X-Shursh-Session-State']=='expired'
+    assert token not in str(res.headers)
+    empty=application.test_client()
+    assert call(empty,'GET','/api/me').headers['X-Shursh-Session-State']=='no-cookie'
+    empty.set_cookie('shursh_sid','bad',domain='localhost')
+    assert call(empty,'GET','/api/me').headers['X-Shursh-Session-State']=='invalid-cookie'
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','other@example.test')
+    manager=application.test_client()
+    result=call(manager,'POST','/api/auth/complete',{'access_token':'header.payload.signature'})
+    assert f'Max-Age={SESSION_SECONDS}' in result.headers['Set-Cookie']
+    assert result.json['user']['is_admin'] is True
+    with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+        con.execute("UPDATE public.app_sessions SET created_at=now()-interval '2 days',expires_at=extract(epoch from now())::bigint+86400 WHERE user_id=%s",(IDS['other@example.test'],))
+    restricted=call(manager,'GET','/api/me')
+    assert restricted.json['user'] is None and restricted.headers['X-Shursh-Session-State']=='admin-limit'
+    manager_token=manager.get_cookie('shursh_sid',domain='localhost').value
+    with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+        con.execute('DELETE FROM public.app_sessions WHERE token_hash=%s',(token_hash(manager_token),))
+    missing=call(manager,'GET','/api/me')
+    assert missing.json['user'] is None and missing.headers['X-Shursh-Session-State']=='missing-or-revoked'
+

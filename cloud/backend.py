@@ -146,19 +146,28 @@ class CloudRequest(Handler):
         if not self._user_loaded:
             self._user_loaded = True
             raw = self.request.cookies.get('shursh_sid', '')
+            g.shursh_session_state = 'invalid-cookie' if raw else 'no-cookie'
             if re.fullmatch(r'[A-Za-z0-9_-]{43}', raw):
-                self._user = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.handle,s.email,s.created_at AS session_created_at,(a.user_id IS NOT NULL) AS admin_granted,'''+themes.COLUMNS+''' FROM app_sessions s
-                    JOIN profiles p ON p.id=s.user_id LEFT JOIN site_admins a ON a.user_id=p.id '''+themes.JOIN+''' WHERE s.token_hash=? AND s.expires_at>?''',
-                    (token_hash(raw), int(time.time()))).fetchone()
+                g.shursh_session_state = 'missing-or-revoked'
+                self._user = con.execute('''SELECT p.id,p.name,p.avatar_emoji,p.handle,s.email,s.created_at AS session_created_at,s.expires_at AS session_expires_at,(a.user_id IS NOT NULL) AS admin_granted,'''+themes.COLUMNS+''' FROM app_sessions s
+                    JOIN profiles p ON p.id=s.user_id LEFT JOIN site_admins a ON a.user_id=p.id '''+themes.JOIN+''' WHERE s.token_hash=?''',
+                    (token_hash(raw),)).fetchone()
                 if self._user:
                     self._user=dict(self._user)
+                    expiry=self._user.pop('session_expires_at')
+                    if expiry<=int(time.time()):
+                        g.shursh_session_state='expired'
+                        self._user=None
+                        return None
+                    g.shursh_session_state='active'
                     self._user['theme']=themes.from_join(self._user)
                     admins={a.strip().casefold() for a in os.getenv('SHURSH_ADMIN_EMAILS','').split(',') if a.strip()}
                     self._user['is_admin']=bool(self._user.pop('admin_granted',False) or (admins and self._user['email'].casefold() in admins))
                     issued=self._user.pop('session_created_at')
                     # A long-lived ordinary session must not gain long-lived
                     # admin privileges if the account is granted access later.
-                    if self._user['is_admin'] and time.time()-issued.timestamp()>SESSION_SECONDS:
+                    if self._user['is_admin'] and time.time()-issued.timestamp()>=SESSION_SECONDS:
+                        g.shursh_session_state='admin-limit'
                         self._user=None
         return self._user
 

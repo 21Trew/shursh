@@ -138,6 +138,14 @@ def security_headers(result):
         result.headers['Cache-Control'] = 'public, max-age=300, must-revalidate'
     else:
         result.headers['Cache-Control'] = 'no-store'
+    if request.path in ('/api/me','/api/dashboard') and request.method=='GET' and result.status_code==200:
+        state=getattr(g,'shursh_session_state',None)
+        if state in ('active','no-cookie','invalid-cookie','missing-or-revoked','expired','admin-limit'):
+            result.headers['X-Shursh-Session-State']=state
+            # Ordinary anonymous visits are not failures. Only explicit
+            # rechecks generate diagnostic logs. No identity or raw inputs.
+            if state!='active' and request.headers.get('X-Shursh-Session-Check')=='1':
+                app.logger.warning('Session check: %s',state)
     result.headers['X-Shursh-UI-Version'] = UI_VERSION
     result.headers['X-Content-Type-Options'] = 'nosniff'
     result.headers['Referrer-Policy'] = 'no-referrer'
@@ -176,8 +184,10 @@ def api(route):
     # landing-page visit (and every browser refresh).
     if request.method == 'GET' and not request.cookies.get('shursh_sid'):
         if path == '/api/me':
+            g.shursh_session_state='no-cookie'
             return response({'user': None, 'demo': False})
         if path == '/api/dashboard':
+            g.shursh_session_state='no-cookie'
             return response({'user': None, 'demo': False, 'lists': [], 'events': []})
     # An already-open pre-fix tab may still send a broken participant URL.
     # No game identifier is present: never guess the user's game or reveal
@@ -330,7 +340,7 @@ def api(route):
         if path == '/api/auth/complete' and request.method == 'POST':
             prepared=handler.prepare_confirmation()
             with db.transaction(write=True,rate_limit=True) as con:
-                result=handler.finish_auth(con,prepared)
+                result=handler.finish_auth(con,prepared,remember=True)
                 audit.record(con,result[1].get('user'),'auth.confirmed')
             activity.record_successful_visit(request,result[1].get('user'),app.logger)
             return response(result[1],result[0],result[2])
@@ -342,7 +352,7 @@ def api(route):
             remember=(request.form.get('remember')=='on' if native_login else
                       (request.get_json(silent=True) or {}).get('remember') is True)
             with db.transaction(write=True,rate_limit=True) as con:
-                result=handler.finish_auth(con,prepared,remember=path=='/api/login' and remember)
+                result=handler.finish_auth(con,prepared,remember=path=='/api/register' or remember)
                 audit.record(con,result[1].get('user'),'auth.login')
             activity.record_successful_visit(request,result[1].get('user'),app.logger)
             if native_login:
