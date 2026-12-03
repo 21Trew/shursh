@@ -11,16 +11,25 @@ import xml.etree.ElementTree as ET
 SUITE = "tests/test_pr4_acceptance.py"
 SHARDS = ("soak-chromium", "soak-webkit", "ui-0", "ui-1", "ui-2")
 SOAK = "test_performance_soak_real_polling_session_and_retention"
+WINTER = tuple(SUITE+"::test_christmas_mode_preference_and_layout["+engine+"]" for engine in ("chromium","webkit"))
 
 
-def partition(nodes, timings=None):
+def partition(nodes, timings=None, profile=None):
     if timings is None:
         timings = json.loads(Path(__file__).with_name('ci_ui_timings.json').read_text())['seconds']
     if not nodes or len(nodes) != len(set(nodes)):
         raise ValueError("Empty or duplicate collection")
     groups = {shard: [] for shard in SHARDS}
     ordinary = []
+    if profile not in (None,'winter'):
+        raise ValueError('Unknown diagnostic profile')
+    focused=set(WINTER) if profile=='winter' else set()
+    if not focused.issubset(nodes):
+        raise ValueError('Missing required focused cases')
     for node in nodes:
+        if node in focused:
+            groups['ui-0'].append(node)
+            continue
         name = node.split("::", 1)[1]
         if name == SOAK + "[chromium]":
             groups["soak-chromium"].append(node)
@@ -34,7 +43,7 @@ def partition(nodes, timings=None):
     # New cases get a median estimate and are never omitted.
     known = [timings[node] for node in ordinary if node in timings]
     default = median(known) if known else 1.0
-    loads = {shard: 0.0 for shard in SHARDS[2:]}
+    loads = {shard: 0.0 for shard in (SHARDS[3:] if focused else SHARDS[2:])}
     position = {node: i for i, node in enumerate(nodes)}
     for node in sorted(ordinary, key=lambda n: (-timings.get(n, default), position[n])):
         shard = min(loads, key=lambda s: (loads[s], len(groups[s]), s))
@@ -47,7 +56,8 @@ def partition(nodes, timings=None):
     return groups
 
 
-def run(shard):
+def run(shard,profile=None):
+    import os
     out = Path("artifacts/ci-timing")
     out.mkdir(parents=True, exist_ok=True)
     args = [sys.executable, "-m", "pytest"]
@@ -57,14 +67,31 @@ def run(shard):
     )
     nodes = [line.strip() for line in result.stdout.splitlines()
              if line.startswith(SUITE + "::")]
-    selected = partition(nodes)[shard]
+    selected = partition(nodes,profile=profile)[shard]
     (out / "manifest.json").write_text(json.dumps(
-        {"shard": shard, "collected": nodes, "selected": selected}, indent=2))
-    return subprocess.call(args + ["-vv", "-s", "--durations=0",
-        "--durations-min=0", "--junitxml=" + str(out / "junit.xml")] + selected)
+        {"shard": shard, "collected": nodes, "selected": selected,"profile":profile,"sha":os.environ.get("GITHUB_SHA","")}, indent=2))
+    report=out/"junit.xml"
+    report.unlink(missing_ok=True)
+    code=subprocess.call(args + ["-vv", "-s", "--durations=0",
+        "--durations-min=0", "--junitxml=" + str(report)] + selected)
+    if code:
+        return code
+    cases=verify_selected_junit(report,selected)
+    print(f"Verified {len(cases)} exact passing cases for {shard}")
+    return 0
 
 
-def verify(root, target, timings=None):
+def verify_selected_junit(report, selected):
+    cases=ET.parse(report).findall(".//testcase")
+    expected=sorted(n.split("::",1)[1] for n in selected)
+    if sorted(c.attrib["name"] for c in cases)!=expected:
+        raise ValueError("JUnit execution differs from selection")
+    if any(c.find(tag) is not None for c in cases for tag in ("failure","error","skipped")):
+        raise ValueError("Non-passing UI test")
+    return cases
+
+
+def verify(root, target, timings=None, profile=None, sha=None):
     inventory = None
     seen = set()
     count = 0
@@ -75,18 +102,13 @@ def verify(root, target, timings=None):
         nodes = manifest["collected"]
         if inventory is None:
             inventory = nodes
-        if nodes != inventory or manifest["shard"] != shard:
-            raise ValueError("Inconsistent collection: " + shard)
-        selected = partition(nodes, timings)[shard]
+        if (nodes != inventory or manifest["shard"] != shard or manifest.get("profile")!=profile
+                or (sha is not None and manifest.get("sha")!=sha)):
+            raise ValueError("Inconsistent collection/profile/SHA: " + shard)
+        selected = partition(nodes, timings, profile=profile)[shard]
         if selected != manifest["selected"] or seen.intersection(selected):
             raise ValueError("Missing or overlapping selection: " + shard)
-        cases = ET.parse(timing / "junit.xml").findall(".//testcase")
-        expected = sorted(n.split("::", 1)[1] for n in selected)
-        if sorted(c.attrib["name"] for c in cases) != expected:
-            raise ValueError("JUnit execution differs from collection: " + shard)
-        if any(c.find(tag) is not None for c in cases
-               for tag in ("failure", "error", "skipped")):
-            raise ValueError("Non-passing UI test: " + shard)
+        cases = verify_selected_junit(timing / "junit.xml", selected)
         seen.update(selected)
         count += len(cases)
         for path in (source / "pr4-ui").rglob("*"):
@@ -109,13 +131,16 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     runner = sub.add_parser("run")
     runner.add_argument("shard", choices=SHARDS)
+    runner.add_argument("--profile",choices=("winter",))
     verifier = sub.add_parser("verify")
     verifier.add_argument("root", type=Path)
     verifier.add_argument("target", type=Path)
+    verifier.add_argument("--profile",choices=("winter",))
+    verifier.add_argument("--sha")
     args = parser.parse_args()
     if args.command == "run":
-        return run(args.shard)
-    verify(args.root, args.target)
+        return run(args.shard,args.profile)
+    verify(args.root,args.target,profile=args.profile,sha=args.sha)
     return 0
 
 

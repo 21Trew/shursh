@@ -25,7 +25,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)socialRefr
 
 const socialEmojiChoices=["🐱","🐈","🐶","🦊","🐻","🐼","🐸","🦄","🐰","🦦","🐧","🐨","🦉","🦋","❤️","💚","💜","💛","✨","⭐","🌙","🌈","🔥","🪐","🚀","🌸","🌼","🌻","🍀","🍄","🪴","🎄","🍓","🍒","🍋","☕","🍩","🍪","🧁","🎁","🧸","🎮","🎨","📚","🎵","🎧","🎬","🛹"];
 function socialAvatar(p,extra=''){
- return '<span class="avatar emoji-avatar '+extra+'" aria-hidden="true">'+esc(p.avatar_emoji||'🎁')+'</span>';
+ return '<span class="avatar emoji-avatar winter-avatar '+extra+'"'+avatarHatAttrs(p)+' aria-hidden="true">'+esc(p.avatar_emoji||'🎁')+'</span>';
 }
 function socialFullName(p){return [p.last_name,p.name,p.patronymic].filter(Boolean).join(' ');}
 function socialIdentity(p,{editable=false,own=false,showBio=true}={}){
@@ -139,6 +139,64 @@ function patchLiveProfile(markup){
  renderedOwnerTab='/profile';syncHeaderAvatar();window.shurshNavigation?.sync();
  return true;
 }
+function profileTabsMarkup(){
+ const tab=profileCustomizationTab;
+ return '<div class="profile-tabs" role="tablist" aria-label="Настройки профиля">'+
+ [['profile','Профиль'],['customization','Кастомизация']].map(([key,label])=>
+ '<button type="button" class="btn btn-soft" role="tab" id="profile-tab-'+key+'" data-profile-tab-choice="'+key+'" aria-controls="profile-pane-'+key+'" aria-selected="'+(tab===key)+'" tabindex="'+(tab===key?'0':'-1')+'">'+label+'</button>').join('')+'</div>';
+}
+function profileCustomizationMarkup(p){
+ const h=avatarHatState(p);
+ const options=(field,choices,selected)=>'<div class="profile-hat-options" role="group" aria-label="'+(field==='hat_color'?'Цвет шапки':'Расположение шапки')+'">'+
+ choices.map(([value,label])=>'<button type="button" class="btn btn-soft" data-hat-field="'+field+'" data-hat-choice="'+value+'" aria-pressed="'+(value===selected)+'">'+
+ (field==='hat_color'?'<span class="hat-color-swatch" data-swatch="'+value+'" aria-hidden="true"></span>':'')+label+'</button>').join('')+'</div>';
+ return '<div id="profile-pane-customization" role="tabpanel" aria-labelledby="profile-tab-customization"'+(profileCustomizationTab==='customization'?'':' hidden')+'>'+
+ themeSettingsMarkup()+(currentUser?.theme?.available?.includes('winter')?'':'<section class="panel"><h2>Оформление</h2><p class="note">Сейчас доступна базовая тема.</p></section>')+'<section class="panel profile-hat-settings"><h2>Шапка на аватарке</h2><p class="note">Настройка сохраняется в аккаунте. Шапка видна в зимней теме.</p>'+
+ '<div class="profile-hat-preview">'+socialAvatar(p,'customization-preview')+'</div>'+
+ '<h3>Цвет</h3>'+options('hat_color',[['red','Красная'],['green','Зелёная'],['cream','Кремовая']],h.color)+
+ '<h3>Расположение</h3>'+options('hat_position',[['left','Слева'],['center','По центру'],['right','Справа'],['none','Без шапки']],h.position)+'</section></div>';
+}
+function selectProfileTab(root,key){
+ if(!root||!['profile','customization'].includes(key))return;
+ profileCustomizationTab=key;
+ for(const button of root.querySelectorAll('[data-profile-tab-choice]')){
+  const active=button.dataset.profileTabChoice===key;setAttrIfChanged(button,'aria-selected',String(active));button.tabIndex=active?0:-1;
+ }
+ for(const name of ['profile','customization']){
+  const pane=root.querySelector('#profile-pane-'+name);if(pane)pane.hidden=name!==key;
+ }
+}
+let profileHatPending=null;
+document.addEventListener('click',async event=>{
+ const tab=event.target.closest('[data-profile-tab-choice]');
+ if(tab){selectProfileTab(tab.closest('main'),tab.dataset.profileTabChoice);return;}
+ const button=event.target.closest('[data-hat-field][data-hat-choice]');
+ if(!button||!currentUser||isPreview)return;
+ const field=button.dataset.hatField,value=button.dataset.hatChoice,epoch=ownerSessionEpoch,id=currentUser.id;
+ if(!['hat_color','hat_position'].includes(field)||profileHatPending?.epoch===epoch)return;
+ const pending={epoch};profileHatPending=pending;
+ try{
+  const result=await api('/api/profile/me',{method:'PATCH',body:{[field]:value}});
+  if(epoch!==ownerSessionEpoch||currentUser?.id!==id)return;
+  const p=result.profile,h=avatarHatState(p);
+  currentUser.hat_color=h.color;currentUser.hat_position=h.position;
+  syncHeaderAvatar();
+  const root=app.querySelector('#page-view > main[data-profile-view]');
+  if(root&&currentPath()==='/profile'){
+   root.querySelectorAll('.profile-main-card .winter-avatar,.customization-preview').forEach(el=>syncAvatarHat(el,p));
+   root.querySelectorAll('[data-hat-field][data-hat-choice]').forEach(el=>setAttrIfChanged(el,'aria-pressed',String(el.dataset.hatChoice===(el.dataset.hatField==='hat_color'?h.color:h.position))));
+  }
+ }catch(error){if(epoch===ownerSessionEpoch&&currentUser?.id===id)notice(error.message,true);}
+ finally{if(profileHatPending===pending)profileHatPending=null;}
+});
+document.addEventListener('keydown',event=>{
+ const tab=event.target.closest('[data-profile-tab-choice]');
+ if(!tab||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+ event.preventDefault();
+ const key=event.key==='Home'?'profile':event.key==='End'?'customization':tab.dataset.profileTabChoice==='profile'?'customization':'profile';
+ const root=tab.closest('main');selectProfileTab(root,key);root.querySelector('[data-profile-tab-choice="'+key+'"]')?.focus();
+});
+
 async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
  if(!currentUser){loginModal();return;}
  const data=snapshot||await api('/api/profile/me');if(marker!==lastRenderToken)return;
@@ -150,10 +208,11 @@ async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
   '<div class="profile-actions">'+
   '<button type="button" class="btn btn-dark btn-small" data-social-action="edit-profile">'+ico('edit')+' Редактировать профиль</button>'+
   '<button type="button" class="btn btn-soft btn-small" data-nav="/users/'+attr(p.id)+'">Как видят друзья</button></div></section>'+
+  profileTabsMarkup()+'<div id="profile-pane-profile" role="tabpanel" aria-labelledby="profile-tab-profile"'+(profileCustomizationTab==='profile'?'':' hidden')+'>'+ 
   '<section class="panel profile-security"><div><h2>Вход и безопасность</h2><p class="note">Почта не отображается в публичном профиле</p><div class="account-email">'+esc(p.email||'')+'</div></div>'+
   '<div class="profile-actions"><button class="btn btn-soft btn-small" data-social-action="change-email">Изменить почту</button>'+
   '<button class="btn btn-soft btn-small" data-social-action="change-password">Изменить пароль</button></div></section>'+
-  (window.shurshNavigation?.settingsMarkup()||'')+themeSettingsMarkup()+
+  (window.shurshNavigation?.settingsMarkup()||'')+
   ((supportConfig||supportManaged)?'<section class="panel profile-support" data-render-key="profile-support"'+(supportConfig?'':' hidden')+'><h2>'+esc(supportCopy().title)+'</h2><p class="note">Если тебе здесь нравится, можешь поддержать проект</p><button class="btn btn-soft btn-small" type="button" data-action="support-project">'+ico('heart',18)+' Поддержать проект</button></section>':'')+
   socialSessionsMarkup(data)+
   '<section class="panel profile-notifications"><h2>Какие уведомления получать</h2><p class="note">Настрой события, которые появляются в колокольчике</p>'+
@@ -162,7 +221,7 @@ async function socialOwnProfilePage(marker=lastRenderToken,snapshot=null){
   shurshCheckbox('notify_santa','Тайный Санта и приглашения',p.notify_santa)+
   shurshCheckbox('notify_gifts','Вишлисты и подарки',p.notify_gifts)+
   shurshCheckbox('notify_system','Системные сообщения',p.notify_system)+
-  '<button class="btn btn-peach btn-small" type="submit">Сохранить настройки</button></form></section></main>';
+  '<button class="btn btn-peach btn-small" type="submit">Сохранить настройки</button></form></section></div>'+profileCustomizationMarkup(p)+'</main>';
  if(patchLiveProfile(markup))return;
  shell(markup);
  if(snapshot)return;
@@ -453,7 +512,7 @@ async function socialAdminThemeModal(uid,source){
 
 function socialAdminUsersMarkup(page){
  syncAdminPresenceClock(page);
- const rows=(page.users||[]).map(u=>'<tr data-render-key="admin-user:'+attr(u.id)+'"><td class="admin-user-cell"><a class="admin-user-identity admin-user-profile-link" href="/users/'+attr(u.id)+'" data-nav="/users/'+attr(u.id)+'" aria-label="Открыть профиль '+attr(u.name)+'"><span class="admin-user-emoji" aria-hidden="true">'+
+ const rows=(page.users||[]).map(u=>'<tr data-render-key="admin-user:'+attr(u.id)+'"><td class="admin-user-cell"><a class="admin-user-identity admin-user-profile-link" href="/users/'+attr(u.id)+'" data-nav="/users/'+attr(u.id)+'" aria-label="Открыть профиль '+attr(u.name)+'"><span class="admin-user-emoji winter-avatar"'+avatarHatAttrs(u)+' aria-hidden="true">'+
    esc(u.avatar_emoji||'🎁')+'</span><span><strong>'+esc(u.name)+'</strong>'+
    '<small>ID: '+esc(String(u.id).slice(0,8))+'</small></span></a></td>'+
    '<td>'+(u.handle?'@'+esc(u.handle):'<span class="muted">—</span>')+'</td>'+

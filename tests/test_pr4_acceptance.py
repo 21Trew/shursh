@@ -4665,9 +4665,91 @@ def test_personal_mobile_navigation_modes_drag_rotation_and_storage(browser_http
         finally:ctx.close();browser.close()
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,indent=2),encoding='utf-8')
 
+def diagnose_winter_canvas_reload(play,engine,browser_https,out):
+    """Failure-only comparison, never a substitute for the original UI test."""
+    source=Path('public/app.js').read_text(encoding='utf-8')
+    source=source[source.index('function avatarHatState('):source.index('// Theme permission and selection')]
+    teardown='old.canvas.width=0;old.canvas.height=0;old.canvas.remove();'
+    assert source.count(teardown)==1 and source.count('if(winterSnow)return;')==1
+    variants={'original':source,
+        'detach_then_shrink':source.replace(teardown,'old.canvas.remove();old.canvas.width=1;old.canvas.height=1;'),
+        'without_canvas':source.replace('if(winterSnow)return;','return;')}
+    report=[]
+    path=out/f'{engine}-canvas-reload-diagnostic.json'
+    probe_url=browser_https+'/__winter_canvas_probe__'
+    browser=getattr(play,engine).launch(headless=True)
+    try:
+        for variant,code in variants.items():
+            row={'variant':variant,'completed_cycles':0,'crashes':0,'stage':'setup'}
+            ctx=None
+            try:
+                ctx=browser.new_context(ignore_https_errors=True,viewport={'width':320,'height':568},
+                    has_touch=True,reduced_motion='no-preference',service_workers='block')
+                page=ctx.new_page()
+                def crashed(_):
+                    row['crashes']+=1
+                page.on('crash',crashed)
+                html='<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>#winter-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}</style><body></body><script>'+code+'</script>'
+                ctx.route(probe_url,lambda route:route.fulfill(content_type='text/html',body=html))
+                page.goto(probe_url,timeout=8000)
+                for _ in range(5):
+                    row['stage']='start'
+                    page.evaluate("document.documentElement.setAttribute('data-christmas','');syncWinterSnow()")
+                    if variant!='without_canvas':
+                        page.wait_for_function('winterSnow?.last>0',timeout=3000)
+                    row['stage']='stop'
+                    page.evaluate("document.documentElement.removeAttribute('data-christmas');syncWinterSnow()")
+                    assert page.evaluate("winterSnow===null&&!document.querySelector('#winter-snow')")
+                    row['stage']='reload'
+                    page.reload(timeout=8000)
+                    row['completed_cycles']+=1
+                row['stage']='complete'
+            except Exception as error:
+                row['error_type']=type(error).__name__
+                row['page_crashed']='Page crashed' in str(error)
+            finally:
+                report.append(row)
+                path.write_text(json.dumps(report,indent=2),encoding='utf-8')
+                if ctx is not None:
+                    try:
+                        ctx.close()
+                    except Exception:
+                        row['close_error']=True
+                path.write_text(json.dumps(report,indent=2),encoding='utf-8')
+    finally:
+        browser.close()
+
+
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
 def test_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys):
+    """Unmodified acceptance path remains mandatory; probes cannot turn RED into GREEN."""
+    if engine=='webkit':
+        monkeypatch.setenv('DEBUG','pw:browser')
+    try:
+        run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys)
+    except Exception as error:
+        if engine=='webkit' and 'Page crashed' in str(error):
+            out=OUTPUT/'christmas-mode'
+            results=[]
+            for variant in ('blur_before_reload','detach_before_zero','no_snow_raster'):
+                row={'variant':variant,'status':'running'}
+                results.append(row)
+                report=out/'webkit-full-app-reload-diagnostic.json'
+                report.write_text(json.dumps(results,indent=2),encoding='utf-8')
+                try:
+                    run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,
+                                                            diagnostic_variant=variant)
+                    row['status']='reloaded'
+                except Exception as probe_error:
+                    row.update(status='failed',error_type=type(probe_error).__name__,
+                               page_crashed='Page crashed' in str(probe_error))
+                finally:
+                    report.write_text(json.dumps(results,indent=2),encoding='utf-8')
+        raise
+
+
+def run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,diagnostic_variant=None):
     """Server-owned access, account preference and the seasonal rendering hooks."""
     from test_cloud import login,call,IDS
     from cloud import db
@@ -4682,9 +4764,22 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
     png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAU0lEQVR4nGP8/uY6Ay0BE01NH7Vg1AKqABbilb441A5nS9hVEqlr6AfRQMTBHPd0rEp9qhUIqknZORNNZOgH0agFoxaMWjBqwWCwgHG06Tj8LQAA5BoN6M6BEwYAAAAASUVORK5CYII='
     call(member,'POST',f'/api/santas/{eid}/my-wishes',{'title':'Winter photo','image_data':png},201)
     call(member,'POST',f'/api/santas/{eid}/my-wishes',{'title':'Winter wish'},201)
-    out=OUTPUT/'christmas-mode';out.mkdir(parents=True,exist_ok=True)
+    out=OUTPUT/'christmas-mode'
+    if diagnostic_variant:
+        out=out/'diagnostic'/diagnostic_variant
+    out.mkdir(parents=True,exist_ok=True)
     records=[]
+    original=call(member,'GET','/api/profile/me').json['profile']
+    owner_original=call(owner,'GET','/api/profile/me').json['profile']
+    call(member,'PATCH','/api/profile/me',{'hat_color':'red','hat_position':'left'})
+    call(owner,'PATCH','/api/profile/me',{'hat_color':'green','hat_position':'right'})
+    owner_id=str(IDS['owner@example.test'])
+    friend_list=call(owner,'POST','/api/lists',{'title':'Winter friend wishlist','visibility':'link'},201).json['id']
     with db.transaction(write=True) as con:
+        old_friend=con.execute('SELECT * FROM friendships WHERE user_low=? AND user_high=?',(owner_id,uid)).fetchone()
+        old_friend=dict(old_friend) if old_friend else None
+        con.execute("""INSERT INTO friendships(user_low,user_high,requested_by,status)
+            VALUES(?,?,?,'accepted') ON CONFLICT(user_low,user_high) DO UPDATE SET status='accepted'""",(owner_id,uid,owner_id))
         con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
     try:
         with sync_playwright() as play:
@@ -4703,15 +4798,37 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                 manager.locator('.modal button[type=submit]').click()
                 expect(grant).to_have_text('Зимняя доступна')
                 manager.screenshot(path=str(out/f'{engine}-admin-themes.png'),animations='disabled')
-                for width,height in ((320,568),(390,844),(1440,900)):
+                viewports=((320,568),) if diagnostic_variant else ((320,568),(390,844),(1440,900))
+                for width,height in viewports:
                     ctx=browser.new_context(ignore_https_errors=True,viewport={'width':width,'height':height},
                         has_touch=width<=390,reduced_motion='no-preference',service_workers='block')
                     try:
+                        if diagnostic_variant in ('detach_before_zero','no_snow_raster'):
+                            # Intercept only this diagnostic browser's local JS response.
+                            # The normal test and repository application source are unchanged.
+                            source=Path('public/app.js').read_text(encoding='utf-8')
+                            if diagnostic_variant=='detach_before_zero':
+                                before='old.canvas.width=0;old.canvas.height=0;old.canvas.remove();'
+                                after='old.canvas.remove();old.canvas.width=0;old.canvas.height=0;'
+                            else:
+                                before='for(const f of state.particles)drawWinterFlake(ctx,f);'
+                                after='/* diagnostic only: skip rasterizing snow, retain lifecycle */'
+                            assert source.count(before)==1
+                            modified=source.replace(before,after)
+                            def serve_probe_script(route):
+                                response=route.fetch()
+                                assert response.ok
+                                route.fulfill(response=response,body=modified)
+                            ctx.route(re.compile(r'/app\.js(?:\?|$)'),serve_probe_script)
                         page=ctx.new_page()
                         errors=[]
+                        crash_trace=[]
+                        page.on('crash',lambda _:crash_trace.append('crash'))
                         def stage(label):
                             with capsys.disabled():
-                                print(f'WINTER_ACCEPTANCE {engine}/{width}: {label}',flush=True)
+                                print(f'WINTER_ACCEPTANCE {engine}/{width}/{diagnostic_variant or "acceptance"}: {label}',flush=True)
+                            if diagnostic_variant:
+                                (out/'stage.json').write_text(json.dumps({'stage':label,'crashes':crash_trace}),encoding='utf-8')
                         page.on('pageerror',lambda err:errors.append(str(err)))
                         seasonal_requests=[]
                         page.on('request',lambda req:seasonal_requests.append(req.url) if '/art/crayon/winter-' in req.url else None)
@@ -4730,27 +4847,38 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         browser_login(page,'other@example.test')
                         expect(page.locator('html')).to_have_attribute('data-christmas','')
                         composition={}
-                        def decoration_rail(selector,pseudo='::after'):
-                            return page.locator(selector).first.evaluate("""(el,pseudo)=>{
-                                const style=getComputedStyle(el,pseudo), rect=el.getBoundingClientRect();
-                                const px=v=>Number.parseFloat(v);
-                                const left=px(style.left),right=px(style.right),top=px(style.top),bottom=px(style.bottom);
-                                const w=Number.isFinite(px(style.width))?px(style.width):el.clientWidth-left-right;
-                                const h=Number.isFinite(px(style.height))?px(style.height):el.clientHeight-top-bottom;
-                                const x=rect.left+el.clientLeft+(Number.isFinite(left)?left:el.clientWidth-right-w);
-                                const y=rect.top+el.clientTop+(Number.isFinite(top)?top:el.clientHeight-bottom-h);
-                                // The explicitly decorative background fills the game card by design.
-                                // All foreground children (including mascot and menu) remain checked.
-                                const overlaps=[...el.children].filter(c=>c.getClientRects().length&&!(
-                                    el.matches('.santa-game-hero')&&c.matches('.santa-hero-landscape[aria-hidden="true"]')
-                                )).filter(c=>{
-                                    const b=c.getBoundingClientRect();
-                                    return x<b.right-.5&&x+w>b.left+.5&&y<b.bottom-.5&&y+h>b.top+.5;
-                                }).length;
-                                return {valid:[x,y,w,h].every(Number.isFinite)&&w>0&&h>0,
-                                    overlaps,pointer:style.pointerEvents,art:style.backgroundImage,
-                                    palette:getComputedStyle(el).backgroundImage};
-                            }""",pseudo)
+                        def absent_decor(selector):
+                            return page.locator(selector).first.evaluate("""el=>{
+                                const banned=/winter-(?:garland|fir|berries|icicles|snowdrift|lantern|stocking)/;
+                                const nodes=[el,...el.querySelectorAll('*')].filter(n=>n.getClientRects().length);
+                                return nodes.every(n=>[null,'::before','::after'].every(p=>{
+                                    const s=getComputedStyle(n,p);
+                                    return !banned.test(s.backgroundImage)&&s.animationName!=='shursh-winter-snow';
+                                }));
+                            }""")
+                        def check_snow():
+                            canvas=page.locator('#winter-snow')
+                            expect(canvas).to_have_count(1)
+                            page.wait_for_function("()=>winterSnow?.last>0",timeout=5000)
+                            assert canvas.evaluate("""el=>{
+                                const r=el.getBoundingClientRect(),s=getComputedStyle(el),particles=winterSnow.particles;
+                                return s.position==='fixed'&&s.pointerEvents==='none'&&r.x===0&&r.y===0&&
+                                  Math.abs(r.width-document.documentElement.clientWidth)<=1&&Math.abs(r.height-innerHeight)<=1&&
+                                  el.width*el.height<=2400000&&particles.length<=73&&
+                                  new Set(particles.map(f=>f.layer)).size===7&&
+                                  new Set(particles.map(f=>JSON.stringify(f.lines))).size===particles.length;
+                            }""")
+                        def check_hat(locator,color='red',position='left'):
+                            expect(locator).to_have_attribute('data-hat-color',color)
+                            expect(locator).to_have_attribute('data-hat-position',position)
+                            assert locator.evaluate("""(el,position)=>{
+                                const style=getComputedStyle(el,'::after'),r=el.getBoundingClientRect();
+                                if(position==='none')return style.content==='none'||style.content==='normal';
+                                const x=parseFloat(style.left),w=parseFloat(style.width),h=parseFloat(style.height);
+                                return style.backgroundImage.includes('winter-hat-'+el.dataset.hatColor+'.webp')&&
+                                  style.pointerEvents==='none'&&Math.abs(w/r.width-.58)<.05&&Math.abs(h/r.height-.58)<.05&&
+                                  Math.abs(x/r.width-({left:0,center:.21,right:.42}[position]))<.06;
+                            }""",position)
                         def capture(name,selector):
                             expect(page.locator(selector).first).to_be_visible()
                             page.evaluate("()=>Promise.race([document.fonts.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('font readiness timeout')),8000))])")
@@ -4769,11 +4897,11 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                                 await Promise.race([Promise.all([...urls].map(async url=>{const img=new Image();img.src=url;await img.decode()})),new Promise((_,reject)=>setTimeout(()=>reject(new Error('winter background decode timeout')),8000))]);
                             }""")
                             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+                            assert absent_decor('#page-view'),name
+                            check_snow()
                             if name in ('wishlists','friends','santas','santa-game','profile'):
-                                rail=decoration_rail({'profile':'.social-page-heading','santa-game':'.santa-game-hero'}.get(name,'.page-hero'))
-                                assert rail['valid'] and rail['overlaps']==0 and rail['pointer']=='none',rail
-                                assert 'winter-' in rail['art'],rail
-                                composition[name]=rail['palette']
+                                heading=page.locator({'profile':'.social-page-heading','santa-game':'.santa-game-hero'}.get(name,'.page-hero')).first
+                                composition[name]=heading.evaluate("el=>getComputedStyle(el).backgroundImage")
                             if name in ('dashboard','dashboard-reload','winter-landing-fixture'):
                                 art=page.locator('.hero-stage' if name=='winter-landing-fixture' else '.dashboard-welcome-art')
                                 assert art.evaluate("""el=>{
@@ -4787,49 +4915,113 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             page.screenshot(path=str(out/f'{engine}-{width}-{name}.png'),animations='disabled',timeout=15000)
                             stage('captured '+name)
                         capture('dashboard','.dashboard-welcome')
+                        check_hat(page.locator('.header-avatar'))
+                        # Measure real page rendering separately from isolated particle tests.
+                        snow_metrics=page.evaluate("""()=>new Promise(resolve=>{
+                            const start=performance.now(),gaps=[];let last=winterSnow.last,raf=0,frames=0;
+                            function step(now){
+                                raf++;
+                                const s=winterSnow;
+                                if(!s){resolve({stopped:true});return;}
+                                if(s.last!==last){gaps.push(s.last-last);last=s.last;frames++;}
+                                if(now-start<1200){requestAnimationFrame(step);return;}
+                                const p=s.particles,ms=now-start,ordered=gaps.sort((a,b)=>a-b);
+                                resolve({duration_ms:ms,raf_fps:raf*1000/ms,snow_fps:frames*1000/ms,
+                                    p95_gap_ms:ordered[Math.max(0,Math.ceil(ordered.length*.95)-1)]??null,
+                                    particles:p.length,layers:new Set(p.map(f=>f.layer)).size,
+                                    unique_geometry:new Set(p.map(f=>JSON.stringify(f.lines))).size,
+                                    unique_speed:new Set(p.map(f=>f.speed)).size,
+                                    canvas_pixels:s.canvas.width*s.canvas.height,
+                                    rgba_single_buffer_bytes:s.canvas.width*s.canvas.height*4,
+                                    js_heap_used_bytes:performance.memory?.usedJSHeapSize??null});
+                            }
+                            requestAnimationFrame(step);
+                        })""")
+                        (out/f'{engine}-{width}-snow-runtime.json').write_text(json.dumps(snow_metrics,indent=2),encoding='utf-8')
+                        assert not snow_metrics.get('stopped') and snow_metrics['snow_fps']>0,snow_metrics
+                        assert snow_metrics['layers']==7 and snow_metrics['unique_geometry']==snow_metrics['unique_speed']==snow_metrics['particles'],snow_metrics
+                        assert snow_metrics['canvas_pixels']<=2400000,snow_metrics
+                        page.evaluate('window.__snowCanvas=document.querySelector("#winter-snow")')
                         # The public landing remains base by design. Render its real
                         # component with the already-authorized test account solely
                         # to capture a seasonal visual fixture, not a public route.
                         page.evaluate("home()")
                         capture('winter-landing-fixture','.hero-copy h1')
+                        assert page.evaluate('window.__snowCanvas===document.querySelector("#winter-snow")')
                         page.reload()
                         capture('dashboard-reload','.dashboard-welcome')
                         page.evaluate("nav('/lists')")
                         capture('wishlists','.wishlists-page .page-hero')
+                        page.locator('[data-wishlist-view=friends]').click()
+                        stack=page.locator('.friend-stack-heading[href="/users/'+owner_id+'"] .friend-stack-avatar')
+                        check_hat(stack,'green','right')
+                        page.screenshot(path=str(out/f'{engine}-{width}-friend-wishlists.png'),animations='disabled')
+                        page.locator('[data-wishlist-view=mine]').click()
                         page.evaluate("p=>nav(p)",'/list/'+str(lid))
                         capture('wishlist-detail','.detail-top')
                         page.evaluate("nav('/friends')")
                         capture('friends','#social-search-form')
+                        check_hat(page.locator('.social-person[data-person-id="'+owner_id+'"] .winter-avatar'),'green','right')
+                        page.evaluate("p=>nav(p)",'/users/'+owner_id)
+                        expect(page.locator('.profile-main-card .profile-emoji')).to_be_visible()
+                        check_hat(page.locator('.profile-main-card .profile-emoji'),'green','right')
+                        page.screenshot(path=str(out/f'{engine}-{width}-friend-profile.png'),animations='disabled')
                         page.evaluate("nav('/santas')")
                         capture('santas','.page-hero:has(>.santa-actions-row)')
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
                         capture('santa-game','.santa-game-hero')
                         landscape=page.locator('.santa-game-hero .santa-hero-landscape')
-                        assert landscape.evaluate("""el=>{
-                            const snow=getComputedStyle(el,'::before');
-                            return snow.animationName==='shursh-winter-snow'&&snow.pointerEvents==='none'&&getComputedStyle(el).overflow==='hidden';
-                        }""")
+                        assert landscape.evaluate("el=>getComputedStyle(el).overflow==='hidden'")
+                        check_hat(page.locator('.person-row .winter-avatar').first)
                         assert page.locator('.santa-game-hero').evaluate("""el=>{
                             const r=el.getBoundingClientRect(),s=el.querySelector('.santa-status-glass'),d=el.querySelector('.santa-game-info p');
                             const a=s.getBoundingClientRect(),b=d.getBoundingClientRect();
                             return a.top>=b.bottom-1&&a.bottom<=r.bottom+1&&getComputedStyle(s).backdropFilter.includes('blur');
                         }""")
+                        page.evaluate("window.__expiredSnow=winterSnow")
                         page.emulate_media(reduced_motion='reduce')
-                        assert landscape.evaluate("el=>getComputedStyle(el,'::before').animationName==='none'")
+                        expect(page.locator('#winter-snow')).to_have_count(0)
+                        assert page.evaluate("winterSnow===null&&window.__expiredSnow.particles.length===0&&window.__expiredSnow.canvas.width===0")
+                        page.evaluate("delete window.__expiredSnow")
                         page.emulate_media(reduced_motion='no-preference')
-                        assert landscape.evaluate("el=>getComputedStyle(el,'::before').animationName==='shursh-winter-snow'")
+                        expect(page.locator('#winter-snow')).to_have_count(1)
+                        check_snow()
                         page.evaluate("nav('/profile')")
+                        expect(page.locator('.profile-main-card .profile-emoji')).to_be_visible()
+                        check_hat(page.locator('.profile-main-card .profile-emoji'))
+                        page.locator('[data-profile-tab-choice=customization]').click()
                         panel=page.locator('[data-theme-settings]')
                         expect(panel).to_be_visible()
+                        expect(page.locator('#profile-pane-profile')).to_be_hidden()
+                        # Every explicit choice is saved to the server and reflected
+                        # by both the large profile avatar and the small header.
+                        color=page.locator('[data-hat-field=hat_color][data-hat-choice=cream]')
+                        color.click()
+                        expect(color).to_have_attribute('aria-pressed','true')
+                        for position in ('center','right','none','left'):
+                            choice=page.locator('[data-hat-field=hat_position][data-hat-choice='+position+']')
+                            choice.click()
+                            expect(choice).to_have_attribute('aria-pressed','true')
+                            check_hat(page.locator('.header-avatar'),'cream',position)
+                            check_hat(page.locator('.profile-main-card .profile-emoji'),'cream',position)
+                            check_hat(page.locator('.customization-preview'),'cream',position)
+                        persisted=call(member,'GET','/api/profile/me').json['profile']
+                        assert persisted['hat_color']=='cream' and persisted['hat_position']=='left'
+                        page.reload()
+                        expect(page.locator('.profile-main-card .profile-emoji')).to_be_visible()
+                        check_hat(page.locator('.header-avatar'),'cream','left')
+                        check_hat(page.locator('.profile-main-card .profile-emoji'),'cream','left')
+                        page.locator('[data-profile-tab-choice=customization]').click()
+                        expect(color).to_have_attribute('aria-pressed','true')
+                        page.screenshot(path=str(out/f'{engine}-{width}-customization.png'),animations='disabled')
+                        page.locator('[data-hat-field=hat_color][data-hat-choice=red]').click()
+                        expect(page.locator('[data-hat-field=hat_color][data-hat-choice=red]')).to_have_attribute('aria-pressed','true')
                         winter=panel.locator('[data-theme-choice=winter]')
                         normal=panel.locator('[data-theme-choice=base]')
                         expect(winter).to_have_attribute('aria-pressed','true')
-                        assert page.evaluate("""()=>{const el=document.querySelector('.social-page-heading'),snow=getComputedStyle(el,'::before'),decor=getComputedStyle(el,'::after');
-                            return snow.animationName==='shursh-winter-snow'&&snow.pointerEvents==='none'
-                              &&decor.backgroundImage.includes('winter-')&&decor.pointerEvents==='none'}""")
-                        page.emulate_media(reduced_motion='reduce')
-                        assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
-                        page.emulate_media(reduced_motion='no-preference')
+                        check_snow()
+                        assert absent_decor('.social-page-heading')
+                        page.locator('[data-profile-tab-choice=profile]').click()
                         edit=page.locator('[data-social-action=edit-profile]')
                         page.evaluate("""()=>{
                             window.__winterEditTrace=[];
@@ -4844,35 +5036,51 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             diagnostic=edit.evaluate("""el=>{const r=el.getBoundingClientRect();return {trace:window.__winterEditTrace,scroll:scrollY,rect:[r.x,r.y,r.width,r.height],hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.outerHTML.slice(0,300),toast:document.querySelector('#toast-root')?.textContent,disabled:el.disabled}}""")
                             print('WINTER_PROFILE_MODAL_FAILURE',diagnostic,'pageErrors',errors,flush=True)
                             raise
-                        assert page.evaluate("getComputedStyle(document.querySelector('.social-page-heading'),'::before').animationName==='none'")
+                        check_snow()
+                        assert absent_decor('#modal-root .modal')
+                        assert page.locator('.modal-fixed-header').evaluate("el=>getComputedStyle(el).boxShadow==='none'")
+                        assert page.locator('.modal-fixed-footer').evaluate("el=>getComputedStyle(el).boxShadow==='none'")
                         assert page.locator('.modal').evaluate("el=>getComputedStyle(el).transform==='none'")
-                        modal_rail=decoration_rail('#modal-root .modal-fixed-header','::before')
-                        if not (modal_rail['valid'] and modal_rail['overlaps']==0 and modal_rail['pointer']=='none'):
-                            page.screenshot(path=str(out/f'{engine}-{width}-profile-modal-rail-failure.png'),animations='disabled')
-                            print('WINTER_MODAL_RAIL_FAILURE', modal_rail, page.locator('#modal-root .modal-fixed-header').evaluate("""el=>{
-                                const s=getComputedStyle(el),p=getComputedStyle(el,'::before');
-                                const rect=node=>{const r=node.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
-                                return {header:rect(el),children:[...el.children].map(c=>({tag:c.tagName,rect:rect(c)})),
-                                    paddingTop:s.paddingTop,position:s.position,top:p.top,height:p.height,
-                                    avatarSelector:document.documentElement.matches(':has(#app>.site-header .header-avatar)')};
-                            }"""),flush=True)
-                        assert modal_rail['valid'] and modal_rail['overlaps']==0 and modal_rail['pointer']=='none',modal_rail
-                        assert 'winter-fir.webp' in modal_rail['art'] and 'winter-garland.webp' in modal_rail['art']
-                        # The seasonal rail reserves its own space even during a shell
-                        # change where the authenticated header selector no longer matches.
-                        avatar=page.locator('#app>.site-header .header-avatar').first
-                        expect(avatar).to_have_count(1)
-                        avatar.evaluate("el=>el.classList.remove('header-avatar')")
-                        try:
-                            independent_rail=decoration_rail('#modal-root .modal-fixed-header','::before')
-                            assert independent_rail['valid'] and independent_rail['overlaps']==0 and independent_rail['pointer']=='none',independent_rail
-                        finally:
-                            page.locator('#app>.site-header [aria-label="Открыть профиль"]').evaluate("el=>el.classList.add('header-avatar')")
                         page.screenshot(path=str(out/f'{engine}-{width}-profile-modal.png'),animations='disabled')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         capture('profile','.social-page-heading')
+                        # A gradient-to-solid background transition previously exposed
+                        # white text on a transparent background. Keep an opaque base
+                        # and check the actual button in both engines and every viewport.
+                        contrast_button=page.locator('.profile-main-card [data-social-action=edit-profile]')
+                        contrast_button.scroll_into_view_if_needed()
+                        def contrast_state():
+                            return contrast_button.evaluate("""el=>{
+                                const s=getComputedStyle(el);
+                                return {color:s.color,bg:s.backgroundColor,image:s.backgroundImage,
+                                    transition:s.transitionProperty,opacity:s.opacity};
+                            }""")
+                        samples=[]
+                        page.mouse.move(1,1)
+                        for _ in range(3):
+                            samples.append(contrast_state())
+                        bounds=contrast_button.bounding_box()
+                        page.mouse.move(bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2)
+                        for _ in range(8):
+                            samples.append(contrast_state())
+                            page.wait_for_timeout(15)
+                        page.mouse.move(1,1)
+                        for _ in range(8):
+                            samples.append(contrast_state())
+                            page.wait_for_timeout(15)
+                        contrast_button.focus()
+                        samples.append(contrast_state())
+                        contrast_button.evaluate('el=>el.blur()')
+                        (out/f'{engine}-{width}-button-contrast.json').write_text(json.dumps(samples,indent=2),encoding='utf-8')
+                        for sample in samples:
+                            assert sample['color']=='rgb(255, 255, 255)' and sample['opacity']=='1',sample
+                            assert sample['bg'] in ('rgb(134, 39, 56)','rgb(121, 38, 55)'),sample
+                            assert 'background' not in sample['transition'] and 'all' not in sample['transition'],sample
+                        page.evaluate("scrollTo({top:0,behavior:'instant'})")
+
                         assert len(composition)==5 and len(set(composition.values()))==5,composition
+                        page.locator('[data-profile-tab-choice=customization]').click()
                         page.screenshot(path=str(out/f'{engine}-{width}-settings.png'),animations='disabled')
                         panel.screenshot(path=str(out/f'{engine}-{width}-theme-controls.png'),animations='disabled')
                         stage('profile controls captured; select base')
@@ -4880,10 +5088,29 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                         page.keyboard.press('Space')
                         expect(normal).to_have_attribute('aria-pressed','true')
                         assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
-                        page.reload()
+                        expect(page.locator('#winter-snow')).to_have_count(0)
+                        if diagnostic_variant=='blur_before_reload':
+                            page.evaluate('document.activeElement?.blur()')
+                        snapshot=page.evaluate("""()=>({scroll:scrollY,focus:document.activeElement?.tagName,
+                            active_theme:currentUser?.theme?.active,canvas_removed:winterSnow===null,
+                            dom_nodes:document.querySelectorAll('*').length,
+                            viewport:[innerWidth,innerHeight],visibility:document.visibilityState,
+                            heap_bytes:performance.memory?.usedJSHeapSize??null})""")
+                        snapshot['server_theme']=call(owner,'GET',path).json['theme']['active']
+                        (out/f'{engine}-{width}-before-base-reload.json').write_text(json.dumps(snapshot,indent=2),encoding='utf-8')
+                        stage('reload after base theme')
+                        try:
+                            page.reload()
+                        except Exception:
+                            (out/f'{engine}-{width}-reload-crash.json').write_text(json.dumps({'crashes':crash_trace}),encoding='utf-8')
+                            raise
+                        expect(page.locator('.profile-main-card')).to_be_visible()
+                        page.locator('[data-profile-tab-choice=customization]').click()
                         expect(normal).to_have_attribute('aria-pressed','true')
                         expect(panel).to_be_visible()
                         stage('base preference persisted; open game')
+                        if diagnostic_variant:
+                            return
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
                         cards=page.locator('.my-wishes-list .game-gift-card')
                         expect(cards).to_have_count(2)
@@ -4921,21 +5148,22 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                           const result={identity:nodes.every(n=>n.isConnected),focus:document.activeElement===control,
                             geometry:before===JSON.stringify(bounds()),scroll:Math.abs(scrollY-scroll)<=1&&track.scrollLeft===x,
                             mutations:observer.takeRecords().length,emoji:avatar.textContent===emoji,photo:picture.getAttribute('src')===src,
-                            stocking:themed!==initialBackground&&themed.includes('winter-stocking-')&&photoBadge.includes('winter-stocking-'),hat:hat.backgroundImage.includes('winter-hat-')&&hat.pointerEvents==='none',
+                            no_stocking:!themed.includes('winter-stocking-')&&!photoBadge.includes('winter-stocking-'),hat:hat.backgroundImage.includes('winter-hat-')&&hat.pointerEvents==='none',
                             overflow:document.documentElement.scrollWidth-innerWidth};
                           observer.disconnect();return result;
                         }""")
                         stage('theme switch geometry measured')
-                        assert all(result[k] for k in ('identity','focus','geometry','scroll','emoji','photo','stocking','hat')),result
+                        assert all(result[k] for k in ('identity','focus','geometry','scroll','emoji','photo','no_stocking','hat')),result
                         assert result['mutations']==0 and result['overflow']<=2,result
-                        page.locator('.my-wishes-list').screenshot(path=str(out/f'{engine}-{width}-stockings.png'),animations='disabled')
+                        page.locator('.my-wishes-list').screenshot(path=str(out/f'{engine}-{width}-gifts-without-decor.png'),animations='disabled')
                         cards.first.locator('.game-gift-primary').click()
                         expect(page.locator('.modal')).to_be_visible()
-                        assert page.evaluate("getComputedStyle(document.querySelector('.santa-hero-landscape'),'::before').animationName==='none'")
+                        check_snow()
+                        assert absent_decor('#modal-root .modal')
                         page.screenshot(path=str(out/f'{engine}-{width}-gift-modal.png'),animations='disabled')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
-                        assert page.locator('.santa-hero-landscape').evaluate("el=>getComputedStyle(el,'::before').animationName==='shursh-winter-snow'")
+                        check_snow()
                         if width==1440:
                             # Same browser context: switch from a themed user to
                             # an ungranted account, then back while access is valid.
@@ -4947,7 +5175,10 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                             browser_login(page,'owner@example.test')
                             page.evaluate("nav('/profile')")
+                            expect(page.locator('[data-profile-tab-choice=customization]')).to_be_visible()
+                            page.locator('[data-profile-tab-choice=customization]').click()
                             expect(panel).to_be_hidden()
+                            expect(page.locator('#winter-snow')).to_have_count(0)
                             assert page.evaluate("currentUser.theme.available.length===1 && currentUser.theme.active==='base'")
                             # A foreign viewer header and the previous identity
                             # must both be ignored, even with a larger revision.
@@ -4958,7 +5189,10 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                               applyAccountThemeHeader(response,old.id);
                             }""",old_theme)
                             assert page.evaluate("!document.documentElement.hasAttribute('data-christmas') && currentUser.theme.active==='base'")
+                            expect(page.locator('[data-profile-tab-choice=customization]')).to_be_visible()
+                            page.locator('[data-profile-tab-choice=customization]').click()
                             expect(panel).to_be_hidden()
+                            expect(page.locator('#winter-snow')).to_have_count(0)
                             # Exercise the actual race deterministically: the server has
                             # revoked the session, while the browser has not yet delivered
                             # the successful POST response to api(). A concurrent cached
@@ -5006,14 +5240,25 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                               'X-Shursh-Viewer':currentUser.id,'X-Shursh-Theme':(currentUser.theme.revision-1)+':winter:1'}}),currentUser.id)""")
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                             page.evaluate("nav('/profile')")
+                            expect(page.locator('[data-profile-tab-choice=customization]')).to_be_visible()
+                            page.locator('[data-profile-tab-choice=customization]').click()
                             expect(panel).to_be_hidden()
+                            expect(page.locator('#winter-snow')).to_have_count(0)
                         records.append({'width':width,'composition_palettes':len(set(composition.values())),
-                                        'decoration_overlap':0,'modal_decoration_overlap':modal_rail['overlaps'],**result})
+                                        'old_decor_absent':True,'modal_decor_absent':True,'snow_layers':7,**result})
+                        assert not any(re.search(r'winter-(?:garland|fir|berries|icicles|snowdrift|lantern|stocking)',u) for u in seasonal_requests),seasonal_requests
                         assert not errors,errors
                     finally:ctx.close()
             finally:browser.close()
     finally:
+        call(member,'PATCH','/api/profile/me',{'hat_color':original['hat_color'],'hat_position':original['hat_position']})
+        call(owner,'PATCH','/api/profile/me',{'hat_color':owner_original['hat_color'],'hat_position':owner_original['hat_position']})
+        call(owner,'DELETE',f'/api/lists/{friend_list}',{})
         with db.transaction(write=True) as con:
+            con.execute('DELETE FROM friendships WHERE user_low=? AND user_high=?',(owner_id,uid))
+            if old_friend:
+                con.execute("""INSERT INTO friendships(user_low,user_high,requested_by,status,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?)""",tuple(old_friend[k] for k in ('user_low','user_high','requested_by','status','created_at','updated_at')))
             con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
 

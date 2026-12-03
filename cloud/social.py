@@ -58,7 +58,7 @@ def _notify(con, recipient, kind, message, url='/', actor=None):
     return True
 
 def _friends(con, current):
-    rows = con.execute('''SELECT p.id,p.name,p.bio,p.handle,p.avatar_emoji FROM friendships f
+    rows = con.execute('''SELECT p.id,p.name,p.bio,p.handle,p.avatar_emoji,p.hat_color,p.hat_position FROM friendships f
          JOIN profiles p ON p.id=(CASE WHEN f.user_low=? THEN f.user_high ELSE f.user_low END)
          WHERE f.status='accepted' AND (f.user_low=? OR f.user_high=?)
          ORDER BY lower(p.name),p.id''',(current,current,current))
@@ -171,7 +171,7 @@ def handle(handler, method, path, con):
             return 200,{'ok':True},None
         user=handler.user(con)
         relation=_relationship(con,user['id'],p['owner_id']) if user else 'guest'
-        inviter={'name':p['name'],'avatar_emoji':p['avatar_emoji']}
+        inviter={'name':p['name'],'avatar_emoji':p['avatar_emoji'],'hat_color':p['hat_color'],'hat_position':p['hat_position']}
         # A shared link is an explicit invitation, not permission to discover a hidden profile.
         if p['discoverable'] or relation in ('self','friends'):
             inviter.update(id=p['owner_id'],handle=p['handle'])
@@ -244,7 +244,7 @@ def handle(handler, method, path, con):
                 ORDER BY p.created_at DESC,p.id DESC LIMIT ? OFFSET ?''',(*args,25,offset)).fetchall()
             return 200,{'users':[dict(row) for row in rows],
                         'server_now':con.execute('SELECT clock_timestamp() AS t').fetchone()['t']},None
-        rows=con.execute('''SELECT p.id,p.name,p.handle,p.avatar_emoji,p.created_at,p.discoverable,
+        rows=con.execute('''SELECT p.id,p.name,p.handle,p.avatar_emoji,p.hat_color,p.hat_position,p.created_at,p.discoverable,
                  EXISTS (SELECT 1 FROM user_theme_preferences t WHERE t.user_id=p.id AND 'winter'=ANY(t.available_themes)) AS theme_granted,
                  '''+activity_columns+''',
                  (SELECT count(*) FROM wishlists w WHERE w.owner_id=p.id) AS wishlists_count,
@@ -301,6 +301,11 @@ def handle(handler, method, path, con):
                 if not isinstance(data['avatar_emoji'],str) or data['avatar_emoji'] not in PROFILE_EMOJIS:
                     raise ApiError(400,'Выбери аватар из предложенных эмодзи')
                 fields['avatar_emoji']=data['avatar_emoji']
+            for key,allowed in (('hat_color',('red','green','cream')),('hat_position',('left','center','right','none'))):
+                if key in data:
+                    if not isinstance(data[key],str) or data[key] not in allowed:
+                        raise ApiError(400,'Неизвестная настройка шапки')
+                    fields[key]=data[key]
             if 'city' in data:
                 fields['city']=optional(data['city'],'Город',60)
             if 'discoverable' in data:
@@ -317,7 +322,7 @@ def handle(handler, method, path, con):
             con.execute('UPDATE profiles SET '+', '.join(k+'=?' for k in fields)+' WHERE id=?',
                         (*fields.values(),user['id']))
         extra=',last_name,patronymic,show_full_name,show_last_name,show_patronymic,allow_friend_invites' if enabled else ''
-        p=con.execute('SELECT id,name,bio,discoverable,handle,avatar_emoji,city,notify_friends,notify_santa,notify_gifts,notify_system'+extra+' FROM profiles WHERE id=?',(user['id'],)).fetchone()
+        p=con.execute('SELECT id,name,bio,discoverable,handle,avatar_emoji,hat_color,hat_position,city,notify_friends,notify_santa,notify_gifts,notify_system'+extra+' FROM profiles WHERE id=?',(user['id'],)).fetchone()
         lists=con.execute("""SELECT l.id,l.title,l.description,l.occasion,l.theme,l.cover_path,l.share_key,
                             count(w.id) AS wish_count FROM wishlists l
                             LEFT JOIN wishes w ON w.list_id=l.id
@@ -344,7 +349,7 @@ def handle(handler, method, path, con):
         full_alt=("concat_ws(' ',p.name,CASE WHEN p.show_last_name THEN nullif(p.last_name,'') END,CASE WHEN p.show_patronymic THEN nullif(p.patronymic,'') END)" if enabled else 'p.name')
         cols=("CASE WHEN p.show_last_name THEN p.last_name ELSE '' END AS last_name,"
               "CASE WHEN p.show_patronymic THEN p.patronymic ELSE '' END AS patronymic," if enabled else '')
-        base="""SELECT p.id,p.name,p.handle,p.avatar_emoji,"""+cols+"""
+        base="""SELECT p.id,p.name,p.handle,p.avatar_emoji,p.hat_color,p.hat_position,"""+cols+"""
              CASE WHEN f.status='accepted' THEN 'friends'
                   WHEN f.status='pending' AND f.requested_by=? THEN 'outgoing'
                   WHEN f.status='pending' THEN 'incoming' ELSE 'none' END AS relationship
@@ -363,18 +368,18 @@ def handle(handler, method, path, con):
 
     nickname=re.fullmatch(r'/api/u/([A-Za-z0-9_]{3,20})',path)
     if nickname and method=='GET':
-        found=con.execute('SELECT id,name,handle,avatar_emoji,discoverable FROM profiles WHERE lower(handle)=?',(nickname.group(1).lower(),)).fetchone()
+        found=con.execute('SELECT id,name,handle,avatar_emoji,hat_color,hat_position,discoverable FROM profiles WHERE lower(handle)=?',(nickname.group(1).lower(),)).fetchone()
         if not found: raise ApiError(404,'Профиль не найден')
         if not handler.user(con):
             if not found['discoverable']: raise ApiError(404,'Профиль не найден')
-            return 200,{'profile':{k:found[k] for k in ('id','name','handle','avatar_emoji')},'relationship':'guest','lists':[],'shared_games':[]},None
+            return 200,{'profile':{k:found[k] for k in ('id','name','handle','avatar_emoji','hat_color','hat_position')},'relationship':'guest','lists':[],'shared_games':[]},None
         return handle(handler,method,'/api/users/'+str(found['id']),con)
     match=re.fullmatch(r'/api/users/([0-9a-fA-F-]{36})',path)
     if match and method=='GET':
         user=handler.auth(con)
         uid=_uuid(match.group(1))
         enabled=referrals.ready(con)
-        profile=con.execute('SELECT id,name,bio,discoverable,handle,avatar_emoji,city'+(',last_name,patronymic,show_full_name,show_last_name,show_patronymic' if enabled else '')+' FROM profiles WHERE id=?',(uid,)).fetchone()
+        profile=con.execute('SELECT id,name,bio,discoverable,handle,avatar_emoji,hat_color,hat_position,city'+(',last_name,patronymic,show_full_name,show_last_name,show_patronymic' if enabled else '')+' FROM profiles WHERE id=?',(uid,)).fetchone()
         state=_relationship(con,user['id'],uid)
         if not profile:
             raise ApiError(404,'Профиль не найден')
@@ -384,7 +389,7 @@ def handle(handler, method, path, con):
             # The admin directory already exposes this identity. Opening its
             # profile must not grant access to hidden bio, city, lists or games.
             return 200,{'profile':{'id':profile['id'],'name':profile['name'],
-                         'handle':profile['handle'],'avatar_emoji':profile['avatar_emoji'],
+                         'handle':profile['handle'],'avatar_emoji':profile['avatar_emoji'],'hat_color':profile['hat_color'],'hat_position':profile['hat_position'],
                          'bio':'','city':''},'relationship':'admin_directory',
                          'lists':[],'shared_games':[]},None
         lists=[]
@@ -405,13 +410,13 @@ def handle(handler, method, path, con):
                                 JOIN participants b ON b.event_id=e.id AND b.user_id=?
                                 ORDER BY e.id DESC LIMIT 40""",(user['id'],uid))
             shared_games=[dict(row) for row in rows]
-        return 200,{'profile':{'id':profile['id'],'name':profile['name'],'bio':profile['bio'],'handle':profile['handle'],'avatar_emoji':profile['avatar_emoji'],'city':profile['city'], **({'last_name':profile['last_name'] if state=='self' or profile['show_last_name'] else '', 'patronymic':profile['patronymic'] if state=='self' or profile['show_patronymic'] else ''} if enabled else {})},
+        return 200,{'profile':{'id':profile['id'],'name':profile['name'],'bio':profile['bio'],'handle':profile['handle'],'avatar_emoji':profile['avatar_emoji'],'hat_color':profile['hat_color'],'hat_position':profile['hat_position'],'city':profile['city'], **({'last_name':profile['last_name'] if state=='self' or profile['show_last_name'] else '', 'patronymic':profile['patronymic'] if state=='self' or profile['show_patronymic'] else ''} if enabled else {})},
                     'relationship':state,'lists':lists,'shared_games':shared_games},None
 
     if path=='/api/friends/wishlists' and method=='GET':
         user=handler.auth(con)
         rows=con.execute('''SELECT l.id,l.title,l.description,l.occasion,l.theme,l.cover_path,
-                         l.share_key,p.name AS owner_name,p.avatar_emoji,l.owner_id AS owner_id,
+                         l.share_key,p.name AS owner_name,p.avatar_emoji,p.hat_color,p.hat_position,l.owner_id AS owner_id,
                          count(w.id) AS wish_count
                      FROM wishlists l
                      JOIN profiles p ON p.id=l.owner_id
@@ -428,14 +433,14 @@ def handle(handler, method, path, con):
         user=handler.auth(con)
         enabled=referrals.ready(con)
         rows=con.execute('''SELECT f.user_low,f.user_high,f.requested_by,f.status,
-                    p.id AS other_id,p.name AS other_name,p.handle AS other_handle,p.avatar_emoji AS other_avatar_emoji'''+(",CASE WHEN p.show_last_name THEN p.last_name ELSE '' END AS other_last_name,CASE WHEN p.show_patronymic THEN p.patronymic ELSE '' END AS other_patronymic" if enabled else '')+'''
+                    p.id AS other_id,p.name AS other_name,p.handle AS other_handle,p.avatar_emoji AS other_avatar_emoji,p.hat_color,p.hat_position'''+(",CASE WHEN p.show_last_name THEN p.last_name ELSE '' END AS other_last_name,CASE WHEN p.show_patronymic THEN p.patronymic ELSE '' END AS other_patronymic" if enabled else '')+'''
                     FROM friendships f
                     JOIN profiles p ON p.id=(CASE WHEN f.user_low=? THEN f.user_high ELSE f.user_low END)
                     WHERE f.user_low=? OR f.user_high=?
                     ORDER BY f.updated_at DESC''',(user['id'],user['id'],user['id']))
         friends=[];incoming=[];outgoing=[]
         for item in rows:
-            data={'id':item['other_id'],'name':item['other_name'],'handle':item['other_handle'],'avatar_emoji':item['other_avatar_emoji'],**({'last_name':item['other_last_name'],'patronymic':item['other_patronymic']} if enabled else {})}
+            data={'id':item['other_id'],'name':item['other_name'],'handle':item['other_handle'],'avatar_emoji':item['other_avatar_emoji'],'hat_color':item['hat_color'],'hat_position':item['hat_position'],**({'last_name':item['other_last_name'],'patronymic':item['other_patronymic']} if enabled else {})}
             if item['status']=='accepted':
                 friends.append(data)
             elif item['status']=='pending':

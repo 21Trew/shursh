@@ -3,6 +3,7 @@
 const app = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
 let currentUser = null;
+let profileCustomizationTab='profile';
 let isDemo = false;
 let lastRenderToken = 0;
 let toastTimeout;
@@ -354,6 +355,7 @@ function dropOwnerRead(path){
 }
 function clearOwnerDataCache(){
  document.documentElement.removeAttribute('data-christmas');
+ stopWinterSnow();profileCustomizationTab='profile';
  for(const controller of apiReadControllers)controller.abort();
  apiReadPending.clear();apiReadGeneration++;
  if(typeof cancelAdminUserReads==='function')cancelAdminUserReads();
@@ -1368,12 +1370,115 @@ document.addEventListener('pointerdown',()=>{
  const focused=document.activeElement;
  if(focused?.hasAttribute('data-keyboard-focus'))focused.removeAttribute('data-keyboard-focus');
 },true);
+// One validated cosmetic projection for every avatar. Values are inert data.
+function avatarHatState(p){
+ return {color:['red','green','cream'].includes(p?.hat_color)?p.hat_color:'red',
+  position:['left','center','right','none'].includes(p?.hat_position)?p.hat_position:'left'};
+}
+function avatarHatAttrs(p){
+ const h=avatarHatState(p);return ' data-hat-color="'+h.color+'" data-hat-position="'+h.position+'"';
+}
+function syncAvatarHat(el,p){
+ const h=avatarHatState(p);setAttrIfChanged(el,'data-hat-color',h.color);setAttrIfChanged(el,'data-hat-position',h.position);
+}
+
+// Winter particles: seven logical layers, one fixed canvas, no DOM per flake.
+const WINTER_SNOW_LAYERS=Object.freeze(Array.from({length:7},(_,i)=>Object.freeze({
+ count:[18,15,12,10,8,6,4][i],minSize:3+i*1.35,maxSize:5+i*2.15,
+ minSpeed:12+i*7,maxSpeed:23+i*11,alpha:.25+i*.075
+})));
+function createWinterFlake(layer,width,height,initial=false,random=Math.random){
+ const cfg=WINTER_SNOW_LAYERS[layer],rnd=(a,b)=>a+(b-a)*random();
+ const size=rnd(cfg.minSize,cfg.maxSize),arms=[];
+ // Per-flake sixfold branching geometry; no persistent cache or history.
+ const forks=2+Math.floor(random()*2);
+ for(let j=0;j<forks;j++)arms.push([rnd(.23,.82),rnd(.12,.30),rnd(.28,.65)]);
+ const lines=[];
+ for(let arm=0;arm<6;arm++){
+  const a=arm*Math.PI/3,cos=Math.cos(a),sin=Math.sin(a);
+  const point=(x,y)=>[cos*x-sin*y,sin*x+cos*y];
+  lines.push([0,0,...point(0,-1)]);
+  for(const [at,len,angle] of arms){
+   const start=point(0,-at),endY=-at-len*Math.cos(angle),endX=len*Math.sin(angle);
+   lines.push([...start,...point(endX,endY)],[...start,...point(-endX,endY)]);
+  }
+ }
+ return {layer,size,x:rnd(0,width),y:initial?rnd(-size,height):-size,
+  speed:rnd(cfg.minSpeed,cfg.maxSpeed),drift:rnd(-12,12),phase:rnd(0,Math.PI*2),
+  angle:rnd(0,Math.PI*2),spin:rnd(-.65,.65),lines,alpha:rnd(cfg.alpha*.7,cfg.alpha)};
+}
+function advanceWinterFlakes(particles,width,height,dt,random=Math.random){
+ for(let i=particles.length-1;i>=0;i--){
+  const f=particles[i];f.y+=f.speed*dt;f.phase+=dt*.7;f.angle+=f.spin*dt;
+  f.x+=(f.drift+Math.sin(f.phase)*7)*dt;
+  if(f.x<-f.size)f.x=width+f.size;else if(f.x>width+f.size)f.x=-f.size;
+  if(f.y>height+f.size){
+   // Expired object is no longer referenced; generate a new crystal in its layer.
+   particles[i]=createWinterFlake(f.layer,width,height,false,random);
+  }
+ }
+}
+function drawWinterFlake(ctx,f){
+ ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.angle);
+ ctx.scale(f.size/2,f.size/2);ctx.globalAlpha=f.alpha;
+ ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=Math.max(.08,1.3/f.size);
+ ctx.beginPath();
+ for(const line of f.lines){ctx.moveTo(line[0],line[1]);ctx.lineTo(line[2],line[3]);}
+ ctx.strokeStyle='#a5b8d5';ctx.lineWidth+=.10;ctx.stroke();
+ ctx.strokeStyle='#fff';ctx.lineWidth-=.10;ctx.stroke();ctx.restore();
+}
+const winterMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let winterSnow=null,winterPageActive=true;
+function stopWinterSnow(){
+ if(!winterSnow)return;
+ const old=winterSnow;winterSnow=null;cancelAnimationFrame(old.frame);
+ old.particles.length=0;old.canvas.width=0;old.canvas.height=0;old.canvas.remove();
+}
+function resizeWinterSnow(state){
+ const w=Math.max(1,document.documentElement.clientWidth),h=Math.max(1,innerHeight);
+ if(state.width===w&&state.height===h)return;
+ const scale=Math.min(1.5,devicePixelRatio||1,Math.sqrt(2400000/(w*h)));
+ state.width=w;state.height=h;state.canvas.width=Math.max(1,Math.floor(w*scale));state.canvas.height=Math.max(1,Math.floor(h*scale));
+ state.ctx.setTransform(state.canvas.width/w,0,0,state.canvas.height/h,0,0);
+ state.particles.length=0;
+ const density=Math.min(1,Math.max(.45,w*h/650000));
+ WINTER_SNOW_LAYERS.forEach((cfg,i)=>{
+  for(let j=0;j<Math.max(1,Math.round(cfg.count*density));j++)state.particles.push(createWinterFlake(i,w,h,true));
+ });
+}
+function syncWinterSnow(){
+ const enabled=document.documentElement.hasAttribute('data-christmas')&&!document.hidden&&!winterMotion.matches&&winterPageActive;
+ if(!enabled){stopWinterSnow();return;}
+ if(winterSnow)return;
+ const canvas=document.createElement('canvas');canvas.id='winter-snow';canvas.setAttribute('aria-hidden','true');
+ const ctx=canvas.getContext('2d');if(!ctx)return;
+ const state={canvas,ctx,particles:[],width:0,height:0,frame:0,last:0};winterSnow=state;
+ document.body.append(canvas);resizeWinterSnow(state);
+ const tick=now=>{
+  if(winterSnow!==state)return;
+  state.frame=requestAnimationFrame(tick);
+  if(state.last&&now-state.last<32)return;
+  const dt=state.last?Math.min(.1,(now-state.last)/1000):0;state.last=now;
+  advanceWinterFlakes(state.particles,state.width,state.height,dt);
+  ctx.clearRect(0,0,state.width,state.height);
+  for(const f of state.particles)drawWinterFlake(ctx,f);
+ };
+ state.frame=requestAnimationFrame(tick);
+}
+window.addEventListener('resize',()=>{if(winterSnow)resizeWinterSnow(winterSnow)},{passive:true});
+document.addEventListener('visibilitychange',syncWinterSnow);
+if(winterMotion.addEventListener)winterMotion.addEventListener('change',syncWinterSnow);
+else winterMotion.addListener(syncWinterSnow);
+window.addEventListener('pagehide',()=>{winterPageActive=false;stopWinterSnow()});
+window.addEventListener('pageshow',()=>{winterPageActive=true;syncWinterSnow()});
+
 // Theme permission and selection come from the authenticated account, never localStorage.
 function syncAccountTheme(){
  const state=!isPreview&&currentUser?.theme;
  const granted=!!state&&state.available.includes('winter');
  const winter=granted&&state.active==='winter';
  document.documentElement.toggleAttribute('data-christmas',winter);
+ syncWinterSnow();
  for(const panel of document.querySelectorAll('[data-theme-settings]')){
   if(panel.hidden===granted)panel.hidden=!granted;
   for(const button of panel.querySelectorAll('[data-theme-choice]')){
@@ -1417,12 +1522,12 @@ document.addEventListener('click',async event=>{
  }finally{if(themeChoicePending===pending)themeChoicePending=null;}
 });
 
-function header(){const path=currentPath();return `<header class="site-header"><div class="container topbar"><a class="logo" href="/" data-nav="/" aria-label="Шурш! Главная">шурш<span>!</span></a>${currentUser?`<nav class="nav" aria-label="Главная навигация"><a href="/" data-nav="/" class="${navigationSection(path)==='/'?'active':''}"${navigationSection(path)==='/'?' aria-current="'+(path==='/'?'page':'location')+'"':''}>${currentUser?'Кабинет':'Главная'}</a><a href="/lists" data-nav="/lists" class="${navigationSection(path)==='/lists'?'active':''}"${navigationSection(path)==='/lists'?' aria-current="'+(path==='/lists'?'page':'location')+'"':''}>Вишлисты</a><a href="/santas" data-nav="/santas" class="${navigationSection(path)==='/santas'?'active':''}"${navigationSection(path)==='/santas'?' aria-current="'+(path==='/santas'?'page':'location')+'"':''}>Тайный Санта</a>${!isPreview?`<a href="/friends" data-nav="/friends" class="${navigationSection(path)==='/friends'?'active':''}"${navigationSection(path)==='/friends'?' aria-current="'+(path==='/friends'?'page':'location')+'"':''}>Друзья</a><a href="/profile" data-nav="/profile" class="${navigationSection(path)==='/profile'?'active':''}"${navigationSection(path)==='/profile'?' aria-current="'+(path==='/profile'?'page':'location')+'"':''}>Профиль</a>${currentUser.is_admin?`<a href="/admin" data-nav="/admin" class="${navigationSection(path)==='/admin'?'active':''}"${navigationSection(path)==='/admin'?' aria-current="'+(path==='/admin'?'page':'location')+'"':''}>Админка</a>`:''}`:''}</nav>`:""}<div class="header-actions">${currentUser?`<button class="header-bell ${path==='/notifications'?'active':''}" type="button" data-social-action="open-notifications" aria-haspopup="dialog" aria-expanded="false" title="Уведомления" aria-label="Уведомления">${ico('bell',21)}<span class="nav-unread" data-notification-count hidden></span></button><button class="header-avatar" type="button" data-nav="/profile" aria-label="Открыть профиль" title="Открыть профиль">${esc(currentUser.avatar_emoji||"🎁")}</button><button class="btn btn-ghost" data-action="logout" title="Выйти">${ico('logout')} Выйти</button>`:`<button class="btn btn-ghost" data-open="login">Войти</button>`}</div></div></header>${isPreview?`<div class="preview-ribbon"><div class="container">Интерактивное демо · данные хранятся только в этом браузере · ссылки не работают на других устройствах <button type="button" data-action="reset-preview">Сбросить демо</button></div></div>`:''}`;}
+function header(){const path=currentPath();return `<header class="site-header"><div class="container topbar"><a class="logo" href="/" data-nav="/" aria-label="Шурш! Главная">шурш<span>!</span></a>${currentUser?`<nav class="nav" aria-label="Главная навигация"><a href="/" data-nav="/" class="${navigationSection(path)==='/'?'active':''}"${navigationSection(path)==='/'?' aria-current="'+(path==='/'?'page':'location')+'"':''}>${currentUser?'Кабинет':'Главная'}</a><a href="/lists" data-nav="/lists" class="${navigationSection(path)==='/lists'?'active':''}"${navigationSection(path)==='/lists'?' aria-current="'+(path==='/lists'?'page':'location')+'"':''}>Вишлисты</a><a href="/santas" data-nav="/santas" class="${navigationSection(path)==='/santas'?'active':''}"${navigationSection(path)==='/santas'?' aria-current="'+(path==='/santas'?'page':'location')+'"':''}>Тайный Санта</a>${!isPreview?`<a href="/friends" data-nav="/friends" class="${navigationSection(path)==='/friends'?'active':''}"${navigationSection(path)==='/friends'?' aria-current="'+(path==='/friends'?'page':'location')+'"':''}>Друзья</a><a href="/profile" data-nav="/profile" class="${navigationSection(path)==='/profile'?'active':''}"${navigationSection(path)==='/profile'?' aria-current="'+(path==='/profile'?'page':'location')+'"':''}>Профиль</a>${currentUser.is_admin?`<a href="/admin" data-nav="/admin" class="${navigationSection(path)==='/admin'?'active':''}"${navigationSection(path)==='/admin'?' aria-current="'+(path==='/admin'?'page':'location')+'"':''}>Админка</a>`:''}`:''}</nav>`:""}<div class="header-actions">${currentUser?`<button class="header-bell ${path==='/notifications'?'active':''}" type="button" data-social-action="open-notifications" aria-haspopup="dialog" aria-expanded="false" title="Уведомления" aria-label="Уведомления">${ico('bell',21)}<span class="nav-unread" data-notification-count hidden></span></button><button class="header-avatar winter-avatar"${avatarHatAttrs(currentUser)} type="button" data-nav="/profile" aria-label="Открыть профиль" title="Открыть профиль">${esc(currentUser.avatar_emoji||"🎁")}</button><button class="btn btn-ghost" data-action="logout" title="Выйти">${ico('logout')} Выйти</button>`:`<button class="btn btn-ghost" data-open="login">Войти</button>`}</div></div></header>${isPreview?`<div class="preview-ribbon"><div class="container">Интерактивное демо · данные хранятся только в этом браузере · ссылки не работают на других устройствах <button type="button" data-action="reset-preview">Сбросить демо</button></div></div>`:''}`;}
 function footer(){return `<footer class="container footer"><div><a class="logo" data-nav="/" href="/">шурш<span>!</span></a><small>Место для хотелок и сюрпризов</small><button type="button" class="pwa-install" data-pwa-install>Установить Шурш!</button>${(supportConfig||supportManaged)?`<button type="button" class="footer-support" data-action="support-project"${supportConfig?'':' hidden'}>${ico('heart',16)} Поддержать проект</button>`:''}</div><p class="footer-credit">Сделано с заботой о сюрпризах <span aria-hidden="true">·</span> <button class="footer-developer" type="button" data-action="contact-developer">L-code</button></p></footer>`;}
 let shellUserSignature='';
 function syncHeaderAvatar(){
  const avatar=app.querySelector('.header-avatar');
- if(avatar&&currentUser){const value=currentUser.avatar_emoji||'🎁';if(avatar.textContent!==value)avatar.textContent=value;}
+ if(avatar&&currentUser){const value=currentUser.avatar_emoji||'🎁';if(avatar.textContent!==value)avatar.textContent=value;syncAvatarHat(avatar,currentUser);}
 }
 let headerScrollQueued=false;
 let headerIsCondensed=false;
@@ -1709,7 +1814,7 @@ function friendWishlistTiles(lists){
  const groups=new Map();
  for(const l of lists){
   const id=String(l.owner_id||l.owner_name);
-  if(!groups.has(id))groups.set(id,{name:l.owner_name,avatar:l.avatar_emoji||'🎁',id:l.owner_id,lists:[]});
+  if(!groups.has(id))groups.set(id,{name:l.owner_name,avatar:l.avatar_emoji||'🎁',hat_color:l.hat_color,hat_position:l.hat_position,id:l.owner_id,lists:[]});
   groups.get(id).lists.push(l);
  }
  const cards=[...groups.values()].map(friend=>{
@@ -1720,7 +1825,7 @@ function friendWishlistTiles(lists){
    '<div class="list-cover cover-'+attr(l.theme)+'">'+wishlistCover(l,coverAssignments)+'</div>'+
    '<div class="list-info"><h3>'+esc(l.title)+'</h3><p>'+esc(l.description||l.occasion||'Список подарков')+'</p>'+
    '<div class="list-bottom"><span>'+ruCount(l.wish_count,'желание','желания','желаний')+'</span><button class="text-link" data-nav="/w/'+attr(l.share_key)+'">Открыть '+ico('arrow')+'</button></div></div></article>').join('');
-  return '<section class="friend-wishlist-stack" data-friend-stack>'+(friend.id?'<a class="friend-stack-heading" href="/users/'+attr(friend.id)+'" data-nav="/users/'+attr(friend.id)+'" aria-label="Открыть профиль '+attr(friend.name)+'">':'<div class="friend-stack-heading">')+'<span class="friend-stack-avatar">'+esc(friend.avatar)+'</span><div><strong>'+name+'</strong><span>'+ruCount(friend.lists.length,'вишлист','вишлиста','вишлистов')+'</span></div>'+
+  return '<section class="friend-wishlist-stack" data-friend-stack>'+(friend.id?'<a class="friend-stack-heading" href="/users/'+attr(friend.id)+'" data-nav="/users/'+attr(friend.id)+'" aria-label="Открыть профиль '+attr(friend.name)+'">':'<div class="friend-stack-heading">')+'<span class="friend-stack-avatar winter-avatar"'+avatarHatAttrs(friend)+'>'+esc(friend.avatar)+'</span><div><strong>'+name+'</strong><span>'+ruCount(friend.lists.length,'вишлист','вишлиста','вишлистов')+'</span></div>'+
    (friend.id?'<span class="text-link">Профиль '+ico('arrow')+'</span>':'')+(friend.id?'</a>':'</div>')+'<div class="friend-stack-cards">'+tiles+'</div></section>';
  }).join('');
  return wishlistCategoryFilter(lists)+'<div class="friend-stack-grid">'+cards+'</div>';
@@ -2158,7 +2263,7 @@ async function santaGamePage(id,marker=lastRenderToken,participantToken=null){
 }
 async function myWishesForAdmin(id){const res=await api(`/api/santas/${id}/my-wishes`);return wishesMarkup(res.wishes);}
 function secretCard(assignment){if(!assignment||!assignment.revealed)return `<div class="secret-card">${envelopeArt()}<h2>Твой получатель ждёт внутри</h2><p>Никто, кроме тебя, не увидит это имя</p><button class="btn btn-dark" type="button" data-action="reveal">Узнать, кому я дарю ${ico('spark')}</button></div>`;
- return `<div class="secret-card revealed"><div class="recipient-summary">${socialAvatar({avatar_emoji:assignment.receiver_avatar_emoji},'recipient-avatar')}<div><div class="recipient">${esc(assignment.receiver_name)}</div>${assignment.receiver_user_id?`<button class="text-link recipient-profile-link" data-nav="/users/${attr(assignment.receiver_user_id)}">Профиль получателя ${ico('arrow')}</button>`:""}</div></div><div class="recipient-wishes">
+ return `<div class="secret-card revealed"><div class="recipient-summary">${socialAvatar({avatar_emoji:assignment.receiver_avatar_emoji,hat_color:assignment.receiver_hat_color,hat_position:assignment.receiver_hat_position},'recipient-avatar')}<div><div class="recipient">${esc(assignment.receiver_name)}</div>${assignment.receiver_user_id?`<button class="text-link recipient-profile-link" data-nav="/users/${attr(assignment.receiver_user_id)}">Профиль получателя ${ico('arrow')}</button>`:""}</div></div><div class="recipient-wishes">
   ${preferenceSummary(assignment.preferences,false)}
   <strong>Подарки получателя</strong>${assignment.wish_cards?.length?wishesMarkup(assignment.wish_cards,'recipient'):'<p class="recipient-empty">Пока без пожеланий - можно придумать сюрприз самому</p>'}</div></div>`;}
 function santaRuleMarkup(exclusions,people){

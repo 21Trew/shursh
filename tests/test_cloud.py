@@ -1630,12 +1630,12 @@ def test_live_santa_roster_is_private_and_updates_on_join(application):
 def test_santa_roster_profile_avatars_all_authorized_views(application):
     owner=login(application)
     member=login(application,'other@example.test')
-    previous=[call(c,'GET','/api/profile/me').json['profile']['avatar_emoji'] for c in (owner,member)]
+    previous=[{k:p[k] for k in ('avatar_emoji','hat_color','hat_position')} for p in (call(c,'GET','/api/profile/me').json['profile'] for c in (owner,member))]
     eid=call(owner,'POST','/api/santas',{'title':'Roster avatar test'},201).json['id']
     base=f'/api/santas/{eid}'
     try:
-        call(owner,'PATCH','/api/profile/me',{'avatar_emoji':'🦊'})
-        call(member,'PATCH','/api/profile/me',{'avatar_emoji':'🐼'})
+        call(owner,'PATCH','/api/profile/me',{'avatar_emoji':'🦊','hat_color':'green','hat_position':'right'})
+        call(member,'PATCH','/api/profile/me',{'avatar_emoji':'🐼','hat_color':'cream','hat_position':'none'})
         key=call(owner,'GET',base).json['event']['invite_key']
         call(member,'POST',f'/api/invites/{key}/join',{'name':'Member'},201)
         token=call(owner,'POST',base+'/participants',{'name':'Guest'},201).json['participant_token']
@@ -1645,6 +1645,7 @@ def test_santa_roster_profile_avatars_all_authorized_views(application):
             for endpoint in (path,path+'/roster'):
                 roster=call(client,'GET',endpoint).json['participants']
                 assert [p['avatar_emoji'] for p in roster]==['🦊','🐼',None]
+                assert [(p['hat_color'],p['hat_position']) for p in roster]==[('green','right'),('cream','none'),(None,None)]
                 assert all(not ({'email','access_hash','access_token','giver_id','receiver_id'} & p.keys()) for p in roster)
         for endpoint in (f'/api/participant/{token}',f'/api/participant/{token}/roster'):
             assert all('user_id' not in p for p in call(guest,'GET',endpoint).json['participants'])
@@ -1657,8 +1658,8 @@ def test_santa_roster_profile_avatars_all_authorized_views(application):
         assert 'participants' not in public and 'avatar_emoji' not in str(public)
     finally:
         call(owner,'DELETE',base,{})
-        for client,avatar in zip((owner,member),previous):
-            call(client,'PATCH','/api/profile/me',{'avatar_emoji':avatar})
+        for client,settings in zip((owner,member),previous):
+            call(client,'PATCH','/api/profile/me',settings)
 
 
 def test_santa_wishlist_library_single_request_and_owner_only(application):
@@ -2582,12 +2583,15 @@ def test_admin_user_directory_is_paginated_and_only_for_site_admin(application,m
     monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
     result=call(manager,'GET','/api/admin/users').json
     assert result['limit']==25 and result['offset']==0 and result['total']>=2
-    allowed={'id','name','handle','avatar_emoji','created_at','discoverable',
+    allowed={'id','name','handle','avatar_emoji','hat_color','hat_position','created_at','discoverable',
              'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source','theme_granted'}
     assert all(set(u)==allowed for u in result['users'])
     from cloud import db
     with db.transaction() as con:
         for u in result['users']:
+            hat=con.execute('SELECT hat_color,hat_position FROM profiles WHERE id=?',(u['id'],)).fetchone()
+            assert u['hat_color']==hat['hat_color'] and u['hat_color'] in ('red','green','cream')
+            assert u['hat_position']==hat['hat_position'] and u['hat_position'] in ('left','center','right','none')
             assert u['gifts_count']==con.execute('SELECT count(*) AS n FROM wishes g JOIN wishlists w ON w.id=g.list_id WHERE w.owner_id=?',(u['id'],)).fetchone()['n']
             assert u['referral_count']==con.execute('SELECT count(*) AS n FROM referral_attributions WHERE referrer_id=?',(u['id'],)).fetchone()['n']
     assert all('@example.test' not in str(u) for u in result['users'])
@@ -3509,7 +3513,7 @@ def test_friend_invites_search_full_names_privacy_and_qr(application):
         assert invite['qr']==[''.join('1' if bit else '0' for bit in row) for row in qr.get_matrix()]
         guest=application.test_client()
         landing=call(guest,'GET','/api/friend-invites/'+code).json
-        assert set(landing['inviter'])=={'id','name','handle','avatar_emoji'}
+        assert set(landing['inviter'])=={'id','name','handle','avatar_emoji','hat_color','hat_position'}
         assert landing['relationship']=='guest'
         call(guest,'POST','/api/friend-invites/'+code+'/friend',{},401)
         call(a,'POST','/api/friend-invites/'+code+'/friend',{},400)
@@ -3520,9 +3524,9 @@ def test_friend_invites_search_full_names_privacy_and_qr(application):
         assert call(b,'GET','/api/friend-invites/'+code).json['relationship']=='friends'
         call(a,'PATCH','/api/profile/me',{'discoverable':False,'allow_friend_invites':False})
         hidden_landing=call(guest,'GET','/api/friend-invites/'+code).json
-        assert set(hidden_landing['inviter'])=={'name','avatar_emoji'}
+        assert set(hidden_landing['inviter'])=={'name','avatar_emoji','hat_color','hat_position'}
         assert hidden_landing['relationship']=='guest'
-        assert set(call(b,'GET','/api/friend-invites/'+code).json['inviter'])=={'id','name','handle','avatar_emoji'}
+        assert set(call(b,'GET','/api/friend-invites/'+code).json['inviter'])=={'id','name','handle','avatar_emoji','hat_color','hat_position'}
         assert call(guest,'GET','/api/friend-invites/'+code).json['relationship']=='guest'
         assert not call(b,'GET','/api/users/search?q=%40alexinvite').json['users']
         new=call(a,'POST','/api/friend-invites/me',{}).json
@@ -4779,3 +4783,48 @@ def test_confirmation_session_ttl_and_diagnostics(application,monkeypatch):
     missing=call(manager,'GET','/api/me')
     assert missing.json['user'] is None and missing.headers['X-Shursh-Session-State']=='missing-or-revoked'
 
+
+
+def test_avatar_hat_account_defaults_validation_and_public_scope(application):
+    from cloud import db
+    owner=login(application)
+    member=login(application,'other@example.test')
+    guest=application.test_client()
+    uid=str(IDS['owner@example.test'])
+    other_id=str(IDS['other@example.test'])
+    def hats(profile):
+        return {key:profile[key] for key in ('hat_color','hat_position')}
+    before=call(owner,'GET','/api/profile/me').json['profile']
+    other_before=hats(call(member,'GET','/api/profile/me').json['profile'])
+    try:
+        # Existing accounts and newly created profiles get the SQL defaults.
+        assert hats(before)=={'hat_color':'red','hat_position':'left'}
+        with db.transaction() as con:
+            defaults=con.execute("""SELECT column_name,column_default,is_nullable
+              FROM information_schema.columns WHERE table_schema='public' AND table_name='profiles'
+              AND column_name IN ('hat_color','hat_position') ORDER BY column_name""").fetchall()
+            assert [r['is_nullable'] for r in defaults]==['NO','NO']
+            assert "'red'" in defaults[0]['column_default'] and "'left'" in defaults[1]['column_default']
+        call(guest,'PATCH','/api/profile/me',{'hat_position':'none'},401)
+        for key,value in [('hat_color','blue'),('hat_color',[]),('hat_position','url(x)'),('hat_position',None)]:
+            call(owner,'PATCH','/api/profile/me',{key:value},400)
+        call(member,'PATCH','/api/users/'+uid,{'hat_position':'none'},404)
+        for color in ('red','green','cream'):
+            for pos in ('left','center','right','none'):
+                updated=call(owner,'PATCH','/api/profile/me',{'hat_color':color,'hat_position':pos}).json['profile']
+                assert hats(updated)=={'hat_color':color,'hat_position':pos}
+        call(owner,'PATCH','/api/profile/me',{'discoverable':True,'hat_color':'green','hat_position':'right'})
+        expected={'hat_color':'green','hat_position':'right'}
+        assert hats(call(owner,'GET','/api/me').json['user'])==expected
+        assert hats(call(login(application),'GET','/api/me').json['user'])==expected
+        public=call(member,'GET','/api/users/'+uid).json['profile']
+        assert hats(public)==expected and 'email' not in public and 'theme' not in public
+        assert hats(call(member,'GET','/api/profile/me').json['profile'])==other_before
+        # The migration extends only existing profiles; roles retain existing RLS.
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.profiles'::regclass").fetchone()[0]
+            for role in ('anon','authenticated'):
+                for column in ('hat_color','hat_position'):
+                    assert not con.execute("SELECT has_column_privilege(%s,'public.profiles',%s,'UPDATE')",(role,column)).fetchone()[0]
+    finally:
+        call(owner,'PATCH','/api/profile/me',{**hats(before),'discoverable':before['discoverable']})
