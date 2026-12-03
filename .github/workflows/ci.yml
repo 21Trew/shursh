@@ -134,7 +134,7 @@ jobs:
             requirements.txt
             requirements-dev.txt
             tools/requirements-ui.txt
-      - run: python -m pip install -r requirements.txt -r requirements-dev.txt playwright==1.56.0
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt playwright==1.57.0
       - run: python -m playwright install --with-deps chromium
       - name: Browser E2E + font loading measurements
         run: python -m pytest -vv --durations=0 --durations-min=0 -s tests/test_cloud.py -m browser
@@ -182,12 +182,12 @@ jobs:
       # Match the pinned Python package version; avoid slow per-run apt mirrors.
       # Host networking preserves the existing localhost-only disposable DB guard.
       - name: Pull pinned Playwright Python image
-        run: docker pull mcr.microsoft.com/playwright/python:v1.56.0-noble
+        run: docker pull mcr.microsoft.com/playwright/python:v1.57.0-noble
       - uses: actions/cache/restore@v4
         id: docker_pip_cache
         with:
           path: ~/.cache/shursh-playwright-pip
-          key: playwright-pip-noble-1.56.0-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'tools/requirements-ui.txt') }}
+          key: playwright-pip-noble-1.57.0-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'tools/requirements-ui.txt') }}
       - name: Focused winter acceptance (Chromium and WebKit)
         env:
           CI_UI_SHARD: ui-0
@@ -200,11 +200,11 @@ jobs:
             --env PIP_CACHE_DIR=/pip-cache \
             --mount "type=bind,source=$HOME/.cache/shursh-playwright-pip,target=/pip-cache" \
             --mount "type=bind,source=${GITHUB_WORKSPACE},target=/work" \
-            --workdir /work mcr.microsoft.com/playwright/python:v1.56.0-noble \
+            --workdir /work mcr.microsoft.com/playwright/python:v1.57.0-noble \
             bash -euc '
               python --version
               python -m virtualenv --no-download /tmp/shursh-ci-venv
-              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.56.0
+              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.57.0
               /tmp/shursh-ci-venv/bin/python -m playwright --version
               /tmp/shursh-ci-venv/bin/python tools/ci_ui_shards.py run "$CI_UI_SHARD" --profile winter
             '
@@ -258,12 +258,12 @@ jobs:
       # Match the pinned Python package version; avoid slow per-run apt mirrors.
       # Host networking preserves the existing localhost-only disposable DB guard.
       - name: Pull pinned Playwright Python image
-        run: docker pull mcr.microsoft.com/playwright/python:v1.56.0-noble
+        run: docker pull mcr.microsoft.com/playwright/python:v1.57.0-noble
       - uses: actions/cache/restore@v4
         id: docker_pip_cache
         with:
           path: ~/.cache/shursh-playwright-pip
-          key: playwright-pip-noble-1.56.0-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'tools/requirements-ui.txt') }}
+          key: playwright-pip-noble-1.57.0-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'tools/requirements-ui.txt') }}
       - name: Six tabs DOM/HTTP/viewport acceptance
         env:
           CI_UI_SHARD: ${{ matrix.shard }}
@@ -276,11 +276,11 @@ jobs:
             --env PIP_CACHE_DIR=/pip-cache \
             --mount "type=bind,source=$HOME/.cache/shursh-playwright-pip,target=/pip-cache" \
             --mount "type=bind,source=${GITHUB_WORKSPACE},target=/work" \
-            --workdir /work mcr.microsoft.com/playwright/python:v1.56.0-noble \
+            --workdir /work mcr.microsoft.com/playwright/python:v1.57.0-noble \
             bash -euc '
               python --version
               python -m virtualenv --no-download /tmp/shursh-ci-venv
-              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.56.0
+              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.57.0
               /tmp/shursh-ci-venv/bin/python -m playwright --version
               /tmp/shursh-ci-venv/bin/python tools/ci_ui_shards.py run "$CI_UI_SHARD" --profile winter
             '
