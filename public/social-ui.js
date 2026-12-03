@@ -180,11 +180,11 @@ function paintProfileHat(p,committed=false){
  if(!root||currentPath()!=='/profile')return;
  root.querySelectorAll('.customization-preview,[data-hat-stage]').forEach(el=>syncAvatarHat(el,p));
  if(committed)root.querySelectorAll('.profile-main-card .winter-avatar').forEach(el=>syncAvatarHat(el,p));
- root.querySelectorAll('[data-hat-gesture]').forEach(el=>{el.hidden=!h.enabled;});
+ root.querySelectorAll('[data-hat-gesture]').forEach(el=>{if(el.hidden===h.enabled)el.hidden=!h.enabled;});
  const toggle=root.querySelector('[data-hat-enable]');
  if(toggle){setAttrIfChanged(toggle,'aria-pressed',String(h.enabled));const label=h.enabled?'Снять шапку':'Надеть шапку';if(toggle.textContent!==label)toggle.textContent=label;}
- const range=root.querySelector('[data-hat-angle]');if(range){range.value=String(g.angle);range.disabled=!h.enabled;}
- const output=root.querySelector('[data-hat-angle-value]');if(output)output.textContent=g.angle+'°';
+ const range=root.querySelector('[data-hat-angle]');if(range){if(range.value!==String(g.angle))range.value=String(g.angle);if(range.disabled===h.enabled)range.disabled=!h.enabled;}
+ const output=root.querySelector('[data-hat-angle-value]');if(output&&output.textContent!==g.angle+'°')output.textContent=g.angle+'°';
  root.querySelectorAll('[data-hat-field][data-hat-choice]').forEach(el=>setAttrIfChanged(el,'aria-pressed',String(el.dataset.hatChoice===(el.dataset.hatField==='hat_color'?h.color:!h.enabled?'none':h.transform?'custom':h.position))));
 }
 function profileHatStatus(value){const el=profileHatRoot()?.querySelector('[data-hat-status]');if(el)el.textContent=value;}
@@ -207,7 +207,7 @@ function persistHatGeometry(g){return saveProfileHat({hat_enabled:true,hat_posit
 function endProfileHatGesture(event,commit){
  const s=profileHatGesture;if(!s||event.pointerId!==s.pointerId)return;
  profileHatGesture=null;
- if(s.button.hasPointerCapture?.(s.pointerId))s.button.releasePointerCapture(s.pointerId);
+ if(s.stage.hasPointerCapture?.(s.pointerId))s.stage.releasePointerCapture(s.pointerId);
  if(s.epoch!==ownerSessionEpoch||s.id!==currentUser?.id)return;
  if(commit&&s.changed&&s.button.isConnected&&currentPath()==='/profile')void persistHatGeometry(s.next);
  else paintProfileHat(currentUser);
@@ -215,13 +215,13 @@ function endProfileHatGesture(event,commit){
 document.addEventListener('pointerdown',event=>{
  const button=event.target.closest('[data-hat-gesture]');
  if(!button||!profileHatAvailable()||!avatarHatState(currentUser).enabled||profileHatGesture||event.button!==0)return;
- const rect=button.closest('[data-hat-stage]').getBoundingClientRect(),g=avatarHatGeometry(avatarHatState(currentUser));
+ const stage=button.closest('[data-hat-stage]'),rect=stage.getBoundingClientRect(),g=avatarHatGeometry(avatarHatState(currentUser));
  if(!rect.width||!rect.height)return;
  event.preventDefault();
  const cx=rect.left+(g.x+29)*rect.width/100,cy=rect.top+(g.y+29)*rect.height/100;
- profileHatGesture={button,pointerId:event.pointerId,epoch:ownerSessionEpoch,id:currentUser.id,kind:button.dataset.hatGesture,
+ profileHatGesture={button,stage,pointerId:event.pointerId,epoch:ownerSessionEpoch,id:currentUser.id,kind:button.dataset.hatGesture,
   x:event.clientX,y:event.clientY,w:rect.width,h:rect.height,cx,cy,start:Math.atan2(event.clientY-cy,event.clientX-cx),g,next:g,changed:false};
- try{button.setPointerCapture(event.pointerId);}catch{}
+ try{stage.setPointerCapture(event.pointerId);}catch{}
 });
 document.addEventListener('pointermove',event=>{
  const s=profileHatGesture;if(!s||s.pointerId!==event.pointerId)return;

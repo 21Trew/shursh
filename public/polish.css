@@ -2118,3 +2118,10 @@ html[data-christmas] :is(.mobile-nav-bar,.mobile-nav-arc a) .active,html[data-ch
 html[data-christmas] #modal-root .modal-backdrop{background-color:#0a1422a8}
 html[data-christmas] #modal-root .modal{color:#38262e;background:#fffaf5}
 html[data-christmas] #modal-root .modal-fixed-header,html[data-christmas] #modal-root .modal-fixed-footer{background:linear-gradient(120deg,#eee4da,#e9e2ef);border-color:#c8b7c5}
+
+/* Keep the editor away from sticky shell overlays, and pair the bare game
+   breadcrumb with the midnight page background. */
+.profile-hat-stage{scroll-margin-block:110px 96px;touch-action:none}
+.hat-editor-drag,.hat-editor-rotate{scroll-margin-block:110px 96px}
+html[data-christmas] #app .guest-topline,html[data-christmas] #app .guest-topline .text-link{color:var(--winter-muted)}
+html[data-christmas] #app .guest-topline .text-link:hover{color:var(--winter-gold)}

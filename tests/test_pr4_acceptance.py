@@ -5043,18 +5043,45 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         assert persisted['hat_color']=='cream' and persisted['hat_position']=='left' and persisted['hat_enabled']
                         # Actual mouse drag, angular drag and a cancelled touch-pointer gesture.
                         drag=page.locator('[data-hat-gesture=move]')
-                        drag.scroll_into_view_if_needed()
+                        # Center the whole editor, not just the moving handle: the latter can
+                        # be technically in the viewport but under fixed mobile navigation.
+                        drag.evaluate("el=>el.closest('[data-hat-stage]').scrollIntoView({block:'center',behavior:'instant'})")
+                        page.wait_for_function("""()=>{
+                            const el=document.querySelector('[data-hat-gesture=move]'),r=el.getBoundingClientRect();
+                            return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                        }""",timeout=5000)
+                        page.evaluate("""()=>{
+                            window.__hatPointerTrace=[];
+                            for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture']){
+                                document.addEventListener(type,e=>{
+                                    if(window.__hatPointerTrace.length<100)window.__hatPointerTrace.push({type,x:e.clientX,y:e.clientY,
+                                        target:e.target.closest?.('[data-hat-gesture]')?.dataset.hatGesture||e.target.tagName,
+                                        pending:!!profileHatPending,gesture:!!profileHatGesture});
+                                },true);
+                            }
+                        }""")
                         box=drag.bounding_box()
                         stage_box=page.locator('[data-hat-stage]').bounding_box()
                         page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
                         page.mouse.down()
                         page.mouse.move(box['x']+box['width']/2+stage_box['width']*.24,box['y']+box['height']/2+stage_box['height']*.10,steps=6)
                         page.mouse.up()
-                        page.wait_for_function("()=>currentUser.hat_transform?.x>=20 && !profileHatPending")
+                        try:
+                            page.wait_for_function("()=>currentUser.hat_transform?.x>=20 && !profileHatPending",timeout=5000)
+                        except Exception:
+                            evidence=page.evaluate("()=>({trace:window.__hatPointerTrace,transform:currentUser.hat_transform,status:document.querySelector('[data-hat-status]')?.textContent})")
+                            (out/f'{engine}-{width}-hat-drag-failure.json').write_text(json.dumps(evidence,indent=2),encoding='utf-8')
+                            page.screenshot(path=str(out/f'{engine}-{width}-hat-drag-failure.png'),animations='disabled')
+                            raise
+                        (out/f'{engine}-{width}-hat-drag.json').write_text(json.dumps(page.evaluate("window.__hatPointerTrace"),indent=2),encoding='utf-8')
                         moved=call(member,'GET','/api/profile/me').json['profile']['hat_transform']
                         assert abs(moved['x']-24)<=2 and abs(moved['y']+8)<=2,moved
                         rotate=page.locator('[data-hat-gesture=rotate]')
-                        rotate.scroll_into_view_if_needed()
+                        rotate.evaluate("el=>el.closest('[data-hat-stage]').scrollIntoView({block:'center',behavior:'instant'})")
+                        page.wait_for_function("""()=>{
+                            const el=document.querySelector('[data-hat-gesture=rotate]'),r=el.getBoundingClientRect();
+                            return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                        }""",timeout=5000)
                         rb=rotate.bounding_box()
                         sb=page.locator('[data-hat-stage]').bounding_box()
                         cx=sb['x']+(moved['x']+29)*sb['width']/100
