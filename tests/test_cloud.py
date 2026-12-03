@@ -2583,12 +2583,15 @@ def test_admin_user_directory_is_paginated_and_only_for_site_admin(application,m
     monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
     result=call(manager,'GET','/api/admin/users').json
     assert result['limit']==25 and result['offset']==0 and result['total']>=2
-    allowed={'id','name','handle','avatar_emoji','created_at','discoverable',
+    allowed={'id','name','handle','avatar_emoji','hat_color','hat_position','created_at','discoverable',
              'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source','theme_granted'}
     assert all(set(u)==allowed for u in result['users'])
     from cloud import db
     with db.transaction() as con:
         for u in result['users']:
+            hat=con.execute('SELECT hat_color,hat_position FROM profiles WHERE id=?',(u['id'],)).fetchone()
+            assert u['hat_color']==hat['hat_color'] and u['hat_color'] in ('red','green','cream')
+            assert u['hat_position']==hat['hat_position'] and u['hat_position'] in ('left','center','right','none')
             assert u['gifts_count']==con.execute('SELECT count(*) AS n FROM wishes g JOIN wishlists w ON w.id=g.list_id WHERE w.owner_id=?',(u['id'],)).fetchone()['n']
             assert u['referral_count']==con.execute('SELECT count(*) AS n FROM referral_attributions WHERE referrer_id=?',(u['id'],)).fetchone()['n']
     assert all('@example.test' not in str(u) for u in result['users'])
