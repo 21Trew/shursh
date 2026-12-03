@@ -5014,6 +5014,34 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         page.locator('[data-profile-tab-choice=customization]').click()
                         expect(color).to_have_attribute('aria-pressed','true')
                         page.screenshot(path=str(out/f'{engine}-{width}-customization.png'),animations='disabled')
+                        visual_dir=out/'visual-audit'
+                        visual_dir.mkdir(exist_ok=True)
+                        pane=page.locator('#profile-pane-customization')
+                        hat_panel=page.locator('.profile-hat-settings')
+                        expect(pane).to_be_visible()
+                        expect(hat_panel).to_be_visible()
+                        expect(hat_panel.locator('[data-hat-field=hat_color]')).to_have_count(3)
+                        expect(hat_panel.locator('[data-hat-field=hat_position]')).to_have_count(4)
+                        page.screenshot(path=str(visual_dir/f'{engine}-{width}-full-page.png'),full_page=True,animations='disabled')
+                        pane.screenshot(path=str(visual_dir/f'{engine}-{width}-full-customization.png'),animations='disabled')
+                        hat_panel.screenshot(path=str(visual_dir/f'{engine}-{width}-hat-panel.png'),animations='disabled')
+                        controls=[]
+                        for field in ('hat_color','hat_position'):
+                            group=hat_panel.locator('[data-hat-field='+field+']')
+                            for control in group.all():
+                                control.scroll_into_view_if_needed()
+                                expect(control).to_be_visible()
+                                info=control.evaluate("""el=>{
+                                    const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                                    return {text:el.textContent.trim(),choice:el.dataset.hatChoice,
+                                        pressed:el.getAttribute('aria-pressed'),rect:[r.x,r.y,r.width,r.height],
+                                        hit:!!hit&&el.contains(hit)};
+                                }""")
+                                controls.append(info)
+                            group.first.locator('..').screenshot(path=str(visual_dir/f'{engine}-{width}-{field}.png'),animations='disabled')
+                        (visual_dir/f'{engine}-{width}-controls.json').write_text(json.dumps(controls,indent=2),encoding='utf-8')
+                        page.evaluate("scrollTo({top:0,behavior:'instant'})")
+
                         page.locator('[data-hat-field=hat_color][data-hat-choice=red]').click()
                         expect(page.locator('[data-hat-field=hat_color][data-hat-choice=red]')).to_have_attribute('aria-pressed','true')
                         winter=panel.locator('[data-theme-choice=winter]')
@@ -5045,6 +5073,43 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         capture('profile','.social-page-heading')
+                        # Targeted, additional measurements; never replace the original checks.
+                        button=page.locator('.profile-main-card [data-social-action=edit-profile]')
+                        visual_dir=out/'visual-audit'
+                        visual_dir.mkdir(exist_ok=True)
+                        readings=[]
+                        def sample_button(label):
+                            values=button.evaluate("""el=>{
+                                const s=getComputedStyle(el),r=el.getBoundingClientRect();
+                                return {color:s.color,backgroundColor:s.backgroundColor,backgroundImage:s.backgroundImage,
+                                    transition:s.transition,opacity:s.opacity,hover:el.matches(':hover'),
+                                    focus:el.matches(':focus'),active:el.matches(':active'),
+                                    rect:[r.x,r.y,r.width,r.height]};
+                            }""")
+                            values['label']=label
+                            readings.append(values)
+                            button.screenshot(path=str(visual_dir/f'{engine}-{width}-{label}.png'),animations='allow')
+                        sample_button('post-modal')
+                        page.mouse.move(1,1)
+                        button.evaluate("el=>el.blur()")
+                        page.wait_for_timeout(350)
+                        sample_button('rest')
+                        box=button.bounding_box()
+                        # Capture transition frames without waiting for CSS animations.
+                        page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
+                        for i in range(8):
+                            sample_button(f'hover-{i}')
+                            page.wait_for_timeout(15)
+                        page.mouse.move(1,1)
+                        for i in range(8):
+                            sample_button(f'leave-{i}')
+                            page.wait_for_timeout(15)
+                        button.focus()
+                        sample_button('focus')
+                        button.evaluate("el=>el.blur()")
+                        page.wait_for_timeout(350)
+                        (visual_dir/f'{engine}-{width}-button.json').write_text(json.dumps(readings,indent=2),encoding='utf-8')
+
                         assert len(composition)==5 and len(set(composition.values()))==5,composition
                         page.locator('[data-profile-tab-choice=customization]').click()
                         page.screenshot(path=str(out/f'{engine}-{width}-settings.png'),animations='disabled')

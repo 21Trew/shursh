@@ -12,7 +12,8 @@
       "fix/support-sber-20261201": false,
       "feat/support-admin-20261201": false,
       "feat/santa-progress-integrated-20261201": false,
-      "feat/santa-board-edit-20261201": false
+      "feat/santa-board-edit-20261201": false,
+      "diag/pr79-visual-652": false
     }
   },
   "framework": "flask",
