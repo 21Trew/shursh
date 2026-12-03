@@ -137,7 +137,7 @@ def update_verified_account(user_id,email,current_password,change):
     return True
 
 
-def reset_verified_password(access_token, password):
+def reset_verified_password(access_token, password, claim_session):
     """Only a recent, provider-verified OTP session may reset credentials.
 
     The fragment type is UI routing, not authorization. /user validates the
@@ -153,12 +153,15 @@ def reset_verified_password(access_token, password):
         uid = UUID(identity['id'])
         encoded = access_token.split('.')[1]
         claims = json.loads(base64.urlsafe_b64decode(encoded + '='*(-len(encoded)%4)))
+        session_id = UUID(claims['session_id'])
+        if session_id.int == 0:
+            raise ValueError()
         now = int(time.time())
-        if str(uid) != claims.get('sub') or not any(
-                isinstance(entry, dict) and entry.get('method') == 'otp' and
-                type(entry.get('timestamp')) is int and
-                now-600 <= entry['timestamp'] <= now+30
-                for entry in claims.get('amr', [])):
+        otp_times = [entry['timestamp'] for entry in claims.get('amr', [])
+                     if isinstance(entry, dict) and entry.get('method') == 'otp'
+                     and type(entry.get('timestamp')) is int
+                     and now-600 <= entry['timestamp'] <= now+30]
+        if str(uid) != claims.get('sub') or len(otp_times) != 1:
             raise ValueError()
     except (ValueError, TypeError, KeyError, AttributeError):
         raise ApiError(401, 'Ссылка восстановления истекла. Запроси новую') from None
@@ -167,6 +170,9 @@ def reset_verified_password(access_token, password):
     assert_staging_target(require_database=False)
     if not base.startswith('https://') or not key:
         raise RuntimeError('Supabase Auth is not configured')
+    # Claim the verified session before mutation. Concurrent resets and refreshed
+    # tokens for the same provider session cannot repeat the operation.
+    claim_session(session_id, otp_times[0])
     req = Request(f'{base}/auth/v1/user', method='PUT',
                   data=json.dumps({'password': password}).encode(),
                   headers={'apikey':key,'Authorization':f'Bearer {access_token}',
@@ -180,10 +186,23 @@ def reset_verified_password(access_token, password):
         if exc.code in (401,403):
             raise ApiError(401, 'Ссылка восстановления истекла. Запроси новую') from None
         if exc.code in (400,422):
-            raise ApiError(400, 'Не удалось установить пароль. Попробуй другой пароль') from None
+            raise ApiError(401, 'Не удалось установить пароль. Запроси новую ссылку') from None
         raise ApiError(503, 'Сервис входа временно недоступен') from None
     except (URLError, TimeoutError, ValueError):
         raise ApiError(503, 'Сервис входа временно недоступен') from None
     if not isinstance(updated, dict) or str(updated.get('id')) != str(uid):
         raise ApiError(503, 'Не удалось подтвердить смену пароля')
+    # Supabase may retain the recovery session when updating the password.
+    # Do not let a logout outage prevent the caller from revoking app sessions.
+    # The independent one-use claim already prevents repeat app resets.
+    logout = Request(f'{base}/auth/v1/logout?scope=global', method='POST',
+                     headers={'apikey':key,'Authorization':f'Bearer {access_token}'})
+    try:
+        with urlopen(logout, timeout=5):
+            pass
+    except (HTTPError, URLError, TimeoutError, ValueError):
+        # If already revoked, /user will reject it. Otherwise report only a
+        # generic warning in server logs; never include bearer or identity.
+        import logging
+        logging.getLogger(__name__).warning('Recovery provider logout not confirmed')
     return uid

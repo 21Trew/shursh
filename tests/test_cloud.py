@@ -4645,9 +4645,12 @@ def test_password_recovery_request_and_session_revocation(application,monkeypatc
         assert res.json=={'ok':True} and 'Set-Cookie' not in res.headers
     assert sent==[('recover',{'email':'owner@example.test'}),('recover',{'email':'unknown@example.test'})]
     changed=[]
-    def reset(token,password):
+    import time
+    otp_timestamp=int(time.time())
+    def reset(token,password,claim_session):
         if token!='valid.recovery.token':
             raise ApiError(401,'Ссылка истекла')
+        claim_session(UUID('33333333-3333-4333-8333-333333333333'),otp_timestamp)
         changed.append(password)
         return IDS['owner@example.test']
     monkeypatch.setattr(auth,'reset_verified_password',reset)
@@ -4656,6 +4659,7 @@ def test_password_recovery_request_and_session_revocation(application,monkeypatc
     assert not changed
     res=call(guest,'POST','/api/auth/reset-password',{'access_token':'valid.recovery.token','password':'Strong-Password-123'})
     assert res.json=={'ok':True} and 'Set-Cookie' not in res.headers
+    call(guest,'POST','/api/auth/reset-password',{'access_token':'valid.recovery.token','password':'Another-Password-123'},401)
     assert changed==['Strong-Password-123']
     assert call(existing,'GET','/api/me').json['user'] is None
     assert call(other,'GET','/api/me').json['user'] is not None
@@ -4672,17 +4676,67 @@ def test_recovery_requires_recent_verified_otp(monkeypatch):
     monkeypatch.setattr(auth,'assert_staging_target',lambda **kw:None)
     monkeypatch.setattr(auth,'verified_user',lambda token:{'id':uid,'email':'owner@example.test'})
     def token(method,offset=0):
-        claims={'sub':uid,'amr':[{'method':method,'timestamp':int(time.time())+offset}]}
+        claims={'sub':uid,'session_id':'33333333-3333-4333-8333-333333333333','amr':[{'method':method,'timestamp':int(time.time())+offset}]}
         return 'header.'+base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')+'.signature'
     requests=[]
     def upstream(req,timeout):
         requests.append(req)
         return io.BytesIO(json.dumps({'id':uid}).encode())
     monkeypatch.setattr(auth,'urlopen',upstream)
+    claims=[]
+    claim=lambda sid,ts:claims.append((sid,ts))
     for invalid in (token('password'),token('otp',-700),'bad.token.value'):
         with pytest.raises(ApiError):
-            auth.reset_verified_password(invalid,'Strong-Password-123')
-    assert not requests
-    assert auth.reset_verified_password(token('otp'),'Strong-Password-123')==IDS['owner@example.test']
-    assert len(requests)==1 and requests[0].method=='PUT'
+            auth.reset_verified_password(invalid,'Strong-Password-123',claim)
+    assert not requests and not claims
+    assert auth.reset_verified_password(token('otp'),'Strong-Password-123',claim)==IDS['owner@example.test']
+    assert len(claims)==1
+    assert len(requests)==2 and requests[0].method=='PUT'
     assert json.loads(requests[0].data)=={'password':'Strong-Password-123'}
+    assert requests[1].method=='POST' and requests[1].full_url.endswith('/logout?scope=global')
+
+
+@pytest.mark.browser
+def test_browser_password_recovery_mobile_flow(browser_http,monkeypatch):
+    from cloud import auth
+    from playwright.sync_api import sync_playwright,expect
+    sent=[]
+    changed=[]
+    monkeypatch.setattr(auth,'auth_request',lambda action,**data:sent.append((action,data)) or {})
+    def reset(token,password,claim_session):
+        assert token=='header.payload.signature'
+        changed.append(password)
+        return IDS['owner@example.test']
+    monkeypatch.setattr(auth,'reset_verified_password',reset)
+    with sync_playwright() as play:
+        browser=play.chromium.launch(headless=True,args=['--no-sandbox'])
+        try:
+            page=browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
+            page.goto(browser_http+'/')
+            page.locator('.site-header [data-open="login"]').click()
+            page.locator('#fld-email').fill('owner@example.test')
+            page.locator('[data-open="recover"]').click()
+            expect(page.locator('#fld-email')).to_have_value('owner@example.test')
+            expect(page.get_by_role('dialog')).to_have_count(1)
+            page.locator('.modal-fixed-footer button[type="submit"]').click()
+            expect(page.get_by_role('dialog')).to_contain_text('Проверь почту')
+            assert sent==[('recover',{'email':'owner@example.test'})]
+            page.close()
+            page=browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
+            page.goto(browser_http+'/#access_token=header.payload.signature&refresh_token=not-used&type=recovery')
+            expect(page.get_by_role('dialog')).to_contain_text('Новый пароль')
+            assert page.evaluate('location.hash')==''
+            assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('header.payload.signature'))")
+            assert page.evaluate("!Object.values(sessionStorage).some(v=>v.includes('header.payload.signature'))")
+            page.locator('#fld-password').fill('Strong-Password-123')
+            page.locator('#fld-confirm_password').fill('Different-Password-123')
+            page.locator('.modal-fixed-footer button[type="submit"]').click()
+            expect(page.locator('#auth-error-confirm_password')).to_be_visible()
+            assert not changed
+            page.locator('#fld-confirm_password').fill('Strong-Password-123')
+            page.locator('.modal-fixed-footer button[type="submit"]').click()
+            expect(page.get_by_role('dialog')).to_contain_text('С возвращением!')
+            assert changed==['Strong-Password-123']
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
+        finally:
+            browser.close()

@@ -2477,7 +2477,9 @@ function resetPasswordModal(token){
    await api('/api/auth/reset-password',{method:'POST',body:{access_token:token,password:payload.password}});
    token=null;
    if(!form.isConnected)return;
-   clearOwnerDataCache();broadcastSessionChange();
+   clearOwnerDataCache();currentUser=null;renderStarted=false;broadcastSessionChange();
+   await render();
+   if(!form.isConnected)return;
    loginModal();notice('Пароль изменён. Войди с новым паролем');
   },
   footer:'<button type="button" data-open="recover">Запросить новую ссылку</button>'});
@@ -3323,7 +3325,7 @@ async function startApplication(){
   modal({title:'Не получилось завершить подтверждение',
    subtitle:authReturnNotice||'Ссылка могла истечь или быть открыта повторно',
    content:'<p>Если почта уже подтверждена, попробуй войти с паролем. Если нет, запроси новое письмо</p>',
-   footer:'<button type="button" data-open="login">Войти</button> · <button type="button" data-open="resend">Новое письмо</button>'});
+   footer:'<button type="button" data-open="login">Войти</button> · <button type="button" data-open="resend">Новое письмо</button> · <button type="button" data-open="recover">Забыли пароль?</button>'});
  }else if(authReturnNotice)notice(authReturnNotice);
 }
 if(!isPreview){
