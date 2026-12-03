@@ -2447,6 +2447,44 @@ function resendConfirmationModal(email=''){
   footer:'Уже подтвердил адрес? <button type="button" data-open="login" data-email="'+attr(email)+'">Войти</button>'});
  setupAuthFormValidation(modalRoot.querySelector('#modal-form'),false);
 }
+function recoverPasswordModal(email=''){
+ if(isPreview)return;
+ modal({title:'Восстановление пароля',subtitle:'Укажи почту своего аккаунта',
+  content:field('Почта','email','you@example.com','text',email,true,'inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="200"')+authFormWarning(),
+  submitLabel:'Отправить письмо',onError:showAuthFormWarning,
+  onSubmit:async form=>{
+   clearAuthFormWarning(form);
+   const payload=readForm(form);
+   await api('/api/auth/recover',{method:'POST',body:{email:payload.email}});
+   if(!form.isConnected)return;
+   modal({title:'Проверь почту',content:'<p>Если аккаунт существует, на указанную почту придёт ссылка для восстановления. Проверь также папку «Спам».</p>',
+    footer:'<button type="button" data-open="login">Войти</button> · <button type="button" data-open="recover">Запросить снова</button>'});
+  },
+  footer:'<button type="button" data-open="login">Вернуться ко входу</button>'});
+ setupAuthFormValidation(modalRoot.querySelector('#modal-form'),false);
+}
+function resetPasswordModal(token){
+ modal({title:'Новый пароль',subtitle:'Придумай новый пароль для своего аккаунта',
+  content:passwordField(true)+confirmPasswordField()+authFormWarning(),
+  submitLabel:'Сохранить пароль',onError:(error,form)=>{
+   if(error.status===401){token=null;recoverPasswordModal();notice('Ссылка истекла. Запроси новую',true);}
+   else showAuthFormWarning(error,form);
+  },
+  onSubmit:async form=>{
+   clearAuthFormWarning(form);
+   const payload=readForm(form);
+   if(!token)throw new Error('Запроси новую ссылку восстановления');
+   await api('/api/auth/reset-password',{method:'POST',body:{access_token:token,password:payload.password}});
+   token=null;
+   if(!form.isConnected)return;
+   clearOwnerDataCache();currentUser=null;renderStarted=false;broadcastSessionChange();
+   await render();
+   if(!form.isConnected)return;
+   loginModal();notice('Пароль изменён. Войди с новым паролем');
+  },
+  footer:'<button type="button" data-open="recover">Запросить новую ссылку</button>'});
+ setupAuthFormValidation(modalRoot.querySelector('#modal-form'),true);
+}
 function authEmailIssue(value){
  const email=value.trim();
  if(!email)return 'Укажи почту';
@@ -2795,6 +2833,7 @@ function loginModal(mode='login',email=''){
   },
   footer:(register?'Уже есть аккаунт?':'Нет аккаунта?')+
    ' <button type="button" data-open="'+(register?'login':'register')+'">'+(register?'Войти':'Зарегистрироваться')+'</button>'+
+   (!register&&!isPreview?'<span> · </span><button type="button" data-open="recover">Забыли пароль?</button>':'')+
    (!register?'<span> · </span><button type="button" data-open="resend">Не пришло подтверждение?</button>':'')+
    (!register&&isDemo?'<p style="margin-top:12px"><button type="button" data-action="demo-login">Войти в демонстрационный аккаунт →</button></p>':'')
  });
@@ -3143,6 +3182,8 @@ function clearPendingGameClaim(){
 let authReturnNotice = null;
 let authReturnError = false;
 let confirmationToken = null;
+let recoveryToken = null;
+let recoveryReturn = false;
 const authFragment=new URLSearchParams(location.hash.slice(1));
 const nativeLoginQuery=new URLSearchParams(location.search);
 const nativeLoginResult=!isPreview?nativeLoginQuery.get('shursh_login'):null;
@@ -3154,8 +3195,10 @@ if(!isPreview && ['access_token','refresh_token','error','error_code','error_des
     .some(key=>authFragment.has(key))){
  confirmationToken=authFragment.get('access_token');
  const callbackType=authFragment.get('type');
+ recoveryReturn=callbackType==='recovery';
  authReturnError=authFragment.has('error')||authFragment.has('error_code')||authFragment.has('error_description')||!confirmationToken||
-  (callbackType!==null&&callbackType!=='signup'&&callbackType!=='email'&&callbackType!=='email_change');
+  (callbackType!==null&&callbackType!=='signup'&&callbackType!=='email'&&callbackType!=='email_change'&&callbackType!=='recovery');
+ if(recoveryReturn&&!authReturnError){recoveryToken=confirmationToken;confirmationToken=null;}
  if(authReturnError){
   confirmationToken=null;
   authReturnNotice='Ссылка подтверждения недействительна или истекла';
@@ -3232,7 +3275,7 @@ document.addEventListener('click',async ev=>{
   }catch(err){notice(err.message,true)}
   return;
  }
- const n=ev.target.closest('[data-nav]');if(n){if(n.tagName==='A'&&(ev.ctrlKey||ev.metaKey||ev.shiftKey||ev.altKey||ev.button!==0))return;ev.preventDefault();nav(n.dataset.nav);return;}const op=ev.target.closest('[data-open]');if(op){ev.preventDefault();const key=op.dataset.open;if(key==='login'||key==='register'||key==='resend'){const email=op.closest('.modal')?.querySelector('#fld-email')?.value||op.dataset.email||'';if(key==='resend')resendConfirmationModal(email);else loginModal(key,email);}if(key==='list')listModal();if(key==='wish')wishModal();if(key==='santa')santaModal();return;}const a=ev.target.closest('[data-action]');if(a){ev.preventDefault();await dispatch(a.dataset.action,a);}});
+ const n=ev.target.closest('[data-nav]');if(n){if(n.tagName==='A'&&(ev.ctrlKey||ev.metaKey||ev.shiftKey||ev.altKey||ev.button!==0))return;ev.preventDefault();nav(n.dataset.nav);return;}const op=ev.target.closest('[data-open]');if(op){ev.preventDefault();const key=op.dataset.open;if(key==='login'||key==='register'||key==='resend'||key==='recover'){const email=op.closest('.modal')?.querySelector('#fld-email')?.value||op.dataset.email||'';if(key==='recover')recoverPasswordModal(email);else if(key==='resend')resendConfirmationModal(email);else loginModal(key,email);}if(key==='list')listModal();if(key==='wish')wishModal();if(key==='santa')santaModal();return;}const a=ev.target.closest('[data-action]');if(a){ev.preventDefault();await dispatch(a.dataset.action,a);}});
 window.addEventListener('popstate',()=>{beginToastRoute();stopGameLifecycle();rememberOwnerTab();if(restoreOwnerTab(currentPath()))lastRenderToken++;else render();});window.addEventListener('hashchange',()=>{if(isPreview)render();});
 async function startApplication(){
  if(supportManaged)void refreshSupportConfig();
@@ -3257,6 +3300,12 @@ async function startApplication(){
   }finally{confirmationToken=null;}
  }
  await render();
+ if(recoveryReturn){
+  const token=recoveryToken;recoveryToken=null;
+  if(token)resetPasswordModal(token);
+  else {recoverPasswordModal();notice('Ссылка восстановления недействительна или истекла',true);}
+  return;
+ }
  if(nativeLoginResult==='ok'&&currentUser){
   broadcastSessionChange();
   if(pendingGameClaim){
@@ -3276,7 +3325,7 @@ async function startApplication(){
   modal({title:'Не получилось завершить подтверждение',
    subtitle:authReturnNotice||'Ссылка могла истечь или быть открыта повторно',
    content:'<p>Если почта уже подтверждена, попробуй войти с паролем. Если нет, запроси новое письмо</p>',
-   footer:'<button type="button" data-open="login">Войти</button> · <button type="button" data-open="resend">Новое письмо</button>'});
+   footer:'<button type="button" data-open="login">Войти</button> · <button type="button" data-open="resend">Новое письмо</button> · <button type="button" data-open="recover">Забыли пароль?</button>'});
  }else if(authReturnNotice)notice(authReturnNotice);
 }
 if(!isPreview){
