@@ -5554,7 +5554,7 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                     return src
                 check_preview(url,'initial-390',user_revealed=True)
                 form.locator('[name=enabled]').check(force=True)
-                form.locator('label.shursh-checkbox').filter(has=form.locator('[name=confirmed_public]')).locator('.shursh-checkbox-mark').click()
+                form.locator('label.shursh-checkbox:has(> input[name="confirmed_public"])').locator('.shursh-checkbox-mark').click()
                 expect(form.locator('[name=confirmed_public]')).to_be_checked()
                 form.locator('[name=current_password]').fill('valid-password')
                 form.locator('[type=submit]').click()
@@ -5655,7 +5655,7 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                     cols=form.locator('.admin-support-layout').evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")
                     assert cols==(2 if width>600 else 1)
                     page.screenshot(path=str(out/f'{engine}-editor-{width}.png'),animations='disabled')
-                form.locator('label.shursh-checkbox').filter(has=form.locator('[name=confirmed_public]')).locator('.shursh-checkbox-mark').click()
+                form.locator('label.shursh-checkbox:has(> input[name="confirmed_public"])').locator('.shursh-checkbox-mark').click()
                 expect(form.locator('[name=confirmed_public]')).to_be_checked()
                 form.locator('[name=current_password]').fill('valid-password')
                 form.locator('[type=submit]').click()
@@ -5683,10 +5683,10 @@ def test_managed_support_admin_preview_save_and_disable(browser_https,applicatio
                 expect(form.locator('[name=copy_button]')).to_have_value('Перевести')
                 expect(form.locator('[name=copy_qr_hint]')).to_have_value('Или выбери кнопку')
                 expect(form.locator('[name=enabled]')).to_be_checked()
-                enabled_label=form.locator('label.shursh-checkbox').filter(has=form.locator('[name=enabled]'))
+                enabled_label=form.locator('label.shursh-checkbox:has(> input[name="enabled"])')
                 enabled_label.locator('.shursh-checkbox-mark').click()
                 expect(form.locator('[name=enabled]')).not_to_be_checked()
-                confirmed_label=form.locator('label.shursh-checkbox').filter(has=form.locator('[name=confirmed_public]'))
+                confirmed_label=form.locator('label.shursh-checkbox:has(> input[name="confirmed_public"])')
                 confirmed_label.locator('.shursh-checkbox-mark').click()
                 expect(form.locator('[name=confirmed_public]')).to_be_checked()
                 page.screenshot(path=str(out/f'{engine}-disable-checkbox.png'),animations='disabled')
@@ -6152,7 +6152,7 @@ def test_transient_owner_401_preserves_session_and_revocation_clears_it(browser_
             page=context.new_page()
             page.goto(browser_https+'/')
             browser_login(page,'other@example.test')
-            page.wait_for_function("ownerWarmupReady")
+            page.wait_for_function("()=>ownerWarmupReady",timeout=15000)
             result=page.evaluate("""async()=>{
                 const native=window.fetch,epoch=ownerSessionEpoch,id=currentUser.id;
                 let checks=0;
@@ -6187,7 +6187,7 @@ def test_transient_owner_401_preserves_session_and_revocation_clears_it(browser_
             assert other.evaluate('currentUser===null && ownerDataCache.size===0')
             # Revocation without BroadcastChannel still clears the owner on a 401.
             browser_login(page,'other@example.test')
-            page.wait_for_function("ownerWarmupReady")
+            page.wait_for_function("()=>ownerWarmupReady",timeout=15000)
             page.evaluate("""async()=>{
                 const reply=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
                 if(!reply.ok)throw Error('logout failed');
@@ -6212,11 +6212,11 @@ def test_session_reconnect_without_broadcast_channel(browser_https,engine):
             page=context.new_page()
             page.goto(browser_https+'/')
             browser_login(page,'other@example.test')
-            page.wait_for_function("ownerWarmupReady")
+            page.wait_for_function("()=>ownerWarmupReady",timeout=15000)
             assert page.evaluate("sessionChannel===null")
             # Verify PWA/BFCache reconnect hook preserves a valid session.
             page.evaluate("window.dispatchEvent(new Event('online'))")
-            page.wait_for_function("ownerSessionCheck===null")
+            page.wait_for_function("()=>ownerSessionCheck===null",timeout=15000)
             assert page.evaluate("currentUser!==null")
             # Revoke the actual server session without client-side state changes.
             page.evaluate("""async()=>{
@@ -6250,17 +6250,25 @@ def test_auth_footer_and_global_notice_geometry(browser_https,engine):
                     page.evaluate("notice('Проверка уведомления',true)")
                     expect(page.locator('#toast-root>.toast')).to_be_visible()
                     expect(page.locator('.modal-toast-rail .toast')).to_have_count(0)
-                    geometry=page.evaluate("""()=>{
-                        const box=s=>document.querySelector(s).getBoundingClientRect(),
-                            a=box('#toast-root'),b=box('.modal');
-                        return {outside:a.bottom<=b.top+1||a.left>=b.right-1||a.right<=b.left+1,
-                            top:a.top>=0,overflow:document.documentElement.scrollWidth-innerWidth,
-                            email:document.querySelector('#fld-email').value};
-                    }""")
-                    assert geometry['outside'] and geometry['top'] and geometry['overflow']<=2,geometry
-                    assert geometry['email']=='other@example.test'
+                    expect(page.locator('#toast-root')).to_have_attribute('data-auth-toast','')
+                    expect(page.locator('.modal-backdrop')).to_have_attribute('data-auth-toast','')
+                    def geometry():
+                        return page.evaluate("""()=>{
+                            const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height}},
+                                a=box('#toast-root'),b=box('.modal'),backdrop=document.querySelector('.modal-backdrop');
+                            return {outside:a.bottom<=b.top+1||a.left>=b.right-1||a.right<=b.left+1,
+                                top:a.top>=0,overflow:document.documentElement.scrollWidth-innerWidth,
+                                email:document.querySelector('#fld-email').value,toast:a,dialog:b,
+                                padding:getComputedStyle(backdrop).padding,viewport:[innerWidth,innerHeight]};
+                        }""")
+                    # Capture the actual failing state too, not only passing geometry.
+                    g=geometry()
                     page.screenshot(path=str(out/f'{engine}-{width}x{height}-login-toast.png'),animations='disabled')
+                    assert g['outside'] and g['top'] and g['overflow']<=2,(engine,width,height,g)
+                    assert g['email']=='other@example.test'
                     page.evaluate("clearNotice()")
+                    assert page.locator('.modal-backdrop').get_attribute('data-auth-toast') is None
+                    assert page.locator('#toast-root').get_attribute('data-auth-toast') is None
                     page.screenshot(path=str(out/f'{engine}-{width}x{height}-login.png'),animations='disabled')
                     page.locator('.auth-footer-help [data-open="recover"]').click()
                     expect(page.locator('.modal')).to_have_attribute('data-auth-screen','recover')
@@ -6268,7 +6276,12 @@ def test_auth_footer_and_global_notice_geometry(browser_https,engine):
                     page.evaluate("notice('Проверка восстановления')")
                     expect(page.locator('#toast-root>.toast')).to_be_visible()
                     expect(page.locator('.modal-toast-rail .toast')).to_have_count(0)
+                    g=geometry()
                     page.screenshot(path=str(out/f'{engine}-{width}x{height}-recovery-toast.png'),animations='disabled')
+                    assert g['outside'] and g['top'] and g['overflow']<=2,(engine,width,height,g)
+                    page.locator('.modal-close').click()
+                    expect(page.locator('.modal')).to_have_count(0)
+                    assert page.locator('#toast-root').get_attribute('data-auth-toast') is None
                 finally:
                     page.close()
         finally:

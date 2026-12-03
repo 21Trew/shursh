@@ -678,6 +678,12 @@ function toastRail(dialog=modalRoot.querySelector('.modal')){
 }
 function parkPageToast(){
  if(pageToastRoot.parentElement!==document.body)document.body.append(pageToastRoot);
+ // Explicit state avoids relying on cross-tree :has() invalidation in WebKit.
+ // Both the global notice and the backdrop share a reserved screen lane.
+ const backdrop=modalRoot.querySelector('.modal-backdrop');
+ const active=!!(pageToastRoot.firstElementChild&&backdrop?.querySelector('.modal[data-auth-screen]'));
+ pageToastRoot.toggleAttribute('data-auth-toast',active);
+ backdrop?.toggleAttribute('data-auth-toast',active);
 }
 function placePageToast(){parkPageToast();}
 function clearNotice(){
@@ -706,10 +712,11 @@ function syncModalToastGeometry(dialog=modalRoot.querySelector('.modal')){
 }
 function syncToastPlacement(){
  syncModalToastGeometry();
- if(modalRoot.querySelector('.modal[data-auth-screen]'))return;
+ if(modalRoot.querySelector('.modal[data-auth-screen]')){parkPageToast();return;}
  const rail=toastRail();
- if(!rail||modalExit)return;
- if(pageToastRoot.firstElementChild){rail.replaceChildren(pageToastRoot.firstElementChild);parkPageToast();}
+ if(!rail||modalExit){parkPageToast();return;}
+ if(pageToastRoot.firstElementChild)rail.replaceChildren(pageToastRoot.firstElementChild);
+ parkPageToast();
 }
 function notice(message,error=false){
  beginToastRoute();
@@ -733,7 +740,7 @@ function finishModalExit(){
  if(!modalExit)return;
  const exit=modalExit;modalExit=null;
  for(const a of exit.animations)a.cancel();
- if(exit.backdrop.isConnected){const supportDialog=exit.backdrop.querySelector('.support-modal');restorePageToast();exit.backdrop.remove();restoreSupportFocus(supportDialog);}
+ if(exit.backdrop.isConnected){const supportDialog=exit.backdrop.querySelector('.support-modal');restorePageToast();exit.backdrop.remove();parkPageToast();restoreSupportFocus(supportDialog);}
  if(!modalRoot.firstElementChild)document.body.style.overflow='';
 }
 function animateModalEntrance(backdrop,dialog){
@@ -940,7 +947,7 @@ function closeModal({immediate=false}={}){
  for(const input of modalRoot.querySelectorAll('input'))suggestionObservers.get(input)?.disconnect();
  modalContentObserver?.disconnect();modalContentObserver=null;closeCalendar();closeUiSelect();
  if(wasNotifications){const bell=app.querySelector('.header-bell');if(bell){setAttrIfChanged(bell,'aria-expanded','false');bell.focus({preventScroll:true});}}
- if(immediate||motionReduced()||!dialog?.animate){restorePageToast();backdrop.remove();document.body.style.overflow='';restoreSupportFocus(dialog);return;}
+ if(immediate||motionReduced()||!dialog?.animate){restorePageToast();backdrop.remove();parkPageToast();document.body.style.overflow='';restoreSupportFocus(dialog);return;}
  // Do not leave controls or credentials interactive during a closing transition.
  backdrop.inert=true;backdrop.setAttribute('aria-hidden','true');
  dialog.style.setProperty('--auth-dialog-height',height+'px');dialog.classList.add('auth-height-motion');

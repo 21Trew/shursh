@@ -2070,28 +2070,31 @@ html[data-christmas] body:has(.modal-backdrop) #app .santa-hero-landscape::befor
 .modal[data-auth-screen] .auth-footer-help{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;column-gap:16px;row-gap:2px;margin-top:3px}
 .modal[data-auth-screen] .auth-footer-help button{min-height:32px;font-size:12px;line-height:1.35;color:#705a85;font-weight:650;text-decoration:none}
 .modal[data-auth-screen] .auth-footer-help button:hover{text-decoration:underline}
-html:root body:has(#modal-root .modal[data-auth-screen]) #toast-root:not(:empty){
- top:max(16px,env(safe-area-inset-top));bottom:auto!important;left:auto!important;
- right:max(16px,env(safe-area-inset-right));max-width:calc(100vw - 32px);width:max-content;
+/* An explicit screen lane, outside the authentication dialog at every width.
+   The backdrop remains full-screen and intercepts all underlying input. */
+html #toast-root[data-auth-toast]:not(:empty){
+ position:fixed;top:max(16px,env(safe-area-inset-top))!important;
+ bottom:auto!important;left:auto!important;right:max(16px,env(safe-area-inset-right))!important;
+ width:max-content!important;max-width:calc(100vw - max(16px,env(safe-area-inset-left)) - max(16px,env(safe-area-inset-right)))!important;
 }
-html:root body:has(#modal-root .modal[data-auth-screen]) #toast-root>.toast{
- max-height:min(84px,22dvh);animation:none;transform:none;
+html #toast-root[data-auth-toast]>.toast{
+ box-sizing:border-box;max-width:100%!important;max-height:min(84px,22dvh)!important;
+ overflow:hidden;animation:none;transform:none;
+}
+#modal-root .modal-backdrop[data-auth-toast]{
+ --auth-toast-lane:calc(max(16px,env(safe-area-inset-top)) + min(84px,22dvh) + 8px);
+ --auth-toast-edge:clamp(14px,3vw,28px);
+ box-sizing:border-box;display:grid!important;
+ grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+ padding:var(--auth-toast-lane) var(--auth-toast-edge) var(--auth-toast-edge)!important;
+ align-items:center!important;justify-items:center;justify-content:normal!important;
+}
+#modal-root .modal-backdrop[data-auth-toast]>.modal[data-auth-screen]{
+ margin:0!important;min-height:0!important;
+ max-height:calc(100dvh - var(--auth-toast-lane) - var(--auth-toast-edge))!important;
 }
 @media(max-width:760px){
- html:root body:has(#modal-root .modal[data-auth-screen]):has(#toast-root:not(:empty)) #modal-root .modal[data-auth-screen]{
-  max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - min(84px,22dvh) - 8px)!important;
- }
+ #modal-root .modal-backdrop[data-auth-toast]{--auth-toast-edge:0px;align-items:end!important}
  .modal[data-auth-screen] .auth-footer-help{column-gap:12px}
  .modal[data-auth-screen] .auth-footer-help button{min-height:36px}
-}
-
-/* The global auth toast owns a separate lane on tablet and short desktop
-   viewports too; no text or dialog controls sit behind that lane. */
-@media(min-width:761px){
- html:root body:has(#toast-root:not(:empty)) #modal-root .modal-backdrop:has(>.modal[data-auth-screen]){
-  padding-top:calc(max(16px,env(safe-area-inset-top)) + min(84px,22dvh) + 8px);
- }
- html:root body:has(#toast-root:not(:empty)) #modal-root .modal[data-auth-screen]{
-  max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - min(84px,22dvh) - 28px)!important;
- }
 }
