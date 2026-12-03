@@ -412,9 +412,43 @@ function initialSantaProgress(participants){
  const total=Array.isArray(participants)?participants.length:0;
  return {progress:{total,joined:null,wishes:null,revealed:null,sent:null,received:null},my_progress:null};
 }
+const santaProgressLayouts=Object.freeze([['grid','Карточки','По умолчанию'],['list','Список','Компактный вертикальный вид']]);
+const santaProgressLayoutMemory=new Map();
+function santaProgressLayoutKey(state){
+ const viewer=state?.memberView?state.memberId:state?.currentUserId;
+ if(viewer==null||viewer===''||state?.event?.id==null)return null;
+ return 'shursh:santa-progress-layout:v1:'+JSON.stringify([String(state.event.id),state.memberView?'participant':'account',String(viewer)]);
+}
+function validSantaProgressLayout(value){return santaProgressLayouts.some(([key])=>key===value)}
+function readSantaProgressLayout(state){
+ const key=santaProgressLayoutKey(state);if(!key)return 'grid';
+ try{const value=localStorage.getItem(key);if(value!==null)return validSantaProgressLayout(value)?value:'grid'}catch{}
+ return santaProgressLayoutMemory.get(key)||'grid';
+}
+function saveSantaProgressLayout(state,value){
+ if(!validSantaProgressLayout(value))return false;
+ const key=santaProgressLayoutKey(state);if(!key)return false;
+ santaProgressLayoutMemory.set(key,value);
+ try{localStorage.setItem(key,value)}catch{}
+ return true;
+}
+function santaProgressSettings(){
+ const state=activeGameContext;if(!state||!santaProgressLayoutKey(state))return;
+ const selected=readSantaProgressLayout(state);
+ modal({title:'Настройки отображения',subtitle:'Выбери, как показывать прогресс этой игры. Настройка действует только для тебя в этом браузере.',
+ content:'<fieldset class="santa-layout-choices"><legend>Вид прогресса</legend>'+santaProgressLayouts.map(([key,label,description])=>
+  '<label class="santa-layout-choice"><input type="radio" name="progress_layout" value="'+key+'"'+(key===selected?' checked':'')+'><span class="santa-layout-mini mini-'+key+'" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="santa-layout-choice-text"><strong>'+label+'</strong><small>'+description+'</small></span></label>').join('')+'</fieldset>',
+ onSubmit:form=>{
+  if(activeGameContext!==state||state.progressDisposed)return;
+  const value=form.elements.progress_layout.value;
+  if(!saveSantaProgressLayout(state,value))throw new Error('Не удалось сохранить вид прогресса');
+  const root=document.querySelector('[data-santa-progress]');
+  if(root?.isConnected)root.dataset.layout=value;
+ }});
+}
 function santaProgressInner(value){
  const p=value.progress;
- return `<div class="sp-mascot"><img alt="" aria-hidden="true" width="1254" height="1254" src="${landingArtPrefix}santa-progress.webp" decoding="async"></div><div class="sp-summary"><h2 id="santa-progress-title">Прогресс игры</h2><ol class="sp-steps">${santaProgressSteps.map(([key,label,color,icon])=>{
+ return `<div class="sp-summary"><h2 id="santa-progress-title">Прогресс игры</h2><ol class="sp-steps">${santaProgressSteps.filter(([key])=>key!=='joined').map(([key,label,color,icon])=>{
   const roster=key==='joined',count=roster?p.total:p[key],known=count!==null,determinate=!roster&&known&&p.total>0,done=determinate&&count===p.total;
   const percent=determinate?Math.round(count/p.total*100):null;
   const aria=determinate?`role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${count}"`:`role="img" aria-label="${label} — ${known?'нет участников':'нет данных'}"`;
@@ -435,7 +469,7 @@ function santaProgressMarkup(state){
  const v=state.progressSnapshot;
  if(!v)return '';
  const m=v.my_progress,show=!!m&&state.event.status!=='open';
- return `<section class="postcard santa-progress" data-santa-progress data-render-key="santa-progress" aria-labelledby="santa-progress-title">${santaProgressInner(v)}</section><div class="santa-my-progress" data-santa-progress-controls data-render-key="santa-progress-controls" aria-label="Мои отметки подарков" role="group"${show?'':' hidden'}>${santaProgressControls(state)}</div>`;
+ return `<section class="postcard santa-progress" data-layout="${readSantaProgressLayout(state)}" data-santa-progress data-render-key="santa-progress" aria-labelledby="santa-progress-title">${santaProgressInner(v)}</section><div class="santa-my-progress" data-santa-progress-controls data-render-key="santa-progress-controls" aria-label="Мои отметки подарков" role="group"${show?'':' hidden'}>${santaProgressControls(state)}</div>`;
 }
 function patchSantaProgressControls(state){
  const root=document.querySelector('[data-santa-progress-controls]');
