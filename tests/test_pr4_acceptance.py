@@ -5718,10 +5718,21 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                 page.goto(browser_https+f'/santa/{eid}')
                 card=page.locator('[data-santa-progress]')
                 expect(card).to_be_visible()
-                expect(card.locator('.sp-steps>li')).to_have_count(5)
+                expect(card.locator('.sp-steps>li')).to_have_count(4)
                 expect(card.locator('[data-render-key="progress-wishes"] strong')).to_have_text('Указали предпочтения')
-                assert card.locator('[data-render-key="progress-joined"] .sp-count').inner_text()=='3'
-                expect(card.locator('[data-render-key="progress-joined"] .sp-track')).to_have_count(0)
+                expect(card).to_have_attribute('data-layout','grid')
+                expect(card.locator('img,.sp-mascot,[data-render-key="progress-joined"]')).to_have_count(0)
+                assert all(x.endswith('/3') for x in card.locator('.sp-count').all_inner_texts())
+                def choose_layout(value):
+                    page.locator('.santa-game-menu summary').click()
+                    page.locator('[data-action="santa-progress-settings"]').click()
+                    dialog=page.get_by_role('dialog',name='Настройки отображения')
+                    expect(dialog).to_be_visible()
+                    dialog.locator(f'input[name=progress_layout][value={value}]').check()
+                    dialog.get_by_role('button',name='Сохранить').click()
+                    expect(card).to_have_attribute('data-layout',value)
+                    expect(dialog).to_have_count(0)
+                choose_layout('list')
                 expect(card.locator('.sp-track')).to_have_count(4)
                 sent=page.locator('[data-santa-progress-action="sent"]')
                 received=page.locator('[data-santa-progress-action="received"]')
@@ -5734,7 +5745,8 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                 page.evaluate("""()=>{
                   window.__progressRefs={main:document.querySelector('#page-view>main'),
                     card:document.querySelector('[data-santa-progress]'),
-                    img:document.querySelector('[data-santa-progress] img'),
+                    heroImg:document.querySelector('.santa-hero-art img'),
+                    step:document.querySelector('[data-render-key="progress-wishes"]'),
                     roster:document.querySelector('[data-santa-roster]'),
                     controls:document.querySelector('[data-santa-progress-controls]'),
                     sent:document.querySelector('[data-santa-progress-action=sent]'),
@@ -5768,7 +5780,8 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                 assert sum(m=='GET' and p==base+'/roster' for m,p in requests)>poll_count
                 assert page.evaluate("""()=>{const r=window.__progressRefs;
                   return r.main===document.querySelector('#page-view>main')&&r.card===document.querySelector('[data-santa-progress]')&&
-                    r.img===document.querySelector('[data-santa-progress] img')&&r.roster===document.querySelector('[data-santa-roster]')&&
+                    r.heroImg===document.querySelector('.santa-hero-art img')&&r.step===document.querySelector('[data-render-key="progress-wishes"]')&&
+                    r.roster===document.querySelector('[data-santa-roster]')&&document.querySelector('[data-santa-progress]').dataset.layout==='list'&&
                     r.controls===document.querySelector('[data-santa-progress-controls]')&&r.sent===document.querySelector('[data-santa-progress-action=sent]')&&
                     r.chat===document.querySelector('#game-chat-input')&&document.activeElement===r.chat;
                 }""")
@@ -5784,79 +5797,97 @@ def test_santa_game_progress_real_app_polling_and_themes(browser_https,applicati
                         expect(page.locator('html')).to_have_attribute('data-christmas','')
                     else:
                         assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
-                    for width,height in ((320,568),(390,844),(650,844),(651,844),(768,1024),(1024,900),(1440,900)):
-                        page.set_viewport_size({'width':width,'height':height})
-                        page.evaluate("""async()=>{
-                          await document.fonts.ready;
-                          await document.querySelector('[data-santa-progress] img').decode();
-                          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-                        }""")
-                        data=card.evaluate("""el=>{
-                          const image=el.querySelector('img'),mascot=el.querySelector('.sp-mascot'),summary=el.querySelector('.sp-summary');
-                          const b=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}};
-                          const a=b(mascot),c=b(summary),box=b(el);
-                          const overlap=Math.min(a.right,c.right)-Math.max(a.x,c.x)>.5&&Math.min(a.bottom,c.bottom)-Math.max(a.y,c.y)>.5;
-                          const rows=[...el.querySelectorAll('.sp-step-content')].map(e=>({clipped:e.scrollWidth>e.clientWidth+1,box:b(e)}));
-                          const timeline=[...el.querySelectorAll('.sp-steps > .sp-step')];
-                          const lane=timeline.map(b);
-                          const columns=new Set(lane.map(r=>Math.round(r.x))).size;
-                          const ordered=lane.every((r,i)=>i===0||lane[i-1].bottom<=r.y+.5);
-                          const unpadded=timeline.every(e=>{
-                            const s=getComputedStyle(e);
-                            return s.padding==='0px'&&s.minHeight==='0px'&&
-                              ['Top','Right','Bottom','Left'].every(side=>parseFloat(s['border'+side+'Width'])===0)&&
-                              s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.backgroundImage==='none';
-                          });
-                          const isolated=timeline.length===5&&
-                            !el.querySelector('.steps,.step,.mascot,.summary,.step-content,.step-icon,.step-head,.step-sub,.track,.percent,.count,.done,.unknown');
-                          const wordPolicy=timeline.every(step=>{
-                            const s=getComputedStyle(step.querySelector('strong'));
-                            return s.overflowWrap==='normal'&&s.wordBreak==='normal'&&s.hyphens==='none';
-                          });
-                          const brokenWords=[];
-                          for(const step of timeline){
-                            const text=step.querySelector('strong').firstChild;
-                            for(const match of text.textContent.matchAll(/\S+/g)){
-                              const range=document.createRange();range.setStart(text,match.index);range.setEnd(text,match.index+match[0].length);
-                              if(new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size>1)brokenWords.push(match[0]);
-                            }
-                          }
-                          return {width:innerWidth,height:innerHeight,card:box,mascot:a,summary:c,overlap,columns,ordered,unpadded,isolated,wordPolicy,brokenWords,
-                            imageWidth:image.naturalWidth,imageHeight:image.naturalHeight,rows,
-                            overflow:document.documentElement.scrollWidth-innerWidth,
-                            controls:[...document.querySelectorAll('[data-santa-progress-action]')].map(b)};
-                        }""")
-                        assert data['imageWidth']==1254 and data['imageHeight']==1254,data
-                        assert not data['overlap'] and data['overflow']<=2,data
-                        assert data['columns']==1 and data['ordered'] and data['unpadded'] and data['isolated'] and data['wordPolicy'] and not data['brokenWords'],data
-                        assert len(data['rows'])==5 and not any(r['clipped'] for r in data['rows']),data
-                        assert all(r['h']>=44 for r in data['controls']),data
-                        card.screenshot(path=str(out/f'{engine}-{theme}-{width}.png'),animations='disabled')
-                        if width==320:
-                            # The card is taller than the viewport. An element screenshot may
-                            # scroll its top under the fixed header; verify real scroll access.
-                            reachability={}
-                            for name,selector in (('mascot','.sp-mascot'),('last-step','.sp-step:last-child .sp-step-content')):
-                                target=card.locator(selector)
-                                probe=target.evaluate("""async el=>{
-                                  const header=document.querySelector('.site-header');
-                                  const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-                                  for(let i=0;i<5;i++){
-                                    const y=el.getBoundingClientRect().top+scrollY-header.getBoundingClientRect().bottom-12;
-                                    window.scrollTo({top:Math.max(0,y),behavior:'instant'});
-                                    await settle();
-                                  }
-                                  const r=el.getBoundingClientRect(),h=header.getBoundingClientRect();
-                                  const hit=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
-                                  return {headerBottom:h.bottom,top:r.top,bottom:r.bottom,
-                                    headerFixed:['fixed','sticky'].includes(getComputedStyle(header).position)&&Math.abs(h.top)<=1&&h.bottom>0,
-                                    reachable:r.top>=h.bottom-1&&r.bottom<=innerHeight+1&&el.contains(hit)};
-                                }""")
-                                assert probe['headerFixed'] and probe['reachable'],(engine,theme,name,probe)
-                                reachability[name]=probe
-                                page.screenshot(path=str(out/f'{engine}-{theme}-{width}-header-{name}.png'),animations='disabled')
-                            data['headerReachability']=reachability
-                        records.append({'theme':theme,**data})
+                    for layout in ('grid','list'):
+                        choose_layout(layout)
+                        for width,height in ((320,568),(390,844),(650,844),(651,844),(768,1024),(900,900),(901,900),(1024,900),(1440,900)):
+                            page.set_viewport_size({'width':width,'height':height})
+                            page.evaluate("""async()=>{
+                              await document.fonts.ready;
+                              await document.querySelector('.santa-hero-art img').decode();
+                              await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                            }""")
+                            data=card.evaluate("""el=>{
+                              const b=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}};
+                              const steps=[...el.querySelectorAll('.sp-steps > .sp-step')],lane=steps.map(b),box=b(el);
+                              const intersects=(a,c)=>Math.min(a.right,c.right)-Math.max(a.x,c.x)>1&&Math.min(a.bottom,c.bottom)-Math.max(a.y,c.y)>1;
+                              const overlap=lane.some((a,i)=>lane.some((c,j)=>i!==j&&intersects(a,c)));
+                              const columns=new Set(lane.map(r=>Math.round(r.x))).size;
+                              const brokenWords=[],leafOverlaps=[],clipped=[];
+                              for(const step of steps){
+                                const text=step.querySelector('strong').firstChild;
+                                for(const match of text.textContent.matchAll(/\S+/g)){
+                                  const range=document.createRange();range.setStart(text,match.index);range.setEnd(text,match.index+match[0].length);
+                                  if(new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size>1)brokenWords.push(match[0]);
+                                }
+                                const leaves=[...step.querySelectorAll('.sp-step-icon,strong,.sp-count,.sp-track,.sp-percent')].map(b);
+                                if(leaves.some((r,i)=>leaves.some((s,j)=>i!==j&&intersects(r,s))))leafOverlaps.push(step.dataset.renderKey);
+                                const bounds=b(step);
+                                if(step.scrollWidth>step.clientWidth+1||leaves.some(r=>r.x<bounds.x-1||r.right>bounds.right+1||r.bottom>bounds.bottom+1))clipped.push(step.dataset.renderKey);
+                              }
+                              const isolated=steps.length===4&&!el.querySelector('img,.sp-mascot,.steps,.step,.mascot,.summary,.step-content,.step-icon,.step-head,.step-sub,.track,.percent,.count,.done,.unknown');
+                              const wordPolicy=steps.every(step=>{const s=getComputedStyle(step.querySelector('strong'));return s.overflowWrap==='normal'&&s.wordBreak==='normal'&&s.hyphens==='none'});
+                              return {width:innerWidth,height:innerHeight,card:box,overlap,columns,isolated,wordPolicy,brokenWords,leafOverlaps,clipped,
+                                overflow:document.documentElement.scrollWidth-innerWidth,rows:lane,
+                                controls:[...document.querySelectorAll('[data-santa-progress-action]')].map(b)};
+                            }""")
+                            assert not data['overlap'] and data['overflow']<=2,data
+                            assert data['columns']==(1 if layout=='list' else 2 if width<=900 else 4),data
+                            assert data['isolated'] and data['wordPolicy'] and not data['brokenWords'],data
+                            assert len(data['rows'])==4 and not data['clipped'] and not data['leafOverlaps'],data
+                            if layout=='grid' and width<=650:
+                                a,b,c,d=data['rows']
+                                assert abs(a['y']-b['y'])<=1 and abs(c['y']-d['y'])<=1,data
+                                assert abs(a['x']-c['x'])<=1 and abs(b['x']-d['x'])<=1,data
+                                assert a['right']<=b['x']+1 and a['bottom']<=c['y']+1,data
+                                assert max(r['h'] for r in data['rows'])-min(r['h'] for r in data['rows'])<=1,data
+                            assert all(r['h']>=44 for r in data['controls']),data
+                            card.screenshot(path=str(out/f'{engine}-{theme}-{layout}-{width}.png'),animations='disabled')
+                            if width==320:
+                                reachability={}
+                                for name,selector in (('first-step','.sp-step:first-child'),('last-step','.sp-step:last-child')):
+                                    target=card.locator(selector)
+                                    probe=target.evaluate("""async el=>{
+                                      const header=document.querySelector('.site-header');
+                                      const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                                      for(let i=0;i<5;i++){
+                                        const y=el.getBoundingClientRect().top+scrollY-header.getBoundingClientRect().bottom-12;
+                                        window.scrollTo({top:Math.max(0,y),behavior:'instant'});await settle();
+                                      }
+                                      const r=el.getBoundingClientRect(),h=header.getBoundingClientRect();
+                                      const hit=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
+                                      return {headerBottom:h.bottom,top:r.top,bottom:r.bottom,
+                                        headerFixed:['fixed','sticky'].includes(getComputedStyle(header).position)&&Math.abs(h.top)<=1&&h.bottom>0,
+                                        reachable:r.top>=h.bottom-1&&r.bottom<=innerHeight+1&&el.contains(hit)};
+                                    }""")
+                                    assert probe['headerFixed'] and probe['reachable'],(engine,theme,layout,name,probe)
+                                    reachability[name]=probe
+                                    page.screenshot(path=str(out/f'{engine}-{theme}-{layout}-{width}-header-{name}.png'),animations='disabled')
+                                data['headerReachability']=reachability
+                            records.append({'theme':theme,'layout':layout,**data})
+                assert page.evaluate("""()=>{
+                  const s=activeGameContext;
+                  return readSantaProgressLayout(s)==='list'&&
+                    readSantaProgressLayout({...s,event:{...s.event,id:'different-game'}})==='grid'&&
+                    readSantaProgressLayout({...s,currentUserId:'different-account'})==='grid'&&
+                    readSantaProgressLayout({...s,memberView:true,memberId:999999})==='grid'&&
+                    !saveSantaProgressLayout(s,'invalid');
+                }""")
+                page.set_viewport_size({'width':390,'height':844})
+                def mobile_columns(expected):
+                    assert card.evaluate("""el=>new Set([...el.querySelectorAll('.sp-steps > .sp-step')].map(e=>Math.round(e.getBoundingClientRect().x))).size""")==expected
+                page.reload()
+                expect(card).to_have_attribute('data-layout','list')
+                expect(card.locator('.sp-steps>li')).to_have_count(4)
+                mobile_columns(1)
+                choose_layout('grid')
+                mobile_columns(2)
+                page.reload()
+                expect(card).to_have_attribute('data-layout','grid')
+                mobile_columns(2)
+                choose_layout('list')
+                mobile_columns(1)
+                choose_layout('grid')
+                mobile_columns(2)
                 assert not errors,errors
                 assert sum(m=='PATCH' and p==base+'/progress' for m,p in requests)==patch_count+2
             finally:
@@ -5955,7 +5986,12 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
             page.keyboard.press('Escape')
             expect(menu).not_to_have_attribute('open','')
         else:
-            expect(menu).to_have_count(0)
+            expect(menu).to_have_count(1)
+            menu.locator('summary').click()
+            expect(menu.locator('[data-action="santa-progress-settings"]')).to_be_visible()
+            expect(menu.locator('[data-action="delete-santa"],[data-action="finish-santa"],[data-action="edit-santa-identity"]')).to_have_count(0)
+            page.keyboard.press('Escape')
+            expect(menu).not_to_have_attribute('open','')
         records.append({'role':role,'phase':phase,'width':width,**geometry})
     try:
         with sync_playwright() as play:
@@ -5985,8 +6021,9 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
                         page.goto(browser_https+route)
                         card=page.locator('[data-santa-progress]')
                         expect(card).to_be_visible()
-                        expect(card.locator('[data-render-key="progress-joined"] .sp-count')).to_have_text('3')
-                        expect(card.locator('[data-render-key="progress-joined"] .sp-track')).to_have_count(0)
+                        expect(card.locator('img,.sp-mascot,[data-render-key="progress-joined"]')).to_have_count(0)
+                        expect(card).to_have_attribute('data-layout','grid')
+                        assert all(x.endswith('/3') for x in card.locator('.sp-count').all_inner_texts())
                         if role=='member':
                             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
                         expect(card.locator('[data-render-key="progress-wishes"] .sp-count')).to_have_text('1/3',timeout=30000)
@@ -6004,6 +6041,23 @@ def test_santa_fixed_layout_and_all_viewers(browser_https,application,engine):
                         page.reload()
                         expect(grid).to_be_visible()
                         check_structure(page,grid,role,'open')
+                        page.locator('.santa-game-menu summary').click()
+                        page.locator('[data-action="santa-progress-settings"]').click()
+                        settings=page.get_by_role('dialog',name='Настройки отображения')
+                        expect(settings).to_be_visible()
+                        settings.locator('input[name=progress_layout][value=list]').check()
+                        settings.get_by_role('button',name='Сохранить').click()
+                        expect(card).to_have_attribute('data-layout','list')
+                        expect(settings).to_have_count(0)
+                        page.reload()
+                        expect(card).to_have_attribute('data-layout','list')
+                        page.locator('.santa-game-menu summary').click()
+                        page.locator('[data-action="santa-progress-settings"]').click()
+                        expect(settings).to_be_visible()
+                        settings.locator('input[name=progress_layout][value=grid]').check()
+                        settings.get_by_role('button',name='Сохранить').click()
+                        expect(card).to_have_attribute('data-layout','grid')
+                        expect(settings).to_have_count(0)
                         chat=page.locator('#game-chat-input')
                         chat.fill('Несохранённый черновик')
                         page.evaluate("window.__boardRefs=[document.querySelector('[data-santa-progress]'),document.querySelector('#game-chat-input'),document.querySelector('[data-santa-roster]')]")
