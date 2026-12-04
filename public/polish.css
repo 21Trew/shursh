@@ -2223,3 +2223,16 @@ html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .page-hero .
 html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .admin-section-back .text-link{color:#fff5df}
 html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .admin-section-back .text-link:hover{color:#edc77a}
 html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .admin-section-back .text-link:focus-visible{outline-color:#edc77a}
+
+/* Winter shell actions are on evergreen, not cream paper. */
+html[data-christmas] .footer .pwa-install{color:#fff5df;text-decoration-color:#edc77a}
+html[data-christmas] .footer .pwa-install:is(:hover,:focus-visible){background:#fff5df;color:#233b2c;text-decoration-color:#8f2433}
+html[data-christmas] .footer .pwa-install:focus-visible{outline-color:#edc77a}
+/* Keep the directory's horizontal scroll inside its own scrollport.
+   Positioned table descendants must not contribute to page overflow. */
+@media(max-width:760px){
+ .admin-page .page-hero>div{min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .admin-page .admin-users-panel{position:relative;max-width:100%;min-width:0}
+ .admin-page [data-admin-users-content]{min-width:0;max-width:100%}
+ .admin-page .admin-users-table-scroll{position:relative;width:100%;min-width:0;max-width:100%;contain:inline-size;overflow-x:auto}
+}

@@ -4801,6 +4801,7 @@ def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,o
             routes=(('/admin','Центр управления'),('/admin/users','Пользователи'),
                     ('/admin/feedback','Обращения пользователей'),('/admin/audit','Журнал событий'),
                     ('/admin/support','Поддержка проекта'))
+            failures=[]
             for width,height in ((320,568),(390,844),(1440,900)):
                 page.set_viewport_size({'width':width,'height':height})
                 for route,title in routes:
@@ -4810,8 +4811,8 @@ def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,o
                     stem=f"{engine}-{width}-admin-{route.rsplit('/',1)[-1]}"
                     page.evaluate('()=>document.fonts.ready')
                     page.screenshot(path=str(out/f'{stem}.png'),full_page=True,animations='disabled',timeout=15000)
-                    rows=audit_seasonal_contrast(page,out,stem,'main')
-                    required=page.locator('main .page-hero :is(h1,h2,p,.section-label),main .admin-section-back .text-link')
+                    rows=audit_seasonal_contrast(page,out,stem,'body')
+                    required=page.locator('main .page-hero :is(h1,h2,p,.section-label),main .admin-section-back .text-link,footer .pwa-install:visible')
                     assert required.count()>=2,(route,width)
                     pairs=required.evaluate_all("""els=>{
                         const lum=c=>c.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
@@ -4834,7 +4835,32 @@ def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,o
                     # appear in the report, not merely in a screenshot.
                     assert any(row['tag']=='H1' and row['label']==title for row in rows),(route,width)
                     assert not [row for row in rows if row['status']=='fail' and ('Все разделы' in row['label'] or row['tag']=='H1')],(route,width,rows)
-                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),(route,width)
+                    geometry=page.evaluate("""()=>{
+                        const vw=innerWidth,root=document.documentElement;
+                        const outside=[];
+                        for(const el of document.querySelectorAll('body *')){
+                            const r=el.getBoundingClientRect();
+                            if(!r.width||!r.height||r.right<=vw+2&&r.left>=-2)continue;
+                            let clipped=false;
+                            for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement){
+                                const s=getComputedStyle(p),b=p.getBoundingClientRect();
+                                if(/hidden|clip|auto|scroll/.test(s.overflowX)&&b.left>=-2&&b.right<=vw+2){clipped=true;break;}
+                            }
+                            if(!clipped)outside.push({tag:el.tagName,cls:el.className.toString().slice(0,160),
+                                text:el.textContent.trim().slice(0,60),left:r.left,right:r.right,width:r.width,
+                                position:getComputedStyle(el).position,overflow:getComputedStyle(el).overflowX});
+                        }
+                        const table=document.querySelector('.admin-users-table-scroll');
+                        return {width:vw,scrollWidth:root.scrollWidth,bodyWidth:document.body.scrollWidth,
+                            outside:outside.slice(0,60),table:table?{client:table.clientWidth,scroll:table.scrollWidth,overflow:getComputedStyle(table).overflowX}:null};
+                    }""")
+                    (out/f'{stem}-geometry.json').write_text(json.dumps(geometry,ensure_ascii=False,indent=2),encoding='utf-8')
+                    if geometry['scrollWidth']>width+2:
+                        failures.append({'route':route,'width':width,'geometry':geometry})
+                    if route=='/admin/users' and width<761:
+                        assert geometry['table'] and geometry['table']['scroll']>geometry['table']['client'] and geometry['table']['overflow']=='auto',geometry
+                        scroller=page.locator('.admin-users-table-scroll')
+                        assert scroller.evaluate("el=>{el.scrollLeft=el.scrollWidth;const ok=el.scrollLeft>0;el.scrollLeft=0;return ok;}"),geometry
                 page.evaluate("nav('/admin/users')")
                 expect(page.locator('main h1')).to_have_text('Пользователи')
                 theme=page.locator('[data-user-theme]').first
@@ -4846,6 +4872,9 @@ def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,o
                 audit_seasonal_contrast(page,out,stem,'#modal-root .modal')
                 page.keyboard.press('Escape')
                 expect(page.locator('.modal')).to_have_count(0)
+            # Finish collecting every admin page before failing the existing
+            # strict no-overflow condition. No failing layout is accepted.
+            assert not failures,failures
     finally:
         if ctx is not None:ctx.close()
         state=call(owner,'GET',path).json['theme']

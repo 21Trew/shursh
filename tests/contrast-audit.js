@@ -37,7 +37,8 @@
         if(s.backgroundImage==='none')return {colors};
         if(s.backgroundBlendMode.split(',').some(x=>x.trim()!=='normal'))return {reason:'background-blend'};
         for(const layer of layers(s.backgroundImage).reverse()){
-            if(!/^(?:repeating-)?(?:linear|radial|conic)-gradient\(/.test(layer))return {reason:'image'};
+            if(layer==='none')continue;
+            if(!/^(?:repeating-)?(?:linear|radial|conic)-gradient\(/.test(layer))return {reason:'image',detail:layer.slice(0,200)};
             const stops=(layer.match(/rgba?\([^)]*\)|\btransparent\b/g)||[]).map(color);
             if(stops.length<2||stops.some(c=>!c))return {reason:'unparsed-gradient'};
             // Test endpoints plus intermediate stops; report as a conservative
@@ -89,7 +90,7 @@
         const large=parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.667&&parseInt(s.fontWeight)>=700);
         const minimum=large?3:4.5;
         result.push({label,tag:el.tagName,cls:el.className.toString().slice(0,150),color:s.color,background:bg.colors?.[0]??null,
-            ratio,minimum,method:bg.gradient?'gradient-bound':'solid',reason:bg.reason??null,marker:bg.marker??null,
+            ratio,minimum,method:bg.gradient?'gradient-bound':'solid',reason:bg.reason??null,detail:bg.detail??null,marker:bg.marker??null,
             status:el.disabled?'disabled':ratio===null?'review':ratio>=minimum?'pass':'fail'});
     }
     return result;
