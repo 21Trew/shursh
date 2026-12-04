@@ -4765,6 +4765,125 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
         raise
 
 
+def audit_seasonal_contrast(page,out,stem,root='body'):
+    """Archive real computed foreground/background bounds and explicit review gaps."""
+    script=Path(__file__).with_name('contrast-audit.js').read_text(encoding='utf-8')
+    rows=page.evaluate(script,root)
+    assert rows,(stem,root)
+    (out/f'{stem}-contrast-audit.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding='utf-8')
+    return rows
+
+
+def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,out):
+    """Use a real authenticated admin with server-selected winter theme."""
+    from test_cloud import call
+    path=f'/api/admin/users/{owner_id}/themes'
+    original=call(owner,'GET',path).json['theme']
+    ctx=None
+    try:
+        if 'winter' not in original['available']:
+            active=call(owner,'PATCH',path,{'theme':'winter','enabled':True,'revision':original['revision']}).json['theme']
+        elif original['active']!='winter':
+            active=call(owner,'PATCH','/api/profile/theme',{'theme':'winter','revision':original['revision']}).json['theme']
+        else:
+            active=original
+        assert active['active']=='winter'
+        with monkeypatch.context() as settings:
+            settings.setenv('SHURSH_SUPPORT_MANAGED','1')
+            ctx=browser.new_context(ignore_https_errors=True,viewport={'width':1440,'height':900},
+                                    service_workers='block',reduced_motion='reduce')
+            page=ctx.new_page()
+            page.goto(browser_https+'/')
+            browser_login(page)
+            expect(page.locator('html')).to_have_attribute('data-christmas','')
+            cookie=page.locator('.cookie-notice button')
+            if cookie.is_visible():cookie.click()
+            routes=(('/admin','Центр управления'),('/admin/users','Пользователи'),
+                    ('/admin/feedback','Обращения пользователей'),('/admin/audit','Журнал событий'),
+                    ('/admin/support','Поддержка проекта'))
+            failures=[]
+            for width,height in ((320,568),(390,844),(1440,900)):
+                page.set_viewport_size({'width':width,'height':height})
+                for route,title in routes:
+                    page.evaluate('route=>nav(route)',route)
+                    expect(page.locator('main h1')).to_have_text(title)
+                    expect(page.locator('html')).to_have_attribute('data-christmas','')
+                    stem=f"{engine}-{width}-admin-{route.rsplit('/',1)[-1]}"
+                    page.evaluate('()=>document.fonts.ready')
+                    page.screenshot(path=str(out/f'{stem}.png'),full_page=True,animations='disabled',timeout=15000)
+                    rows=audit_seasonal_contrast(page,out,stem,'body')
+                    required=page.locator('main .page-hero :is(h1,h2,p,.section-label),main .admin-section-back .text-link,footer .pwa-install:visible')
+                    assert required.count()>=2,(route,width)
+                    pairs=required.evaluate_all("""els=>{
+                        const lum=c=>c.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+                        const colors=getComputedStyle(document.body).backgroundImage.match(/rgba?\\([^)]*\\)/g)||[];
+                        const bases=colors.filter(c=>!c.startsWith('rgba(')).concat(getComputedStyle(document.body).backgroundColor);
+                        return els.map(el=>{
+                            const s=getComputedStyle(el),hero=el.closest('.page-hero'),a=lum(s.color);
+                            return {label:el.textContent.trim(),color:s.color,
+                                heroImage:hero?getComputedStyle(hero).backgroundImage:null,
+                                heroColor:hero?getComputedStyle(hero).backgroundColor:null,
+                                bodyColors:bases,ratio:Math.min(...bases.map(c=>{const b=lum(c);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);})),
+                                minimum:parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.667&&parseInt(s.fontWeight)>=700)?3:4.5};
+                        });
+                    }""")
+                    (out/f'{stem}-required-contrast.json').write_text(json.dumps(pairs,ensure_ascii=False,indent=2),encoding='utf-8')
+                    for pair in pairs:
+                        assert pair['heroImage'] in (None,'none') and pair['heroColor'] in (None,'rgba(0, 0, 0, 0)'),(route,width,pair)
+                        assert pair['ratio']>=pair['minimum'],(route,width,pair)
+                    # Explicitly require the previously missing elements to
+                    # appear in the report, not merely in a screenshot.
+                    assert any(row['tag']=='H1' and row['label']==title for row in rows),(route,width)
+                    assert not [row for row in rows if row['status']=='fail' and ('Все разделы' in row['label'] or row['tag']=='H1')],(route,width,rows)
+                    geometry=page.evaluate("""()=>{
+                        const vw=innerWidth,root=document.documentElement;
+                        const outside=[];
+                        for(const el of document.querySelectorAll('body *')){
+                            const r=el.getBoundingClientRect();
+                            if(!r.width||!r.height||r.right<=vw+2&&r.left>=-2)continue;
+                            let clipped=false;
+                            for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement){
+                                const s=getComputedStyle(p),b=p.getBoundingClientRect();
+                                if(/hidden|clip|auto|scroll/.test(s.overflowX)&&b.left>=-2&&b.right<=vw+2){clipped=true;break;}
+                            }
+                            if(!clipped)outside.push({tag:el.tagName,cls:el.className.toString().slice(0,160),
+                                text:el.textContent.trim().slice(0,60),left:r.left,right:r.right,width:r.width,
+                                position:getComputedStyle(el).position,overflow:getComputedStyle(el).overflowX});
+                        }
+                        const table=document.querySelector('.admin-users-table-scroll');
+                        return {width:vw,scrollWidth:root.scrollWidth,bodyWidth:document.body.scrollWidth,
+                            outside:outside.slice(0,60),table:table?{client:table.clientWidth,scroll:table.scrollWidth,overflow:getComputedStyle(table).overflowX}:null};
+                    }""")
+                    (out/f'{stem}-geometry.json').write_text(json.dumps(geometry,ensure_ascii=False,indent=2),encoding='utf-8')
+                    if geometry['scrollWidth']>width+2:
+                        failures.append({'route':route,'width':width,'geometry':geometry})
+                    if route=='/admin/users' and width<761:
+                        assert geometry['table'] and geometry['table']['scroll']>geometry['table']['client'] and geometry['table']['overflow']=='auto',geometry
+                        scroller=page.locator('.admin-users-table-scroll')
+                        assert scroller.evaluate("el=>{el.scrollLeft=el.scrollWidth;const ok=el.scrollLeft>0;el.scrollLeft=0;return ok;}"),geometry
+                page.evaluate("nav('/admin/users')")
+                expect(page.locator('main h1')).to_have_text('Пользователи')
+                theme=page.locator('[data-user-theme]').first
+                expect(theme).to_be_visible()
+                theme.click()
+                expect(page.locator('.modal')).to_be_visible()
+                stem=f'{engine}-{width}-admin-theme-modal'
+                page.locator('.modal').screenshot(path=str(out/f'{stem}.png'),animations='disabled')
+                audit_seasonal_contrast(page,out,stem,'#modal-root .modal')
+                page.keyboard.press('Escape')
+                expect(page.locator('.modal')).to_have_count(0)
+            # Finish collecting every admin page before failing the existing
+            # strict no-overflow condition. No failing layout is accepted.
+            assert not failures,failures
+    finally:
+        if ctx is not None:ctx.close()
+        state=call(owner,'GET',path).json['theme']
+        if 'winter' not in original['available'] and 'winter' in state['available']:
+            call(owner,'PATCH',path,{'theme':'winter','enabled':False,'revision':state['revision']})
+        elif original['active']!=state['active']:
+            call(owner,'PATCH','/api/profile/theme',{'theme':original['active'],'revision':state['revision']})
+
+
 def run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,diagnostic_variant=None):
     """Server-owned access, account preference and the seasonal rendering hooks."""
     from test_cloud import login,call,IDS
@@ -4814,6 +4933,10 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
         with sync_playwright() as play:
             browser=getattr(play,engine).launch(headless=True)
             try:
+                if not diagnostic_variant:
+                    reset_disposable_viewport_quota()
+                    audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,out)
+                    reset_disposable_viewport_quota()
                 admin_ctx=browser.new_context(ignore_https_errors=True,viewport={'width':1440,'height':900},service_workers='block',reduced_motion='reduce')
                 manager=admin_ctx.new_page()
                 manager.goto(browser_https+'/')
@@ -4951,32 +5074,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                     assert art.evaluate("el=>getComputedStyle(el).backgroundImage==='none'")
                             page.evaluate("scrollTo({top:0,behavior:'instant'})")
                             page.screenshot(path=str(out/f'{engine}-{width}-{name}.png'),animations='disabled',timeout=15000)
-                            # Record actual computed colors of visible text and interactive controls.
-                            # Only opaque solid backgrounds with no intervening gradient/image are
-                            # eligible for numeric assertions; other surfaces require screenshot review.
-                            audit=page.evaluate("""()=>{
-                                const rgb=v=>{const m=v.match(/^rgba?\\(([^)]+)\\)$/);return m?m[1].split(',').map(Number):null;};
-                                const lum=c=>c.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
-                                const items=[];
-                                for(const el of document.querySelectorAll('h1,h2,h3,p,label,button,a,input,textarea,select,.note,.section-label')){
-                                    const r=el.getBoundingClientRect(),s=getComputedStyle(el);
-                                    if(!r.width||!r.height||s.visibility!=='visible'||s.display==='none'||el.disabled||el.closest('[aria-hidden=true]'))continue;
-                                    const label=(el.innerText||el.value||el.placeholder||el.getAttribute('aria-label')||'').trim().slice(0,100);
-                                    if(!label)continue;
-                                    const fg=rgb(s.color);let bg=null,complex=false;
-                                    for(let n=el;n;n=n.parentElement){
-                                        const q=getComputedStyle(n),c=rgb(q.backgroundColor);
-                                        if(q.backgroundImage!=='none'||Number(q.opacity)!==1){complex=true;break;}
-                                        if(c&&(c.length===3||c[3]===1)){bg=c;break;}
-                                        if(c&&c.length===4&&c[3]>0){complex=true;break;}
-                                    }
-                                    const ratio=fg&&bg&&!complex?(Math.max(lum(fg),lum(bg))+.05)/(Math.min(lum(fg),lum(bg))+.05):null;
-                                    const large=parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.667&&parseInt(s.fontWeight)>=700);
-                                    items.push({label,tag:el.tagName,cls:el.className.toString().slice(0,150),color:s.color,background:bg,ratio,minimum:large?3:4.5,complex});
-                                }
-                                return items;
-                            }""")
-                            (out/f'{engine}-{width}-{name}-contrast-audit.json').write_text(json.dumps(audit,ensure_ascii=False,indent=2),encoding='utf-8')
+                            audit_seasonal_contrast(page,out,f'{engine}-{width}-{name}')
                             if name in ('wishlists','wishlist-detail','santas'):
                                 selectors={'wishlists':'.wishlist-view-tabs button,.wishlist-filters button',
                                            'wishlist-detail':'.detail-actions .note,.detail-actions .btn-soft:not(:disabled)',
@@ -5089,10 +5187,22 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         page.evaluate("nav('/profile')")
                         expect(page.locator('.profile-main-card .profile-emoji')).to_be_visible()
                         check_hat(page.locator('.profile-main-card .profile-emoji'),enabled=False)
-                        page.locator('[data-profile-tab-choice=customization]').click()
-                        panel=page.locator('[data-theme-settings]')
-                        expect(panel).to_be_visible()
-                        expect(page.locator('#profile-pane-profile')).to_be_hidden()
+                        page.evaluate("/* Diagnostic only; no application state or event propagation changes. */\n() => {\n  window.__ci661ProfileTrace?.stop();\n  const rows = [], limit = 160;\n  const selector = '[data-profile-tab-choice],#profile-pane-profile,#profile-pane-customization,[data-theme-settings]';\n  let originalRoot = document.querySelector('#page-view > main[data-profile-view]');\n  let originalButton = originalRoot?.querySelector('[data-profile-tab-choice=customization]');\n  const describe = el => {\n    if (!(el instanceof Element)) return null;\n    return {tag: el.tagName, id: el.id || null, cls: typeof el.className === 'string' ? el.className.slice(0,100) : null,\n      tab: el.getAttribute('data-profile-tab-choice'), connected: el.isConnected};\n  };\n  const describeState = el => {\n    if (!el) return null;\n    const r=el.getBoundingClientRect(), s=getComputedStyle(el);\n    return {...describe(el), hidden:el.hidden, hiddenAncestor:describe(el.closest('[hidden]')),\n      display:s.display, visibility:s.visibility, pointerEvents:s.pointerEvents,\n      rect:[r.x,r.y,r.width,r.height].map(v=>Math.round(v*10)/10), selected:el.getAttribute('aria-selected')};\n  };\n  const snapshot = () => {\n    const root=document.querySelector('#page-view > main[data-profile-view]');\n    const tab=root?.querySelector('[data-profile-tab-choice=customization]');\n    const theme=typeof currentUser!=='undefined'?currentUser?.theme:null;\n    return {profileRoute:location.pathname==='/profile', sameRoot:root===originalRoot,\n      sameButton:tab===originalButton, originalButtonConnected:!!originalButton?.isConnected,\n      activeTab:typeof profileCustomizationTab==='undefined'?null:profileCustomizationTab,\n      renderToken:typeof lastRenderToken==='undefined'?null:lastRenderToken,\n      sessionEpoch:typeof ownerSessionEpoch==='undefined'?null:ownerSessionEpoch,\n      renderedTab:typeof renderedOwnerTab==='undefined'?null:renderedOwnerTab,\n      theme:theme?{winterGranted:theme.available?.includes('winter')===true,active:theme.active,revision:theme.revision}:null,\n      christmas:document.documentElement.hasAttribute('data-christmas'),\n      tab:describeState(tab), pane:describeState(root?.querySelector('#profile-pane-customization')),\n      themePanel:describeState(root?.querySelector('[data-theme-settings]')),\n      profilePane:describeState(root?.querySelector('#profile-pane-profile'))};\n  };\n  const push=(kind,detail={})=>{ if(rows.length===limit) rows.shift();rows.push({kind,t:Math.round(performance.now()),...detail}); };\n  const events=['pointerdown','pointerup','pointercancel','mousedown','mouseup','click','keydown'];\n  const listener=phase=>e=>{\n    const target=e.target instanceof Element?e.target:null;\n    const point=typeof e.clientX==='number' ? [e.clientX,e.clientY]:null;\n    const hit=point?document.elementFromPoint(...point):null;\n    push('event',{phase,type:e.type,target:describe(target),tab:describe(target?.closest('[data-profile-tab-choice]')),\n      hit:describe(hit),trusted:e.isTrusted,defaultPrevented:e.defaultPrevented,\n      ...(point?{point}:{}),state:snapshot()});\n  };\n  const capture=listener('capture'),bubble=listener('bubble');\n  for(const name of events){document.addEventListener(name,capture,true);document.addEventListener(name,bubble,false);}\n  const observer=new MutationObserver(records=>{\n    const relevant=records.filter(r=>{\n      const target=r.target instanceof Element?r.target:r.target.parentElement;\n      if(r.type==='attributes')return target?.matches(selector)||target===document.documentElement;\n      return [...r.addedNodes,...r.removedNodes].some(n=>n instanceof Element&&(n.matches(selector)||n.querySelector(selector)));\n    });\n    if(relevant.length)push('mutation',{records:relevant.slice(0,15).map(r=>({type:r.type,attribute:r.attributeName,target:describe(r.target),old:r.type==='attributes'?r.oldValue:null})),state:snapshot()});\n  });\n  observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeOldValue:true,attributeFilter:['hidden','aria-selected','data-christmas']});\n  let requests=null;\n  try {\n    requests=new PerformanceObserver(list=>{for(const r of list.getEntries()){\n      const u=new URL(r.name,location.href);\n      if(u.origin===location.origin&&['/api/profile/me','/api/me','/api/notifications'].includes(u.pathname))\n        push('api',{path:u.pathname,start:Math.round(r.startTime),duration:Math.round(r.duration),state:snapshot()});\n    }});\n    requests.observe({entryTypes:['resource']});\n  } catch(_) { requests=null; }\n  window.__ci661ProfileTrace={snapshot,rows,stop(){observer.disconnect();requests?.disconnect();for(const name of events){document.removeEventListener(name,capture,true);document.removeEventListener(name,bubble,false);}}};\n  push('before',{state:snapshot()});\n}\n")
+                        try:
+                            page.locator('[data-profile-tab-choice=customization]').click()
+                            panel=page.locator('[data-theme-settings]')
+                            expect(panel).to_be_visible()
+                            expect(page.locator('#profile-pane-profile')).to_be_hidden()
+                        finally:
+                            try:
+                                trace=page.evaluate("()=>({final:window.__ci661ProfileTrace.snapshot(),events:window.__ci661ProfileTrace.rows})")
+                                (out/f'{engine}-{width}-profile-tab-trace.json').write_text(json.dumps(trace,ensure_ascii=False,indent=2),encoding='utf-8')
+                                page.screenshot(path=str(out/f'{engine}-{width}-profile-tab-trace.png'),animations='disabled',timeout=15000)
+                            except Exception as diagnostic_error:
+                                print("CI661 trace unavailable:",type(diagnostic_error).__name__,flush=True)
+                            finally:
+                                try:page.evaluate("()=>window.__ci661ProfileTrace?.stop()")
+                                except Exception:pass
                         enable=page.locator('[data-hat-enable]')
                         expect(enable).to_have_attribute('aria-pressed','false')
                         enable.click()
@@ -5446,6 +5556,22 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                     VALUES(?,?,?,?,?,?)""",tuple(old_friend[k] for k in ('user_low','user_high','requested_by','status','created_at','updated_at')))
             con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+    if not diagnostic_variant:
+        # A generated report with measurable failures is not a successful
+        # contrast check. Preserve all artifacts before the final assertion.
+        files=sorted(out.glob(f'{engine}-*-contrast-audit.json'))
+        assert len(files)==45,(engine,len(files))
+        failures=[]
+        reviews=[]
+        for file in files:
+            for row in json.loads(file.read_text(encoding='utf-8')):
+                if row['status']=='fail':failures.append({'file':file.name,**row})
+                if row['status']=='review':reviews.append({'file':file.name,**row})
+        (out/f'{engine}-contrast-summary.json').write_text(json.dumps({
+            'reports':len(files),'failures':failures,'requires_visual_review':reviews
+        },ensure_ascii=False,indent=2),encoding='utf-8')
+        assert not failures,failures
+
 
 
 @pytest.mark.browser

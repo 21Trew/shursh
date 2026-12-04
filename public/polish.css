@@ -2202,3 +2202,57 @@ html[data-christmas] #app .detail-actions .btn-soft:hover{background:#f7e7c7;col
 html[data-christmas] #app .detail-actions .chip{color:#233b2c}
 html[data-christmas] #app .site-header .header-avatar{color:#233b2c}
 html[data-christmas] #app .container.page > .btn-ghost{color:#fff5df}
+
+/* Admin headings deliberately sit on the evergreen page rather than the
+   cream content panels. Override the public social-page hero palette as a
+   complete pair, including its text tokens, after all seasonal rules. */
+html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .page-hero{
+ --winter-heading-ink:#fff5df;--winter-heading-muted:#f1e7cc;--winter-heading-label:#edc77a;
+ --ink:#fff5df;--muted:#f1e7cc;
+ background:transparent;color:var(--winter-heading-ink);border-color:transparent;box-shadow:none
+}
+html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .page-hero :is(h1,h2){
+ color:var(--winter-heading-ink);text-shadow:none
+}
+html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .page-hero :is(p,.note){
+ color:var(--winter-heading-muted)
+}
+html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .page-hero .section-label{
+ color:var(--winter-heading-label)
+}
+html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .admin-section-back .text-link{color:#fff5df}
+html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .admin-section-back .text-link:hover{color:#edc77a}
+html[data-christmas] #app main:is(.admin-page,.admin-feedback-page) .admin-section-back .text-link:focus-visible{outline-color:#edc77a}
+
+/* Winter shell actions are on evergreen, not cream paper. */
+html[data-christmas] .footer .pwa-install{color:#fff5df;text-decoration-color:#edc77a}
+html[data-christmas] .footer .pwa-install:is(:hover,:focus-visible){background:#fff5df;color:#233b2c;text-decoration-color:#8f2433}
+html[data-christmas] .footer .pwa-install:focus-visible{outline-color:#edc77a}
+/* Keep the directory's horizontal scroll inside its own scrollport.
+   Positioned table descendants must not contribute to page overflow. */
+@media(max-width:760px){
+ .admin-page .page-hero>div{min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .admin-page .admin-users-panel{position:relative;max-width:100%;min-width:0}
+ .admin-page [data-admin-users-content]{min-width:0;max-width:100%}
+ .admin-page .admin-users-table-scroll{position:relative;width:100%;min-width:0;max-width:100%;contain:inline-size;overflow-x:auto}
+}
+
+/* Paper dialogs and the evergreen landing sections require different inks.
+   Keep the selectors on the actual painted surfaces, not on all descendants. */
+html[data-christmas] #modal-root .modal .modal-subtitle{color:#4c5844}
+html[data-christmas] #app .section-intro .section-label,
+html[data-christmas] #app .santa-copy .section-label{color:#edc77a}
+html[data-christmas] #app .section-intro>p,
+html[data-christmas] #app .santa-copy>p{color:#f1e7cc}
+html[data-christmas] #app .mock-copy small{color:#4c5844}
+
+/* Winter non-text contrast: the visible checkbox boundary and focus ring
+   use the existing muted evergreen ink. Preserve text, fills and geometry. */
+html[data-christmas] #app .shursh-checkbox .shursh-checkbox-mark,
+html[data-christmas] #modal-root .shursh-checkbox .shursh-checkbox-mark {
+  border-color:#4c5844;
+}
+html[data-christmas] #app .shursh-checkbox input:focus-visible+.shursh-checkbox-mark,
+html[data-christmas] #modal-root .shursh-checkbox input:focus-visible+.shursh-checkbox-mark {
+  outline-color:#4c5844;
+}
