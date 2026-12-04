@@ -4765,6 +4765,96 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
         raise
 
 
+def audit_seasonal_contrast(page,out,stem,root='body'):
+    """Archive real computed foreground/background bounds and explicit review gaps."""
+    script=Path(__file__).with_name('contrast-audit.js').read_text(encoding='utf-8')
+    rows=page.evaluate(script,root)
+    assert rows,(stem,root)
+    (out/f'{stem}-contrast-audit.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding='utf-8')
+    return rows
+
+
+def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,out):
+    """Use a real authenticated admin with server-selected winter theme."""
+    from test_cloud import call
+    path=f'/api/admin/users/{owner_id}/themes'
+    original=call(owner,'GET',path).json['theme']
+    ctx=None
+    try:
+        if 'winter' not in original['available']:
+            active=call(owner,'PATCH',path,{'theme':'winter','enabled':True,'revision':original['revision']}).json['theme']
+        elif original['active']!='winter':
+            active=call(owner,'PATCH','/api/profile/theme',{'theme':'winter','revision':original['revision']}).json['theme']
+        else:
+            active=original
+        assert active['active']=='winter'
+        with monkeypatch.context() as settings:
+            settings.setenv('SHURSH_SUPPORT_MANAGED','1')
+            ctx=browser.new_context(ignore_https_errors=True,viewport={'width':1440,'height':900},
+                                    service_workers='block',reduced_motion='reduce')
+            page=ctx.new_page()
+            page.goto(browser_https+'/')
+            browser_login(page)
+            expect(page.locator('html')).to_have_attribute('data-christmas','')
+            cookie=page.locator('.cookie-notice button')
+            if cookie.is_visible():cookie.click()
+            routes=(('/admin','Центр управления'),('/admin/users','Пользователи'),
+                    ('/admin/feedback','Обращения пользователей'),('/admin/audit','Журнал событий'),
+                    ('/admin/support','Поддержка проекта'))
+            for width,height in ((320,568),(390,844),(1440,900)):
+                page.set_viewport_size({'width':width,'height':height})
+                for route,title in routes:
+                    page.evaluate('route=>nav(route)',route)
+                    expect(page.locator('main h1')).to_have_text(title)
+                    expect(page.locator('html')).to_have_attribute('data-christmas','')
+                    stem=f"{engine}-{width}-admin-{route.rsplit('/',1)[-1]}"
+                    page.evaluate('()=>document.fonts.ready')
+                    page.screenshot(path=str(out/f'{stem}.png'),full_page=True,animations='disabled',timeout=15000)
+                    rows=audit_seasonal_contrast(page,out,stem,'main')
+                    required=page.locator('main .page-hero :is(h1,h2,p,.section-label),main .admin-section-back .text-link')
+                    assert required.count()>=2,(route,width)
+                    pairs=required.evaluate_all("""els=>{
+                        const lum=c=>c.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+                        const colors=getComputedStyle(document.body).backgroundImage.match(/rgba?\\([^)]*\\)/g)||[];
+                        const bases=colors.filter(c=>!c.startsWith('rgba(')).concat(getComputedStyle(document.body).backgroundColor);
+                        return els.map(el=>{
+                            const s=getComputedStyle(el),hero=el.closest('.page-hero'),a=lum(s.color);
+                            return {label:el.textContent.trim(),color:s.color,
+                                heroImage:hero?getComputedStyle(hero).backgroundImage:null,
+                                heroColor:hero?getComputedStyle(hero).backgroundColor:null,
+                                bodyColors:bases,ratio:Math.min(...bases.map(c=>{const b=lum(c);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);})),
+                                minimum:parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.667&&parseInt(s.fontWeight)>=700)?3:4.5};
+                        });
+                    }""")
+                    (out/f'{stem}-required-contrast.json').write_text(json.dumps(pairs,ensure_ascii=False,indent=2),encoding='utf-8')
+                    for pair in pairs:
+                        assert pair['heroImage'] in (None,'none') and pair['heroColor'] in (None,'rgba(0, 0, 0, 0)'),(route,width,pair)
+                        assert pair['ratio']>=pair['minimum'],(route,width,pair)
+                    # Explicitly require the previously missing elements to
+                    # appear in the report, not merely in a screenshot.
+                    assert any(row['tag']=='H1' and row['label']==title for row in rows),(route,width)
+                    assert not [row for row in rows if row['status']=='fail' and ('Все разделы' in row['label'] or row['tag']=='H1')],(route,width,rows)
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),(route,width)
+                page.evaluate("nav('/admin/users')")
+                expect(page.locator('main h1')).to_have_text('Пользователи')
+                theme=page.locator('[data-user-theme]').first
+                expect(theme).to_be_visible()
+                theme.click()
+                expect(page.locator('.modal')).to_be_visible()
+                stem=f'{engine}-{width}-admin-theme-modal'
+                page.locator('.modal').screenshot(path=str(out/f'{stem}.png'),animations='disabled')
+                audit_seasonal_contrast(page,out,stem,'#modal-root .modal')
+                page.keyboard.press('Escape')
+                expect(page.locator('.modal')).to_have_count(0)
+    finally:
+        if ctx is not None:ctx.close()
+        state=call(owner,'GET',path).json['theme']
+        if 'winter' not in original['available'] and 'winter' in state['available']:
+            call(owner,'PATCH',path,{'theme':'winter','enabled':False,'revision':state['revision']})
+        elif original['active']!=state['active']:
+            call(owner,'PATCH','/api/profile/theme',{'theme':original['active'],'revision':state['revision']})
+
+
 def run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,diagnostic_variant=None):
     """Server-owned access, account preference and the seasonal rendering hooks."""
     from test_cloud import login,call,IDS
@@ -4814,6 +4904,10 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
         with sync_playwright() as play:
             browser=getattr(play,engine).launch(headless=True)
             try:
+                if not diagnostic_variant:
+                    reset_disposable_viewport_quota()
+                    audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,out)
+                    reset_disposable_viewport_quota()
                 admin_ctx=browser.new_context(ignore_https_errors=True,viewport={'width':1440,'height':900},service_workers='block',reduced_motion='reduce')
                 manager=admin_ctx.new_page()
                 manager.goto(browser_https+'/')
@@ -4951,32 +5045,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                     assert art.evaluate("el=>getComputedStyle(el).backgroundImage==='none'")
                             page.evaluate("scrollTo({top:0,behavior:'instant'})")
                             page.screenshot(path=str(out/f'{engine}-{width}-{name}.png'),animations='disabled',timeout=15000)
-                            # Record actual computed colors of visible text and interactive controls.
-                            # Only opaque solid backgrounds with no intervening gradient/image are
-                            # eligible for numeric assertions; other surfaces require screenshot review.
-                            audit=page.evaluate("""()=>{
-                                const rgb=v=>{const m=v.match(/^rgba?\\(([^)]+)\\)$/);return m?m[1].split(',').map(Number):null;};
-                                const lum=c=>c.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
-                                const items=[];
-                                for(const el of document.querySelectorAll('h1,h2,h3,p,label,button,a,input,textarea,select,.note,.section-label')){
-                                    const r=el.getBoundingClientRect(),s=getComputedStyle(el);
-                                    if(!r.width||!r.height||s.visibility!=='visible'||s.display==='none'||el.disabled||el.closest('[aria-hidden=true]'))continue;
-                                    const label=(el.innerText||el.value||el.placeholder||el.getAttribute('aria-label')||'').trim().slice(0,100);
-                                    if(!label)continue;
-                                    const fg=rgb(s.color);let bg=null,complex=false;
-                                    for(let n=el;n;n=n.parentElement){
-                                        const q=getComputedStyle(n),c=rgb(q.backgroundColor);
-                                        if(q.backgroundImage!=='none'||Number(q.opacity)!==1){complex=true;break;}
-                                        if(c&&(c.length===3||c[3]===1)){bg=c;break;}
-                                        if(c&&c.length===4&&c[3]>0){complex=true;break;}
-                                    }
-                                    const ratio=fg&&bg&&!complex?(Math.max(lum(fg),lum(bg))+.05)/(Math.min(lum(fg),lum(bg))+.05):null;
-                                    const large=parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.667&&parseInt(s.fontWeight)>=700);
-                                    items.push({label,tag:el.tagName,cls:el.className.toString().slice(0,150),color:s.color,background:bg,ratio,minimum:large?3:4.5,complex});
-                                }
-                                return items;
-                            }""")
-                            (out/f'{engine}-{width}-{name}-contrast-audit.json').write_text(json.dumps(audit,ensure_ascii=False,indent=2),encoding='utf-8')
+                            audit_seasonal_contrast(page,out,f'{engine}-{width}-{name}')
                             if name in ('wishlists','wishlist-detail','santas'):
                                 selectors={'wishlists':'.wishlist-view-tabs button,.wishlist-filters button',
                                            'wishlist-detail':'.detail-actions .note,.detail-actions .btn-soft:not(:disabled)',
