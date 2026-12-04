@@ -2236,3 +2236,12 @@ html[data-christmas] .footer .pwa-install:focus-visible{outline-color:#edc77a}
  .admin-page [data-admin-users-content]{min-width:0;max-width:100%}
  .admin-page .admin-users-table-scroll{position:relative;width:100%;min-width:0;max-width:100%;contain:inline-size;overflow-x:auto}
 }
+
+/* Paper dialogs and the evergreen landing sections require different inks.
+   Keep the selectors on the actual painted surfaces, not on all descendants. */
+html[data-christmas] #modal-root .modal .modal-subtitle{color:#4c5844}
+html[data-christmas] #app .section-intro .section-label,
+html[data-christmas] #app .santa-copy .section-label{color:#edc77a}
+html[data-christmas] #app .section-intro>p,
+html[data-christmas] #app .santa-copy>p{color:#f1e7cc}
+html[data-christmas] #app .mock-copy small{color:#4c5844}

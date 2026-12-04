@@ -5544,6 +5544,22 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                     VALUES(?,?,?,?,?,?)""",tuple(old_friend[k] for k in ('user_low','user_high','requested_by','status','created_at','updated_at')))
             con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
     (out/f'{engine}-metrics.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+    if not diagnostic_variant:
+        # A generated report with measurable failures is not a successful
+        # contrast check. Preserve all artifacts before the final assertion.
+        files=sorted(out.glob(f'{engine}-*-contrast-audit.json'))
+        assert len(files)==45,(engine,len(files))
+        failures=[]
+        reviews=[]
+        for file in files:
+            for row in json.loads(file.read_text(encoding='utf-8')):
+                if row['status']=='fail':failures.append({'file':file.name,**row})
+                if row['status']=='review':reviews.append({'file':file.name,**row})
+        (out/f'{engine}-contrast-summary.json').write_text(json.dumps({
+            'reports':len(files),'failures':failures,'requires_visual_review':reviews
+        },ensure_ascii=False,indent=2),encoding='utf-8')
+        assert not failures,failures
+
 
 
 @pytest.mark.browser
