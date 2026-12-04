@@ -2245,3 +2245,14 @@ html[data-christmas] #app .santa-copy .section-label{color:#edc77a}
 html[data-christmas] #app .section-intro>p,
 html[data-christmas] #app .santa-copy>p{color:#f1e7cc}
 html[data-christmas] #app .mock-copy small{color:#4c5844}
+
+/* Winter non-text contrast: the visible checkbox boundary and focus ring
+   use the existing muted evergreen ink. Preserve text, fills and geometry. */
+html[data-christmas] #app .shursh-checkbox .shursh-checkbox-mark,
+html[data-christmas] #modal-root .shursh-checkbox .shursh-checkbox-mark {
+  border-color:#4c5844;
+}
+html[data-christmas] #app .shursh-checkbox input:focus-visible+.shursh-checkbox-mark,
+html[data-christmas] #modal-root .shursh-checkbox input:focus-visible+.shursh-checkbox-mark {
+  outline-color:#4c5844;
+}

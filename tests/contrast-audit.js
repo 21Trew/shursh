@@ -70,16 +70,79 @@
         const ps=getComputedStyle(el,'::before');
         if(ps.content!=='none'&&ps.content!=='normal'&&Number(ps.opacity)>.01){
             const marker=color(ps.backgroundColor);
-            if(marker&&marker[3]>0)return {reason:'marker-geometry',marker:ps.backgroundColor};
+            if(marker&&marker[3]>0)return {reason:'marker-geometry',marker:ps.backgroundColor,markerUnder:colors};
             if(ps.backgroundImage!=='none')return {reason:'pseudo-image'};
         }
         return {colors,gradient:chain.some(s=>s.backgroundImage!=='none')};
+    };
+    const contrast = (a,b) => {
+        const x=lum(over(a,b)),y=lum(b);
+        return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+    };
+    const rectData = r => ({x:r.x,y:r.y,width:r.width,height:r.height});
+    const markerEvidence = (el,bg,fg) => {
+        const p=getComputedStyle(el,'::before'),r=el.getBoundingClientRect();
+        const textRects=[];
+        const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+        for(let n=walker.nextNode();n;n=walker.nextNode()){
+            if(!n.textContent.trim())continue;
+            const range=document.createRange();range.selectNodeContents(n);
+            for(const q of range.getClientRects())if(q.width&&q.height)textRects.push(rectData(q));
+        }
+        const ancestorEffects=[];
+        for(let n=el;n;n=n.parentElement){
+            const q=getComputedStyle(n);
+            if(q.transform!=='none'||Number(q.opacity)!==1||q.filter!=='none'||
+                (q.backdropFilter&&q.backdropFilter!=='none')||(q.webkitBackdropFilter&&q.webkitBackdropFilter!=='none')||
+                /hidden|clip|auto|scroll/.test(q.overflowX))
+                ancestorEffects.push({tag:n.tagName,cls:n.className.toString().slice(0,100),rect:rectData(n.getBoundingClientRect()),
+                    transform:q.transform,opacity:q.opacity,overflowX:q.overflowX,filter:q.filter,backdropFilter:q.backdropFilter||q.webkitBackdropFilter||'none'});
+        }
+        const marker=color(p.backgroundColor),under=bg.markerUnder||[];
+        const ratios=fg&&marker?under.map(b=>contrast(fg,over([marker[0],marker[1],marker[2],marker[3]*Number(p.opacity)],b))):[];
+        // A pseudo-element has no DOMRect. Record its resolved dimensions,
+        // transform, origin and clipping along with actual glyph-range boxes.
+        // Do not turn rectangular bounds into a claim of rounded-pixel coverage.
+        return {elementRect:rectData(r),textRects,viewport:{width:innerWidth,height:innerHeight},
+            ancestorEffects,marker:{color:p.backgroundColor,opacity:Number(p.opacity),position:p.position,
+                left:p.left,right:p.right,top:p.top,bottom:p.bottom,width:p.width,height:p.height,
+                transform:p.transform,origin:p.transformOrigin,clipPath:p.clipPath,borderRadius:p.borderRadius,zIndex:p.zIndex},
+            markerRatioBound:ratios.length?Math.min(...ratios):null};
+    };
+    const checkboxEvidence = el => {
+        if(!el.matches('.shursh-checkbox input[type=checkbox]'))return null;
+        const label=el.closest('.shursh-checkbox'),mark=label?.querySelector('.shursh-checkbox-mark');
+        if(!mark)return null;
+        const r=mark.getBoundingClientRect(),s=getComputedStyle(mark),bg=backgrounds(label);
+        const fill=color(s.backgroundColor),border=color(s.borderTopColor);
+        const icon=mark.querySelector('svg'),iconStyle=icon?getComputedStyle(icon):null;
+        const stroke=iconStyle?color(iconStyle.stroke):null;
+        const focus=el.matches(':focus-visible'),outline=color(s.outlineColor);
+        const applicable=!!(r.width&&r.height&&s.visibility==='visible'&&s.display!=='none'&&
+            fill&&border&&fill[3]===1&&border[3]===1&&bg.colors&&
+            Number(s.opacity)===1&&parseFloat(s.borderTopWidth)>0&&s.borderTopStyle!=='none');
+        const pairs=applicable?{
+            borderOutside:Math.min(...bg.colors.map(b=>contrast(border,b))),
+            borderInside:contrast(border,fill),
+            ...(el.checked&&stroke&&iconStyle&&Number(iconStyle.opacity)===1?{check:contrast(stroke,fill)}:{}),
+            ...(focus&&outline&&s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>0?{focus:Math.min(...bg.colors.map(b=>contrast(outline,b)))}:{})
+        }:{};
+        const complete=applicable&&(!el.checked||Object.hasOwn(pairs,'check'))&&(!focus||Object.hasOwn(pairs,'focus'));
+        const ratio=complete?Math.min(...Object.values(pairs)):null;
+        return {label:label.innerText.trim().slice(0,100),tag:'INPUT',cls:el.className.toString().slice(0,150),
+            color:s.borderTopColor,background:bg.colors?.[0]??null,ratio,minimum:3,method:'non-text-checkbox',
+            reason:complete?null:'control-compositing-or-geometry',detail:null,marker:null,
+            status:el.disabled?'disabled':ratio===null?'review':ratio>=3?'pass':'fail',
+            control:{checked:el.checked,focus,rect:rectData(r),fill:s.backgroundColor,border:s.borderTopColor,
+                borderWidth:s.borderTopWidth,stroke:iconStyle?.stroke??null,outline:s.outlineColor,pairs}};
     };
     const result=[];
     const selector='h1,h2,h3,h4,h5,h6,p,label,button,a,input,textarea,select,th,td,small,strong,summary,[role=button],.note,.section-label';
     for(const el of root.querySelectorAll(selector)){
         const rect=el.getBoundingClientRect(),s=getComputedStyle(el);
         if(!rect.width||!rect.height||s.visibility!=='visible'||s.display==='none'||el.closest('[hidden],[aria-hidden=true]'))continue;
+        const control=checkboxEvidence(el);
+        if(control){result.push(control);continue;}
         // A disabled control is exempt from the numeric WCAG gate, but still
         // receives a report row. Use direct text for nested containers.
         const direct=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join(' ').trim();
@@ -91,7 +154,8 @@
         const minimum=large?3:4.5;
         result.push({label,tag:el.tagName,cls:el.className.toString().slice(0,150),color:s.color,background:bg.colors?.[0]??null,
             ratio,minimum,method:bg.gradient?'gradient-bound':'solid',reason:bg.reason??null,detail:bg.detail??null,marker:bg.marker??null,
-            status:el.disabled?'disabled':ratio===null?'review':ratio>=minimum?'pass':'fail'});
+            status:el.disabled?'disabled':ratio===null?'review':ratio>=minimum?'pass':'fail',
+            ...(bg.reason==='marker-geometry'||(bg.reason==='compositing'&&el.matches('a,button'))?{geometry:markerEvidence(el,bg,fg)}:{})});
     }
     return result;
 }
