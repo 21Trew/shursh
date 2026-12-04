@@ -4765,12 +4765,27 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
         raise
 
 
+def audit_wonderland_paint(page,out,stem):
+    """Compare actual same-document geometry with the original CSS, not fixtures."""
+    script=Path(__file__).with_name('wonderland-audit.js').read_text(encoding='utf-8')
+    result=page.evaluate(script)
+    (out/f'{stem}-wonderland-ab.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+    assert result['sameNodes'] and result['sameScroll'] and result['sameFocus'],(stem,result)
+    assert not result['failures'] and result['maxDelta']<=.25,(stem,result)
+    if result['winter']:
+        assert result['decoded'] and all(row['width']>0 and row['height']>0 for row in result['decoded']),result
+    else:
+        assert not result['decoded'],result
+    return result
+
+
 def audit_seasonal_contrast(page,out,stem,root='body'):
     """Archive real computed foreground/background bounds and explicit review gaps."""
     script=Path(__file__).with_name('contrast-audit.js').read_text(encoding='utf-8')
     rows=page.evaluate(script,root)
     assert rows,(stem,root)
     (out/f'{stem}-contrast-audit.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding='utf-8')
+    audit_wonderland_paint(page,out,stem)
     return rows
 
 
@@ -4986,13 +5001,15 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                 (out/'stage.json').write_text(json.dumps({'stage':label,'crashes':crash_trace}),encoding='utf-8')
                         page.on('pageerror',lambda err:errors.append(str(err)))
                         seasonal_requests=[]
-                        page.on('request',lambda req:seasonal_requests.append(req.url) if '/art/crayon/winter-' in req.url else None)
+                        page.on('request',lambda req:seasonal_requests.append(req.url) if '/art/crayon/winter-' in req.url or '/art/wonderland/' in req.url else None)
                         page.goto(browser_https+'/')
                         expect(page.locator('.hero-copy h1')).to_be_visible()
                         assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                         expect(page.locator('[data-theme-choice]')).to_have_count(0)
                         page.locator('.cookie-notice button').click()
                         page.evaluate("()=>Promise.race([document.fonts.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('font readiness timeout')),8000))])")
+                        assert not seasonal_requests,seasonal_requests
+                        audit_wonderland_paint(page,out,f'{engine}-{width}-base-landing')
                         assert not seasonal_requests,seasonal_requests
                         page.screenshot(path=str(out/f'{engine}-{width}-base-landing.png'),animations='disabled')
                         # Every device starts with the account choice, not localStorage.
@@ -5051,7 +5068,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                     for(const pseudo of [null,'::before','::after']){
                                         const bg=getComputedStyle(el,pseudo).backgroundImage;
                                         for(const m of bg.matchAll(/url\(["']?([^"')]+)["']?\)/g)){
-                                            if(m[1].includes('/art/crayon/winter-'))urls.add(m[1]);
+                                            if(m[1].includes('/art/crayon/winter-')||m[1].includes('/art/wonderland/'))urls.add(m[1]);
                                         }
                                     }
                                 }
@@ -5065,11 +5082,12 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                 composition[name]=heading.evaluate("el=>getComputedStyle(el).backgroundImage")
                             if name in ('dashboard','dashboard-reload','winter-landing-fixture'):
                                 art=page.locator('.hero-stage' if name=='winter-landing-fixture' else '.dashboard-welcome-art')
-                                assert art.evaluate("""el=>{
+                                assert art.evaluate("""(el,landing)=>{
                                     const s=getComputedStyle(el,'::before');
-                                    return (s.maskImage||s.webkitMaskImage||'none')!=='none'&&
-                                      s.backgroundImage.includes('winter-');
-                                }"""),name
+                                    const mask=s.maskImage||s.webkitMaskImage||'none';
+                                    return s.backgroundImage.includes('/art/wonderland/shurshik-gift.webp')&&
+                                      (landing?mask!=='none':mask==='none')&&s.backgroundSize==='contain';
+                                }""",name=='winter-landing-fixture'),name
                                 if name!='winter-landing-fixture':
                                     assert art.evaluate("el=>getComputedStyle(el).backgroundImage==='none'")
                             page.evaluate("scrollTo({top:0,behavior:'instant'})")
@@ -5336,6 +5354,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         assert page.locator('.modal-fixed-footer').evaluate("el=>getComputedStyle(el).boxShadow==='none'")
                         assert page.locator('.modal').evaluate("el=>getComputedStyle(el).transform==='none'")
                         page.screenshot(path=str(out/f'{engine}-{width}-profile-modal.png'),animations='disabled')
+                        audit_wonderland_paint(page,out,f'{engine}-{width}-profile-modal')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         capture('profile','.social-page-heading')
@@ -5402,6 +5421,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         page.locator('[data-profile-tab-choice=customization]').click()
                         expect(normal).to_have_attribute('aria-pressed','true')
                         expect(panel).to_be_visible()
+                        audit_wonderland_paint(page,out,f'{engine}-{width}-base-profile')
                         stage('base preference persisted; open game')
                         if diagnostic_variant:
                             return
@@ -5455,6 +5475,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         check_snow()
                         assert absent_decor('#modal-root .modal')
                         page.screenshot(path=str(out/f'{engine}-{width}-gift-modal.png'),animations='disabled')
+                        audit_wonderland_paint(page,out,f'{engine}-{width}-gift-modal')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         check_snow()

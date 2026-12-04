@@ -1,0 +1,69 @@
+/* Test-only A/B against the exact preceding seasonal cascade.
+ * No application markup, API, preference or event handler is modified. */
+async () => {
+    const sheet=[...document.styleSheets].find(s=>s.href&&/\/polish\.css(?:\?|$)/.test(s.href));
+    if(!sheet)throw new Error('Missing production polish.css');
+    const start=[...sheet.cssRules].findIndex(r=>r.style?.getPropertyValue('--ww-scene').includes('desktop-1280w.webp'));
+    if(start<0)throw new Error('Wonderland CSS block missing');
+    const rules=[...sheet.cssRules].slice(start).map(r=>r.cssText);
+    const winter=document.documentElement.hasAttribute('data-christmas');
+    const urls=new Set();
+    const nodes=[document.documentElement,...document.documentElement.querySelectorAll('*')];
+    for(const n of nodes){
+        if(!n.getClientRects().length)continue;
+        for(const pseudo of [null,'::before','::after']){
+            const s=getComputedStyle(n,pseudo);
+            if(pseudo&&['none','normal'].includes(s.content))continue;
+            for(const m of s.backgroundImage.matchAll(/url\(["']?([^"')]+)["']?\)/g)){
+                if(m[1].includes('/art/wonderland/'))urls.add(m[1]);
+            }
+        }
+    }
+    const scenery=[...urls].filter(u=>/\/(?:desktop|mobile)-\d+w\.webp$/.test(u));
+    let expected=null;
+    if(winter){
+        expected=innerWidth<=760?(devicePixelRatio>=2?'mobile-941w.webp':innerWidth<=480&&devicePixelRatio<=1.5?'mobile-480w.webp':'mobile-720w.webp'):(innerWidth>=1281?'desktop-1672w.webp':innerWidth<=960&&devicePixelRatio<=1.5?'desktop-960w.webp':'desktop-1280w.webp');
+        if(scenery.length!==1||!scenery[0].endsWith('/'+expected))throw new Error('Unexpected responsive scene '+JSON.stringify({scenery,expected}));
+    }else if(urls.size)throw new Error('Wonderland asset painted in base theme');
+    const decoded=await Promise.race([
+        Promise.all([...urls].map(async url=>{
+            const u=new URL(url,location.href);
+            if(u.origin!==location.origin||!/^\/ui\/[a-f0-9]{20}\/art\/wonderland\/[a-z0-9.-]+\.webp$/.test(u.pathname))throw new Error('Unexpected asset URL '+u.pathname);
+            const img=new Image();img.src=u.href;await img.decode();
+            return {file:u.pathname.split('/').pop(),width:img.naturalWidth,height:img.naturalHeight};
+        })),
+        new Promise((_,reject)=>setTimeout(()=>reject(new Error('Wonderland image decode timeout')),8000))
+    ]);
+    const active=document.activeElement,root=document.documentElement;
+    const all=()=>[root,...root.querySelectorAll('*')];
+    const layoutProps=['display','position','boxSizing','flexDirection','flexWrap','gridTemplateColumns','gridTemplateRows','gap','fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','paddingTop','paddingRight','paddingBottom','paddingLeft','overflowX','overflowY','pointerEvents','zIndex','transform','visibility'];
+    const paintProps=['color','backgroundColor','backgroundImage','borderTopColor','borderRightColor','borderBottomColor','borderLeftColor','boxShadow','textShadow','borderRadius'];
+    const props=winter?layoutProps:layoutProps.concat(paintProps);
+    const snapshot=els=>els.map(n=>{
+        const s=getComputedStyle(n),r=n.getBoundingClientRect();
+        return {rect:[r.x+scrollX,r.y+scrollY,r.width,r.height],scroll:[n.scrollWidth,n.scrollHeight,n.scrollLeft,n.scrollTop],style:props.map(k=>s[k]),image:n instanceof HTMLImageElement?[n.getAttribute('src'),n.getAttribute('srcset'),n.getAttribute('sizes'),n.currentSrc]:null};
+    });
+    const els=all(),a=snapshot(els),scrollBefore=[scrollX,scrollY,root.scrollWidth,root.scrollHeight],t=performance.now();
+    let b;
+    try{
+        for(let i=sheet.cssRules.length-1;i>=start;i--)sheet.deleteRule(i);
+        b=snapshot(els);
+    }finally{
+        for(let i=0;i<rules.length;i++)sheet.insertRule(rules[i],start+i);
+    }
+    const after=all(),c=snapshot(els);
+    const failures=[];
+    let maxDelta=0;
+    for(let i=0;i<els.length;i++){
+        for(const [label,x,y] of [['baseline',a[i],b[i]],['restored',a[i],c[i]]]){
+            const delta=Math.max(...x.rect.map((v,k)=>Math.abs(v-y.rect[k])));
+            maxDelta=Math.max(maxDelta,delta);
+            if(delta>.25||JSON.stringify(x.scroll)!==JSON.stringify(y.scroll)||JSON.stringify(x.style)!==JSON.stringify(y.style)||JSON.stringify(x.image)!==JSON.stringify(y.image))
+                if(failures.length<30)failures.push({phase:label,tag:els[i].tagName,cls:els[i].getAttribute('class')?.slice(0,100),delta,scroll:[x.scroll,y.scroll],changed:props.filter((p,k)=>x.style[k]!==y.style[k])});
+        }
+    }
+    const sameNodes=after.length===els.length&&after.every((n,i)=>n===els[i]);
+    const sameScroll=JSON.stringify(scrollBefore)===JSON.stringify([scrollX,scrollY,root.scrollWidth,root.scrollHeight]);
+    const resources=performance.getEntriesByType('resource').filter(r=>r.name.includes('/art/wonderland/')).map(r=>({file:new URL(r.name).pathname.split('/').pop(),encoded:r.encodedBodySize,transfer:r.transferSize,duration:Math.round(r.duration*100)/100}));
+    return {winter,viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,expected,decoded,nodes:els.length,sameNodes,sameScroll,sameFocus:active===document.activeElement,maxDelta,failures,resources,abMeasurementMs:performance.now()-t};
+}
