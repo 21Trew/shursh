@@ -2184,3 +2184,21 @@ html[data-christmas] #modal-root .modal-fixed-header,html[data-christmas] #modal
 html[data-christmas] :is(input:not([type=checkbox],[type=radio],[type=range]),textarea,select){color:#233b2c;background-color:#fffcf5}
 html[data-christmas] :is(input,textarea)::placeholder{color:#59614f;opacity:1}
 html[data-christmas] :is(.btn,.theme-choice,.profile-hat-options button){transition-property:transform,box-shadow}
+
+/* Contrast corrections from real Chromium/WebKit screenshots.
+   Keep the existing golden marker exclusive; inactive labels must be ivory
+   on evergreen, while selected labels remain dark on the golden marker. */
+html[data-christmas] #app :is(.wishlist-view-tabs,.wishlist-filters,.santa-state-tabs) button{
+ --ink:#fff5df;color:#fff5df!important
+}
+html[data-christmas] #app :is(.wishlist-view-tabs,.wishlist-filters,.santa-state-tabs) button:is([aria-selected=true],[aria-pressed=true]){
+ --ink:#233b2c;color:#233b2c!important
+}
+html[data-christmas] #app :is(.wishlist-view-tabs,.wishlist-filters,.santa-state-tabs) button:focus-visible{outline-color:#edc77a}
+html[data-christmas] #app .detail-actions{--ink:#fff5df;--muted:#f1e7cc;color:#fff5df}
+html[data-christmas] #app .detail-actions .note{color:#f1e7cc}
+html[data-christmas] #app .detail-actions .btn-soft{background:#fff5df;color:#233b2c;border-color:#c5b893}
+html[data-christmas] #app .detail-actions .btn-soft:hover{background:#f7e7c7;color:#233b2c}
+html[data-christmas] #app .detail-actions .chip{color:#233b2c}
+html[data-christmas] #app .site-header .header-avatar{color:#233b2c}
+html[data-christmas] #app .container.page > .btn-ghost{color:#fff5df}

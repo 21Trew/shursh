@@ -2032,6 +2032,20 @@ def test_navigation_filter_markers_focus_and_noop_mutations(browser_https,applic
                         page.wait_for_function("() => typeof ownerWarmupReady !== 'undefined' && ownerWarmupReady && !socialUnreadBusy",timeout=15000)
                         traffic=[]
                         page.on('request',lambda req: traffic.append((req.method,urlsplit(req.url).path)) if req.url.startswith(browser_https+'/api/') else None)
+                        def require_fresh_owner_cache(path):
+                            # Warm-cache traffic assertions are independent of runner speed.
+                            # Exercise the real TTL / revalidation outside the timed interval;
+                            # the explicit stale-cache tests below still verify deduplication.
+                            remaining=page.evaluate("""async path=>{
+                                let entry=ownerEntry(path);
+                                if(!entry)throw new Error('Missing warm cache: '+path);
+                                if(entry.expires-Date.now()<5000){
+                                    await revalidateOwnerRead(path,entry);
+                                    entry=ownerEntry(path);
+                                }
+                                return entry.expires-Date.now();
+                            }""",path)
+                            assert remaining>=5000,(path,remaining)
                         def assert_group(selector,attribute):
                             page.wait_for_function(visible,arg={'selector':selector,'attribute':attribute})
                         def exercise(selector,attribute,indices=None):
@@ -2108,6 +2122,7 @@ def test_navigation_filter_markers_focus_and_noop_mutations(browser_https,applic
                             page.locator('.wishlist-filters').screenshot(path=str(out/f'{engine}-{touch}-{width}-filters.png'),animations='disabled')
                             exercise('.wishlist-view-tabs button','aria-selected',[1,0])
                             expect(page.locator('#wishlist-view-content')).to_have_attribute('aria-labelledby','wishlist-tab-mine')
+                            require_fresh_owner_cache('/api/santas')
                             before=len(traffic)
                             page.evaluate("nav('/santas')")
                             expect(page.locator('.santa-state-tabs')).to_be_visible()
@@ -2115,6 +2130,7 @@ def test_navigation_filter_markers_focus_and_noop_mutations(browser_https,applic
                             exercise('.santa-state-tabs button','aria-selected',[1,0])
                             expect(page.locator('#santa-state-panel')).to_have_attribute('aria-labelledby','santa-tab-current')
                             expect(page.locator('[data-santa-card-state="finished"]:not([hidden])')).to_have_count(0)
+                            require_fresh_owner_cache('/api/lists')
                             before=len(traffic)
                             page.evaluate("nav('/lists')")
                             expect(page.locator('.wishlist-view-tabs')).to_be_visible()
@@ -4961,6 +4977,21 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                 return items;
                             }""")
                             (out/f'{engine}-{width}-{name}-contrast-audit.json').write_text(json.dumps(audit,ensure_ascii=False,indent=2),encoding='utf-8')
+                            if name in ('wishlists','wishlist-detail','santas'):
+                                selectors={'wishlists':'.wishlist-view-tabs button,.wishlist-filters button',
+                                           'wishlist-detail':'.detail-actions .note,.detail-actions .btn-soft:not(:disabled)',
+                                           'santas':'.santa-state-tabs button'}[name]
+                                fixed=page.locator(selectors).evaluate_all("""els=>els.map(el=>{
+                                    const s=getComputedStyle(el),selected=el.matches('[aria-selected=true],[aria-pressed=true]');
+                                    return {text:el.textContent.trim(),color:s.color,background:s.backgroundColor,selected,
+                                      soft:el.matches('.btn-soft'),note:el.matches('.note')};
+                                })""")
+                                assert fixed,(name,selectors)
+                                for row in fixed:
+                                    expected='rgb(35, 59, 44)' if row['selected'] or row['soft'] else 'rgb(241, 231, 204)' if row['note'] else 'rgb(255, 245, 223)'
+                                    assert row['color']==expected,(name,row)
+                                    if row['soft']:assert row['background']=='rgb(255, 245, 223)',row
+                                (out/f'{engine}-{width}-{name}-contrast-fixed.json').write_text(json.dumps(fixed,ensure_ascii=False,indent=2),encoding='utf-8')
                             stage('captured '+name)
                         capture('dashboard','.dashboard-welcome')
                         check_hat(page.locator('.header-avatar'),enabled=False)
