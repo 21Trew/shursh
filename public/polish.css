@@ -2062,15 +2062,15 @@ html[data-christmas] .winter-avatar[data-hat-enabled=true]:not([data-hat-positio
 /* Winter II — midnight stationery. Dark outdoor shell and reading surfaces,
    paired foreground colors; keep QR pixels, photos and practical paper dialogs intact. */
 html[data-christmas]{
- --paper:#142133;--winter-night:#142133;--winter-card:#26364b;--winter-raised:#30445b;
- --winter-line:#4b617b;--winter-text:#f9f4ed;--winter-muted:#c6d1df;--winter-focus:#ffcf91;
+ --paper:#204b37;--winter-night:#204b37;--winter-card:#fff5df;--winter-raised:#f7e7c7;
+ --winter-line:#a9b79a;--winter-text:#233b2c;--winter-muted:#4c5844;--winter-focus:#ffcf91;
  --winter-twilight:#24334e;--winter-twilight-light:#424563;--winter-gold:#ffda9d;
 }
-html[data-christmas] body{color:var(--winter-text);background:radial-gradient(ellipse at 75% 0,#34415c 0,transparent 58rem),radial-gradient(ellipse at 0 75%,#243d49 0,transparent 45rem),var(--winter-night)}
+html[data-christmas] body{color:var(--winter-text);background:radial-gradient(ellipse at 75% 0,#315c40 0,transparent 58rem),radial-gradient(ellipse at 0 75%,#173e2d 0,transparent 45rem),var(--winter-night)}
 html[data-christmas] :is(.site-header,.footer,.dashboard-section-head,.social-page-heading,.page-hero,.wishlist-view-tabs,.wishlist-filters,.notification-tabs,.santa-state-tabs,.profile-tabs){
  --ink:var(--winter-text);--muted:var(--winter-muted);--border:var(--winter-line);color:var(--winter-text)
 }
-html[data-christmas] .site-header{background:#1b2a40;border-bottom-color:var(--winter-line)}
+html[data-christmas] .site-header{background:#8f2433;border-bottom-color:var(--winter-line)}
 html[data-christmas] .logo span{color:#f5a6a8}
 html[data-christmas] .site-header .nav a[aria-current]{color:#fff4db}
 html[data-christmas] .site-header .nav a[aria-current]::before{background:#795047}
@@ -2095,25 +2095,25 @@ html[data-christmas] :is(.panel,.list-card,.wish-card,.dashboard-santa-card,.san
  color:var(--ink)
 }
 html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-metrics>div,.dashboard-empty,.list-info,.wish-content,.friend-wishlist-stack,.santa-progress,.shared-santa-card,.dashboard-santa-card,.santa-list-card){
- --ink:var(--winter-text);--muted:var(--winter-muted);--border:var(--winter-line);--white:#30445b;--paper2:var(--winter-card);
+ --ink:var(--winter-text);--muted:var(--winter-muted);--border:var(--winter-line);--white:#f7e7c7;--paper2:var(--winter-card);
  color:var(--winter-text);background:var(--winter-card);border-color:var(--winter-line);box-shadow:0 4px 14px #0b142144
 }
 html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.list-info,.wish-content,.friend-wishlist-stack,.dashboard-santa-card,.santa-list-card,.shared-santa-card,.dashboard-empty) :is(.note,p,small,.list-bottom){color:var(--winter-muted)}
-html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-empty,.friend-wishlist-stack,.list-info,.wish-content,.santa-progress,.shared-santa-card) .btn-soft{background:#30445b;color:#f9f4ed;border-color:#637b96}
+html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-empty,.friend-wishlist-stack,.list-info,.wish-content,.santa-progress,.shared-santa-card) .btn-soft{background:#f7e7c7;color:#233b2c;border-color:#637b96}
 html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-empty,.friend-wishlist-stack,.list-info,.wish-content,.santa-progress,.shared-santa-card) .btn-soft:hover{background:#405773;color:#fff}
 html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-empty,.friend-wishlist-stack,.list-info,.wish-content,.santa-progress,.shared-santa-card) :is(.btn-peach,.btn-lilac){color:#38262e}
 html[data-christmas] .profile-tabs [aria-selected=true]{background:#494669;border-color:#a99ac5;color:#fff4eb}
-html[data-christmas] .profile-theme .theme-choice{background:#34445c;color:#f9f4ed;border-color:#667b97}
+html[data-christmas] .profile-theme .theme-choice{background:#34445c;color:#233b2c;border-color:#667b97}
 html[data-christmas] .profile-theme .theme-choice[aria-pressed=true]{background:#62434f;border-color:#e6a1a7;color:#fff4eb}
 html[data-christmas] .profile-hat-options [aria-pressed=true],html[data-christmas] .hat-enable-toggle[aria-pressed=true]{border-color:#f0acb1;box-shadow:0 0 0 1px #f0acb1}
-html[data-christmas] .santa-progress[data-layout=grid] .sp-step{background:#30445b;border-color:#526b85}
+html[data-christmas] .santa-progress[data-layout=grid] .sp-step{background:#f7e7c7;border-color:#526b85}
 html[data-christmas] .santa-progress[data-layout=grid] .sp-done{background:#2b4b42;border-color:#5b8170}
 html[data-christmas] .santa-progress .sp-track{background:#52637a}
 html[data-christmas] .santa-progress .sp-done .sp-track{background:#517061}
 html[data-christmas] .footer :is(small,p,nav){color:var(--winter-muted)}
 html[data-christmas] .footer :is(a,.footer-developer,.footer-support){color:#f7d8ac}
 html[data-christmas] .footer .footer-support .icon{color:#f5a6a8}
-html[data-christmas] :is(.mobile-nav-bar,.mobile-nav-arc a,.mobile-nav-spin){--ink:var(--winter-text);--border:var(--winter-line);--paper2:#26364b;color:var(--winter-text);border-color:var(--winter-line)}
+html[data-christmas] :is(.mobile-nav-bar,.mobile-nav-arc a,.mobile-nav-spin){--ink:var(--winter-text);--border:var(--winter-line);--paper2:#fff5df;color:var(--winter-text);border-color:var(--winter-line)}
 html[data-christmas] :is(.mobile-nav-bar,.mobile-nav-arc a) .active,html[data-christmas] .mobile-nav-arc a.active{background:#f4dfb7;color:#38262e}
 html[data-christmas] #modal-root .modal-backdrop{background-color:#0a1422a8}
 html[data-christmas] #modal-root .modal{color:#38262e;background:#fffaf5}
@@ -2125,3 +2125,62 @@ html[data-christmas] #modal-root .modal-fixed-header,html[data-christmas] #modal
 .hat-editor-drag,.hat-editor-rotate{scroll-margin-block:110px 96px}
 html[data-christmas] #app .guest-topline,html[data-christmas] #app .guest-topline .text-link{color:var(--winter-muted)}
 html[data-christmas] #app .guest-topline .text-link:hover{color:var(--winter-gold)}
+
+/* Traditional American Christmas: evergreen exterior, cranberry ribbons,
+   warm ivory reading surfaces. Foreground/background pairs are explicit. */
+html[data-christmas]{
+ --paper:#204b37;--paper2:#fff5df;--ink:#233b2c;--muted:#4c5844;--border:#c5b893;
+ --white:#fffcf5;--surface-card:#fff5df;--peach:#f5dec0;--lilac:#e4ead5;--mint:#dce9d5;--yellow:#f4dfb7;
+ --winter-text:#fff5df;--winter-muted:#f1e7cc;--winter-card:#fff5df;--winter-raised:#f7e7c7;
+ --winter-line:#a9b79a;--winter-gold:#edc77a;--winter-red:#8f2433;--winter-red-dark:#792637;--winter-green:#204b37;
+ --winter-twilight:#204b37;--winter-twilight-light:#315c40;--focus-color:#a13446;
+}
+html[data-christmas] body{color:#fff5df;background:radial-gradient(ellipse at 75% 0,#315c40 0,transparent 58rem),radial-gradient(ellipse at 0 75%,#173e2d 0,transparent 45rem),#204b37}
+html[data-christmas] .site-header{--ink:#fff5df;--muted:#f1e7cc;background:#8f2433;border-bottom-color:#b75a5c}
+html[data-christmas] .site-header .logo,html[data-christmas] .site-header .nav a,html[data-christmas] .site-header .btn-ghost{color:#fff5df}
+html[data-christmas] .site-header .logo span{color:#edc77a}
+html[data-christmas] .site-header .nav a[aria-current]::before{background:#69202b}
+html[data-christmas] .site-header .header-bell:hover{background:#69202b!important;color:#fff5df!important}
+html[data-christmas] .header-snow-toggle[aria-pressed=true]{color:#fff5df}
+html[data-christmas] .header-snow-toggle[aria-pressed=false]{color:#edc77a;opacity:1}
+html[data-christmas] #app :is(.hero,.dashboard-welcome){background:linear-gradient(125deg,#183d2d,#315c40);border-color:#a9b79a;color:#fff5df}
+html[data-christmas] #app :is(.hero,.dashboard-welcome) :is(h1,h2,p,.note){color:#fff5df;text-shadow:none}
+html[data-christmas] #app :is(.hero,.dashboard-welcome) .section-label{color:#edc77a}
+html[data-christmas] #app :is(.page-hero,.social-page-heading){
+ --winter-heading-ink:#233b2c;--winter-heading-muted:#4c5844;--winter-heading-label:#8f2433;
+ color:#233b2c;background:linear-gradient(125deg,#fff5df,#f7e7c7);border-color:#c5b893
+}
+html[data-christmas] #app .wishlists-page .page-hero{background:linear-gradient(125deg,#fff5df,#f4dfb7);border-color:#c5b893}
+html[data-christmas] #app .social-page .page-hero{--winter-heading-ink:#233b2c;--winter-heading-muted:#4c5844;--winter-heading-label:#8f2433;background:linear-gradient(125deg,#fff5df,#dce9d5);border-color:#a9b79a}
+html[data-christmas] #app .social-page-heading{background:linear-gradient(125deg,#fff5df,#f5dec0);border-color:#c5b893}
+html[data-christmas] #app .page-hero:has(>.santa-actions-row){--winter-heading-ink:#fff5df;--winter-heading-muted:#fff5df;--winter-heading-label:#edc77a;background:linear-gradient(125deg,#792637,#8f2433);border-color:#b75a5c}
+html[data-christmas] #app .santa-game-hero{background:linear-gradient(125deg,#204b37,#326044);border-color:#a9b79a;color:#fff5df}
+html[data-christmas] #app .santa-game-info p,html[data-christmas] #app .santa-game-menu summary{color:#fff5df}
+html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-metrics>div,.dashboard-empty,.list-info,.wish-content,.friend-wishlist-stack,.santa-progress,.shared-santa-card,.dashboard-santa-card,.santa-list-card){
+ --ink:#233b2c;--muted:#4c5844;--border:#c5b893;--white:#fffcf5;--paper2:#fff5df;color:#233b2c;background:#fff5df;border-color:#c5b893
+}
+html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.list-info,.wish-content,.friend-wishlist-stack,.dashboard-santa-card,.santa-list-card,.shared-santa-card,.dashboard-empty) :is(.note,p,small,.list-bottom){color:#4c5844}
+html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-empty,.friend-wishlist-stack,.list-info,.wish-content,.santa-progress,.shared-santa-card) .btn-soft{background:#f7e7c7;color:#233b2c;border-color:#8b9675}
+html[data-christmas] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-empty,.friend-wishlist-stack,.list-info,.wish-content,.santa-progress,.shared-santa-card) .btn-soft:hover{background:#dce9d5;color:#233b2c}
+html[data-christmas] .profile-tabs .btn{background:#fff5df;color:#233b2c;border-color:#c5b893}
+html[data-christmas] .profile-tabs [aria-selected=true]{background:#8f2433;color:#fff5df;border-color:#edc77a}
+html[data-christmas] .profile-theme .theme-choice{background:#fff5df;color:#233b2c;border-color:#8b9675}
+html[data-christmas] .profile-theme .theme-choice[aria-pressed=true]{background:#dce9d5;color:#233b2c;border-color:#345b4b}
+html[data-christmas] .profile-hat-options [aria-pressed=true],html[data-christmas] .hat-enable-toggle[aria-pressed=true]{border-color:#8f2433;box-shadow:0 0 0 1px #8f2433}
+html[data-christmas] .hat-editor-rotate{background:#204b37;border-color:#a9b79a;color:#fff5df}
+html[data-christmas] .santa-progress[data-layout=grid] .sp-step{background:#f7e7c7;color:#233b2c;border-color:#c5b893}
+html[data-christmas] .santa-progress[data-layout=grid] .sp-done{background:#dce9d5;color:#233b2c;border-color:#8b9675}
+html[data-christmas] .santa-progress .sp-track{background:#c5b893}
+html[data-christmas] .santa-progress .sp-done .sp-track{background:#8b9675}
+html[data-christmas] :is(.dashboard-section-head,.guest-topline,.footer) :is(.text-link,.section-label,a,.note){color:#fff5df}
+html[data-christmas] :is(.dashboard-section-head,.guest-topline,.footer) :is(.text-link,a):hover{color:#edc77a}
+html[data-christmas] :is(.wishlist-view-tabs,.wishlist-filters,.notification-tabs,.santa-state-tabs) :is(button,a){--ink:#233b2c;--muted:#4c5844;background-color:#fff5df;color:#233b2c;border-color:#c5b893}
+html[data-christmas] :is(.wishlist-view-tabs,.wishlist-filters,.notification-tabs,.santa-state-tabs) :is([aria-pressed=true],[aria-selected=true],.active){background-color:#8f2433;color:#fff5df}
+html[data-christmas] :is(.mobile-nav-bar,.mobile-nav-arc a,.mobile-nav-spin){--ink:#fff5df;--muted:#f1e7cc;--paper2:#204b37;background-color:#204b37;color:#fff5df;border-color:#a9b79a}
+html[data-christmas] :is(.mobile-nav-bar,.mobile-nav-arc a) .active,html[data-christmas] .mobile-nav-arc a.active{background:#f4dfb7;color:#233b2c}
+html[data-christmas] #modal-root .modal-backdrop{background-color:#10271daf}
+html[data-christmas] #modal-root .modal,html[data-christmas] #modal-root .modal-scroll-area{--ink:#233b2c;--muted:#4c5844;color:#233b2c;background:#fff5df}
+html[data-christmas] #modal-root .modal-fixed-header,html[data-christmas] #modal-root .modal-fixed-footer{background:linear-gradient(120deg,#fff5df,#f7e7c7);border-color:#c5b893}
+html[data-christmas] :is(input:not([type=checkbox],[type=radio],[type=range]),textarea,select){color:#233b2c;background-color:#fffcf5}
+html[data-christmas] :is(input,textarea)::placeholder{color:#59614f;opacity:1}
+html[data-christmas] :is(.btn,.theme-choice,.profile-hat-options button){transition-property:transform,box-shadow}

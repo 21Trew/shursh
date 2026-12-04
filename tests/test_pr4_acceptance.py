@@ -4935,6 +4935,32 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                     assert art.evaluate("el=>getComputedStyle(el).backgroundImage==='none'")
                             page.evaluate("scrollTo({top:0,behavior:'instant'})")
                             page.screenshot(path=str(out/f'{engine}-{width}-{name}.png'),animations='disabled',timeout=15000)
+                            # Record actual computed colors of visible text and interactive controls.
+                            # Only opaque solid backgrounds with no intervening gradient/image are
+                            # eligible for numeric assertions; other surfaces require screenshot review.
+                            audit=page.evaluate("""()=>{
+                                const rgb=v=>{const m=v.match(/^rgba?\\(([^)]+)\\)$/);return m?m[1].split(',').map(Number):null;};
+                                const lum=c=>c.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+                                const items=[];
+                                for(const el of document.querySelectorAll('h1,h2,h3,p,label,button,a,input,textarea,select,.note,.section-label')){
+                                    const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                                    if(!r.width||!r.height||s.visibility!=='visible'||s.display==='none'||el.disabled||el.closest('[aria-hidden=true]'))continue;
+                                    const label=(el.innerText||el.value||el.placeholder||el.getAttribute('aria-label')||'').trim().slice(0,100);
+                                    if(!label)continue;
+                                    const fg=rgb(s.color);let bg=null,complex=false;
+                                    for(let n=el;n;n=n.parentElement){
+                                        const q=getComputedStyle(n),c=rgb(q.backgroundColor);
+                                        if(q.backgroundImage!=='none'||Number(q.opacity)!==1){complex=true;break;}
+                                        if(c&&(c.length===3||c[3]===1)){bg=c;break;}
+                                        if(c&&c.length===4&&c[3]>0){complex=true;break;}
+                                    }
+                                    const ratio=fg&&bg&&!complex?(Math.max(lum(fg),lum(bg))+.05)/(Math.min(lum(fg),lum(bg))+.05):null;
+                                    const large=parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.667&&parseInt(s.fontWeight)>=700);
+                                    items.push({label,tag:el.tagName,cls:el.className.toString().slice(0,150),color:s.color,background:bg,ratio,minimum:large?3:4.5,complex});
+                                }
+                                return items;
+                            }""")
+                            (out/f'{engine}-{width}-{name}-contrast-audit.json').write_text(json.dumps(audit,ensure_ascii=False,indent=2),encoding='utf-8')
                             stage('captured '+name)
                         capture('dashboard','.dashboard-welcome')
                         check_hat(page.locator('.header-avatar'),enabled=False)
