@@ -4739,41 +4739,44 @@ def diagnose_winter_canvas_reload(play,engine,browser_https,out):
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
 def test_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys):
-    """Unmodified acceptance path remains mandatory; probes cannot turn RED into GREEN."""
+    """Both seasonal acceptance paths are mandatory, even if one fails."""
     if engine=='webkit':
         monkeypatch.setenv('DEBUG','pw:browser')
-    # Preserve the full legacy seasonal scenario and run the same acceptance
-    # for the independent Wonderland grant. Separate artifact directories.
-    season='winter'
-    try:
-        run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,season=season)
-        season='wonderland'
-        run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,season=season)
-    except Exception as error:
-        if engine=='webkit' and 'Page crashed' in str(error):
-            out=OUTPUT/'christmas-mode'
-            if season=='wonderland':out=out/'wonderland'
-            results=[]
-            for variant in ('blur_before_reload','detach_before_zero','no_snow_raster'):
-                row={'variant':variant,'status':'running'}
-                results.append(row)
-                report=out/'webkit-full-app-reload-diagnostic.json'
-                report.write_text(json.dumps(results,indent=2),encoding='utf-8')
-                try:
-                    run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,
-                                                            diagnostic_variant=variant,season=season)
-                    row['status']='reloaded'
-                except Exception as probe_error:
-                    row.update(status='failed',error_type=type(probe_error).__name__,
-                               page_crashed='Page crashed' in str(probe_error))
-                finally:
+    errors=[]
+    for season in ('winter','wonderland'):
+        try:
+            run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,season=season)
+        except Exception as error:
+            error.add_note('season='+season)
+            errors.append(error)
+            if engine=='webkit' and 'Page crashed' in str(error):
+                out=OUTPUT/'christmas-mode'
+                if season=='wonderland':out=out/'wonderland'
+                results=[]
+                for variant in ('blur_before_reload','detach_before_zero','no_snow_raster'):
+                    row={'variant':variant,'status':'running'}
+                    results.append(row)
+                    report=out/'webkit-full-app-reload-diagnostic.json'
                     report.write_text(json.dumps(results,indent=2),encoding='utf-8')
-        raise
+                    try:
+                        run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,
+                                                                diagnostic_variant=variant,season=season)
+                        row['status']='reloaded'
+                    except Exception as probe_error:
+                        row.update(status='failed',error_type=type(probe_error).__name__,
+                                   page_crashed='Page crashed' in str(probe_error))
+                    finally:
+                        report.write_text(json.dumps(results,indent=2),encoding='utf-8')
+    if errors:
+        raise ExceptionGroup('Seasonal acceptance failed',errors)
 
 
 def audit_wonderland_paint(page,out,stem):
     """Compare actual same-document geometry with the original CSS, not fixtures."""
     script=Path(__file__).with_name('wonderland-audit.js').read_text(encoding='utf-8')
+    # Move off controls after the original screenshot; do not compare a
+    # transient :hover/:active transform with the settled layout.
+    page.mouse.move(1,1)
     result=page.evaluate(script)
     (out/f'{stem}-wonderland-ab.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
     # Keep every report before the strict final gate. Diagnostic runs that
