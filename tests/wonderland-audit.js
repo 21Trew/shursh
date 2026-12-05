@@ -34,22 +34,31 @@ async () => {
         })),
         new Promise((_,reject)=>setTimeout(()=>reject(new Error('Wonderland image decode timeout')),8000))
     ]);
-    // Freeze the paint clock only in this test. CSSOM reads in WebKit do
-    // not share one animation timestamp; the 4px page-in transform also
-    // changes ancestor scrollHeight in Chromium. Keep actual layout checks.
-    const clockRule=':is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock), :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::before, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::after { animation-play-state:paused!important; transition:none!important; }';
+    // Compare settled layout rather than arbitrary frames of independent
+    // CSS animations. Live animation/interaction assertions run without this
+    // test-only CSSOM guard. Keep scroll, focus, node and image checks strict.
+    const clockRule=':is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock), :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::before, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }';
     const guardIndex=start;
     sheet.insertRule(clockRule,guardIndex);
     start++;
-    const manuallyPaused=[];
     try {
-    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    for(const animation of document.getAnimations()){
-        if(animation.playState==='running'){animation.pause();manuallyPaused.push(animation);}
-    }
-    await Promise.all(manuallyPaused.map(animation=>animation.ready));
-    const active=document.activeElement,root=document.documentElement;
+    const root=document.documentElement;
     const all=()=>[root,...root.querySelectorAll('*')];
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    const scrollKey=()=>JSON.stringify([scrollX,scrollY,root.scrollWidth,root.scrollHeight,...all().filter(n=>n.scrollLeft||n.scrollTop).map(n=>[n.scrollLeft,n.scrollTop])]);
+    // Changing CSS animation properties does not cancel an in-flight browser
+    // smooth scroll. Wait for it to finish naturally, before any A/A sample.
+    const started=performance.now();
+    let previous='',quiet=0;
+    while(quiet<8){
+        if(performance.now()-started>5000)throw new Error('Wonderland measurement did not settle');
+        await frame();
+        const key=scrollKey();
+        const moving=document.getAnimations().some(a=>a.playState==='running'||a.pending);
+        quiet=!moving&&key===previous?quiet+1:0;
+        previous=key;
+    }
+    const active=document.activeElement;
     const layoutProps=['display','position','boxSizing','flexDirection','flexWrap','gridTemplateColumns','gridTemplateRows','gap','fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','paddingTop','paddingRight','paddingBottom','paddingLeft','overflowX','overflowY','pointerEvents','zIndex','transform','visibility'];
     const paintProps=['color','backgroundColor','backgroundImage','borderTopColor','borderRightColor','borderBottomColor','borderLeftColor','boxShadow','textShadow','borderRadius'];
     const props=winter?layoutProps:layoutProps.concat(paintProps);
@@ -58,22 +67,20 @@ async () => {
         return {rect:[r.x+scrollX,r.y+scrollY,r.width,r.height],scroll:[n.scrollWidth,n.scrollHeight,n.scrollLeft,n.scrollTop],style:props.map(k=>s[k]),image:n instanceof HTMLImageElement?[n.getAttribute('src'),n.getAttribute('srcset'),n.getAttribute('sizes'),n.currentSrc]:null};
     });
     const els=all(),a=snapshot(els),scrollBefore=[scrollX,scrollY,root.scrollWidth,root.scrollHeight],t=performance.now();
-    // A/A is a negative control for a moving measurement baseline. If the
-    // same candidate changes with the clock held, it cannot pass as A/B.
-    await new Promise(resolve=>requestAnimationFrame(resolve));
-    const stableNodes=all();
-    const aa=snapshot(els);
-    const stableBefore=stableNodes.length===els.length&&stableNodes.every((n,i)=>n===els[i])&&
-        JSON.stringify(scrollBefore)===JSON.stringify([scrollX,scrollY,root.scrollWidth,root.scrollHeight])&&
-        active===document.activeElement;
-    let b;
+    const phaseState=()=>{const ns=all();return {nodes:ns.length===els.length&&ns.every((n,i)=>n===els[i]),scroll:JSON.stringify(scrollBefore)===JSON.stringify([scrollX,scrollY,root.scrollWidth,root.scrollHeight]),focus:active===document.activeElement};};
+    await frame();await frame();
+    const aa=snapshot(els),control=phaseState();
+    const stableBefore=control.nodes&&control.scroll&&control.focus;
+    let b,baseline;
     try{
         for(let i=sheet.cssRules.length-1;i>=start;i--)sheet.deleteRule(i);
-        b=snapshot(els);
+        await frame();await frame();
+        b=snapshot(els);baseline=phaseState();
     }finally{
         for(let i=0;i<rules.length;i++)sheet.insertRule(rules[i],start+i);
     }
-    const after=all(),c=snapshot(els);
+    await frame();await frame();
+    const c=snapshot(els),restored=phaseState();
     const failures=[];
     let maxDelta=0;
     for(let i=0;i<els.length;i++){
@@ -84,12 +91,12 @@ async () => {
                 if(failures.length<30)failures.push({phase:label,tag:els[i].tagName,cls:els[i].getAttribute('class')?.slice(0,100),delta,scroll:[x.scroll,y.scroll],changed:props.filter((p,k)=>x.style[k]!==y.style[k])});
         }
     }
-    const sameNodes=after.length===els.length&&after.every((n,i)=>n===els[i]);
-    const sameScroll=JSON.stringify(scrollBefore)===JSON.stringify([scrollX,scrollY,root.scrollWidth,root.scrollHeight]);
+    const sameNodes=control.nodes&&baseline.nodes&&restored.nodes;
+    const sameScroll=control.scroll&&baseline.scroll&&restored.scroll;
+    const sameFocus=control.focus&&baseline.focus&&restored.focus;
     const resources=performance.getEntriesByType('resource').filter(r=>r.name.includes('/art/wonderland/')).map(r=>({file:new URL(r.name).pathname.split('/').pop(),encoded:r.encodedBodySize,transfer:r.transferSize,duration:Math.round(r.duration*100)/100}));
-    return {winter,viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,expected,decoded,nodes:els.length,sameNodes,sameScroll,sameFocus:active===document.activeElement,stableBefore,maxDelta,failures,resources,abMeasurementMs:performance.now()-t,clockGuard:true};
+    return {winter,viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,expected,decoded,nodes:els.length,sameNodes,sameScroll,sameFocus,stableBefore,maxDelta,failures,resources,abMeasurementMs:performance.now()-t,clockGuard:true,settleMs:Math.round(t-started),phaseState:{control,baseline,restored}};
     } finally {
         sheet.deleteRule(guardIndex);
-        for(const animation of manuallyPaused)if(animation.playState==='paused')animation.play();
     }
 }
