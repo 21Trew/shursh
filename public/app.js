@@ -355,6 +355,7 @@ function dropOwnerRead(path){
 }
 function clearOwnerDataCache(){
  document.documentElement.removeAttribute('data-christmas');
+ document.documentElement.removeAttribute('data-wonderland');
  stopWinterSnow();profileCustomizationTab='profile';
  for(const controller of apiReadControllers)controller.abort();
  apiReadPending.clear();apiReadGeneration++;
@@ -1480,7 +1481,7 @@ function setWinterSnowEnabled(enabled){
 }
 function winterSnowToggleMarkup(){
  const active=winterSnowEnabled&&!winterMotion.matches;
- return '<button type="button" class="header-snow-toggle" data-winter-snow-toggle aria-label="'+(active?'Выключить снег':'Включить снег')+'" title="'+(active?'Выключить снег':'Включить снег')+'" aria-pressed="'+active+'"'+(currentUser?.theme?.active==='winter'&&!isPreview?'':' hidden')+(winterMotion.matches?' disabled':'')+'><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.5 10l4.1-1.1L6.5 4.8M17.5 19.2l-1.1-4.1 4.1-1.1M3.5 14l4.1 1.1-1.1 4.1M17.5 4.8l-1.1 4.1 4.1 1.1"/></svg></button>';
+ return '<button type="button" class="header-snow-toggle" data-winter-snow-toggle aria-label="'+(active?'Выключить снег':'Включить снег')+'" title="'+(active?'Выключить снег':'Включить снег')+'" aria-pressed="'+active+'"'+(['winter','wonderland'].includes(currentUser?.theme?.active)&&!isPreview?'':' hidden')+(winterMotion.matches?' disabled':'')+'><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.5 10l4.1-1.1L6.5 4.8M17.5 19.2l-1.1-4.1 4.1-1.1M3.5 14l4.1 1.1-1.1 4.1M17.5 4.8l-1.1 4.1 4.1 1.1"/></svg></button>';
 }
 document.addEventListener('click',event=>{
  const button=event.target.closest?.('[data-winter-snow-toggle]');
@@ -1519,39 +1520,48 @@ window.addEventListener('pageshow',()=>{winterPageActive=true;syncWinterSnow()})
 // Theme permission and selection come from the authenticated account, never localStorage.
 function syncAccountTheme(){
  const state=!isPreview&&currentUser?.theme;
- const granted=!!state&&state.available.includes('winter');
- const winter=granted&&state.active==='winter';
- document.documentElement.toggleAttribute('data-christmas',winter);
+ const available=Array.isArray(state?.available)?state.available:['base'];
+ const active=available.includes(state?.active)?state.active:'base';
+ const granted=available.includes('winter')||available.includes('wonderland');
+ const seasonal=active==='winter'||active==='wonderland';
+ document.documentElement.toggleAttribute('data-christmas',seasonal);
+ document.documentElement.toggleAttribute('data-wonderland',active==='wonderland');
  syncWinterSnow();
  for(const panel of document.querySelectorAll('[data-theme-settings]')){
   if(panel.hidden===granted)panel.hidden=!granted;
   for(const button of panel.querySelectorAll('[data-theme-choice]')){
-   setAttrIfChanged(button,'aria-pressed',String(button.dataset.themeChoice===(winter?'winter':'base')));
+   const visible=available.includes(button.dataset.themeChoice);
+   if(button.hidden===visible)button.hidden=!visible;
+   setAttrIfChanged(button,'aria-pressed',String(button.dataset.themeChoice===active));
   }
  }
+ for(const panel of document.querySelectorAll('[data-theme-unavailable]'))if(panel.hidden!==granted)panel.hidden=granted;
 }
 function applyAccountThemeHeader(response,identity){
  if(!identity||String(currentUser?.id)!==String(identity)||response.headers.get('X-Shursh-Viewer')!==String(identity))return;
- const match=/^(\d+):(base|winter):([01])$/.exec(response.headers.get('X-Shursh-Theme')||'');
+ const match=/^(\d+):(base|winter|wonderland):([0-3])$/.exec(response.headers.get('X-Shursh-Theme')||'');
  if(!match)return;
- const revision=Number(match[1]),granted=match[3]==='1';
- if(!Number.isSafeInteger(revision)||revision<(currentUser.theme?.revision??0)||(!granted&&match[2]!=='base'))return;
- const next={available:granted?['base','winter']:['base'],active:match[2],revision};
- if(currentUser.theme?.revision===revision&&currentUser.theme?.active===next.active&&currentUser.theme?.available?.length===next.available.length)return;
+ const revision=Number(match[1]),mask=Number(match[3]);
+ const available=['base',...(mask&1?['winter']:[]),...(mask&2?['wonderland']:[])];
+ if(!Number.isSafeInteger(revision)||revision<(currentUser.theme?.revision??0)||!available.includes(match[2]))return;
+ const next={available,active:match[2],revision};
+ if(currentUser.theme?.revision===revision)return;
  currentUser.theme=next;syncAccountTheme();
 }
 function themeSettingsMarkup(){
- const state=currentUser?.theme,granted=!!state?.available.includes('winter');
- const active=granted?state.active:'base';
+ const state=currentUser?.theme,available=Array.isArray(state?.available)?state.available:['base'];
+ const granted=available.includes('winter')||available.includes('wonderland');
+ const active=available.includes(state?.active)?state.active:'base';
  return '<section class="panel profile-theme" data-theme-settings data-render-key="profile-theme"'+(granted?'':' hidden')+'><h2>Оформление</h2><p class="note">Выбери тему Шурш!</p>'+
   '<div class="theme-choices" role="group" aria-label="Тема оформления">'+
-  '<button class="btn btn-soft theme-choice" type="button" data-theme-choice="base" aria-pressed="'+(active==='base')+'"><span aria-hidden="true">☀</span> Базовая</button>'+
-  '<button class="btn btn-soft theme-choice" type="button" data-theme-choice="winter" aria-pressed="'+(active==='winter')+'"><span aria-hidden="true">❄</span> Зимнее волшебство</button></div></section>';
+  [['base','☀','Базовая'],['winter','❄','Зимнее волшебство'],['wonderland','✦','Christmas Wonderland']].map(([key,icon,label])=>
+   '<button class="btn btn-soft theme-choice" type="button" data-theme-choice="'+key+'" aria-pressed="'+(active===key)+'"'+(available.includes(key)?'':' hidden')+'><span aria-hidden="true">'+icon+'</span> '+label+'</button>').join('')+
+  '</div></section>';
 }
 let themeChoicePending=null;
 document.addEventListener('click',async event=>{
  const button=event.target.closest('[data-theme-choice]');
- if(!button||!currentUser?.theme?.available.includes('winter')||button.dataset.themeChoice===currentUser.theme.active)return;
+ if(!button||button.hidden||!currentUser?.theme?.available?.includes(button.dataset.themeChoice)||button.dataset.themeChoice===currentUser.theme.active)return;
  const epoch=ownerSessionEpoch,identity=currentUser.id;
  if(themeChoicePending?.epoch===epoch)return;
  const pending={epoch};themeChoicePending=pending;

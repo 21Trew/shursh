@@ -19,7 +19,7 @@ REQUIRED_FILES = {
     'public/pwa-180.png', 'public/pwa-192.png', 'public/pwa-512.png',
 }
 RESOURCE_FAMILIES = ('templates/*.html', 'public/fonts/*.woff2',
-                     'public/art/crayon/*.webp')
+                     'public/art/crayon/*.webp', 'public/art/wonderland/*.webp')
 
 
 def expand_braces(pattern):

@@ -27,7 +27,34 @@
         items.push(v.slice(start).trim());return items;
     };
     const unique = items => [...new Map(items.map(c=>[c.map(x=>Math.round(x*100)/100).join(','),c])).values()];
-    const paint = (s,under) => {
+    // RGB channel envelopes measured from the exact asset bytes protected
+    // by the independent static SHA-256 contract. Allow two levels for
+    // browser decoding/interpolation. A scene uses the full RGB envelope.
+    const textureBounds = {
+        'paper.webp':[[253,243,221],[255,254,241]],
+        'cranberry.webp':[[110,30,47],[145,38,53]]
+    };
+    const corners = ([lo,hi])=>[0,1,2,3,4,5,6,7].map(i=>[i&1?hi[0]:lo[0],i&2?hi[1]:lo[1],i&4?hi[2]:lo[2],1]);
+    const snowOutside = (s,node,target,index)=>{
+        const size=layers(s.backgroundSize)[index]?.match(/^auto ([\d.]+)px$/);
+        const pos=layers(s.backgroundPosition)[index];
+        const repeat=layers(s.backgroundRepeat)[index];
+        if(!size||!/^50% 0%$|^center top$/.test(pos||'')||!/^repeat-x$|^repeat no-repeat$/.test(repeat||'')||!node||!target)return false;
+        for(let n=node;n;n=n.parentElement)if(getComputedStyle(n).transform!=='none')return false;
+        const top=node.getBoundingClientRect().top+(parseFloat(s.borderTopWidth)||0);
+        return target.getBoundingClientRect().top>=top+Number(size[1])+1;
+    };
+    const boundedRatio = (fg,colors,raster)=>{
+        if(!fg||!colors?.length)return null;
+        if(raster&&fg[3]!==1)return null;
+        if(raster){
+            const f=lum(fg),ls=colors.map(lum);
+            if(f>=Math.min(...ls)&&f<=Math.max(...ls))return 1;
+        }
+        return Math.min(...colors.map(b=>{const a=lum(over(fg,b)),z=lum(b);return (Math.max(a,z)+.05)/(Math.min(a,z)+.05);}));
+    };
+    const paint = (s,under,node,target) => {
+        let raster=false;
         if(Number(s.opacity)!==1 || s.mixBlendMode!=='normal' || s.filter!=='none' ||
            (s.backdropFilter && s.backdropFilter!=='none') || (s.webkitBackdropFilter && s.webkitBackdropFilter!=='none'))
             return {reason:'compositing'};
@@ -36,9 +63,22 @@
         let colors=unique(under.map(b=>over(base,b)));
         if(s.backgroundImage==='none')return {colors};
         if(s.backgroundBlendMode.split(',').some(x=>x.trim()!=='normal'))return {reason:'background-blend'};
-        for(const layer of layers(s.backgroundImage).reverse()){
+        const imageLayers=layers(s.backgroundImage);
+        for(let index=imageLayers.length-1;index>=0;index--){
+            const layer=imageLayers[index];
             if(layer==='none')continue;
-            if(!/^(?:repeating-)?(?:linear|radial|conic)-gradient\(/.test(layer))return {reason:'image',detail:layer.slice(0,200)};
+            if(!/^(?:repeating-)?(?:linear|radial|conic)-gradient\(/.test(layer)){
+                const asset=layer.match(/\/art\/wonderland\/([a-z0-9.-]+\.webp)["']?\)$/)?.[1];
+                if(!asset)return {reason:'image',detail:layer.slice(0,200)};
+                if(textureBounds[asset]){
+                    colors=corners(textureBounds[asset]);raster=true;continue;
+                }
+                if(/^(desktop|mobile)-\d+w\.webp$/.test(asset)){
+                    colors=corners([[0,0,0],[255,255,255]]);raster=true;continue;
+                }
+                if(/^snow-(wide|short|lights)\.webp$/.test(asset)&&snowOutside(s,node,target,index))continue;
+                return {reason:'raster-geometry',detail:asset};
+            }
             const stops=(layer.match(/rgba?\([^)]*\)|\btransparent\b/g)||[]).map(color);
             if(stops.length<2||stops.some(c=>!c))return {reason:'unparsed-gradient'};
             // Test endpoints plus intermediate stops; report as a conservative
@@ -48,7 +88,7 @@
             colors=unique(candidates.flatMap(a=>colors.map(b=>over(a,b))));
             if(colors.length>256)return {reason:'gradient-complexity'};
         }
-        return {colors};
+        return {colors,raster};
     };
     const backgrounds = el => {
         // Find the nearest opaque painted surface; an opaque child covers a
@@ -56,14 +96,14 @@
         const chain=[];
         for(let n=el;n;n=n.parentElement){
             const s=getComputedStyle(n),c=color(s.backgroundColor);
-            chain.push(s);
+            chain.push({s,node:n});
             if(c&&c[3]===1&&Number(s.opacity)===1&&s.mixBlendMode==='normal'&&s.filter==='none')break;
         }
-        let colors=[[255,255,255,1]];
-        for(const s of chain.reverse()){
-            const v=paint(s,colors);
+        let colors=[[255,255,255,1]],raster=false;
+        for(const {s,node} of chain.reverse()){
+            const v=paint(s,colors,node,el);
             if(!v.colors)return v;
-            colors=v.colors;
+            colors=v.colors;raster=raster||!!v.raster;
         }
         // Existing brush markers are not full button backgrounds. Record
         // their color independently; do not silently substitute the page.
@@ -73,7 +113,7 @@
             if(marker&&marker[3]>0)return {reason:'marker-geometry',marker:ps.backgroundColor,markerUnder:colors};
             if(ps.backgroundImage!=='none')return {reason:'pseudo-image'};
         }
-        return {colors,gradient:chain.some(s=>s.backgroundImage!=='none')};
+        return {colors,raster,gradient:chain.some(({s})=>s.backgroundImage!=='none')};
     };
     const contrast = (a,b) => {
         const x=lum(over(a,b)),y=lum(b);
@@ -149,11 +189,16 @@
         const label=(direct||((el.matches('button,a,label,summary,[role=button],td,th'))?el.innerText:'')||el.value||el.placeholder||el.getAttribute('aria-label')||'').trim().slice(0,100);
         if(!label)continue;
         const fg=color(s.color),bg=backgrounds(el);
-        const ratio=fg&&bg.colors?Math.min(...bg.colors.map(b=>{const a=lum(over(fg,b)),z=lum(b);return (Math.max(a,z)+.05)/(Math.min(a,z)+.05);})):null;
+        const bound=boundedRatio(fg,bg.colors,bg.raster);
         const large=parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.667&&parseInt(s.fontWeight)>=700);
         const minimum=large?3:4.5;
+        // A whole-image envelope below the threshold is not proof of failure
+        // at the glyph location. Preserve it as a mandatory visual review.
+        const uncertain=bg.raster&&(bound===null||bound<minimum);
+        const ratio=uncertain?null:bound;
         result.push({label,tag:el.tagName,cls:el.className.toString().slice(0,150),color:s.color,background:bg.colors?.[0]??null,
-            ratio,minimum,method:bg.gradient?'gradient-bound':'solid',reason:bg.reason??null,detail:bg.detail??null,marker:bg.marker??null,
+            ratio,minimum,method:bg.raster?'raster-channel-bound':bg.gradient?'gradient-bound':'solid',reason:uncertain?'raster-geometry':bg.reason??null,detail:bg.detail??null,marker:bg.marker??null,
+            ...(uncertain||bg.reason==='raster-geometry'?{lowerBound:bound,rect:rectData(rect)}:{}),
             status:el.disabled?'disabled':ratio===null?'review':ratio>=minimum?'pass':'fail',
             ...(bg.reason==='marker-geometry'||(bg.reason==='compositing'&&el.matches('a,button'))?{geometry:markerEvidence(el,bg,fg)}:{})});
     }

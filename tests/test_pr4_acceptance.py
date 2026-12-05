@@ -4742,11 +4742,17 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
     """Unmodified acceptance path remains mandatory; probes cannot turn RED into GREEN."""
     if engine=='webkit':
         monkeypatch.setenv('DEBUG','pw:browser')
+    # Preserve the full legacy seasonal scenario and run the same acceptance
+    # for the independent Wonderland grant. Separate artifact directories.
+    season='winter'
     try:
-        run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys)
+        run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,season=season)
+        season='wonderland'
+        run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,season=season)
     except Exception as error:
         if engine=='webkit' and 'Page crashed' in str(error):
             out=OUTPUT/'christmas-mode'
+            if season=='wonderland':out=out/'wonderland'
             results=[]
             for variant in ('blur_before_reload','detach_before_zero','no_snow_raster'):
                 row={'variant':variant,'status':'running'}
@@ -4755,7 +4761,7 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
                 report.write_text(json.dumps(results,indent=2),encoding='utf-8')
                 try:
                     run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,
-                                                            diagnostic_variant=variant)
+                                                            diagnostic_variant=variant,season=season)
                     row['status']='reloaded'
                 except Exception as probe_error:
                     row.update(status='failed',error_type=type(probe_error).__name__,
@@ -4765,29 +4771,56 @@ def test_christmas_mode_preference_and_layout(browser_https,application,engine,m
         raise
 
 
+def audit_wonderland_paint(page,out,stem):
+    """Compare actual same-document geometry with the original CSS, not fixtures."""
+    script=Path(__file__).with_name('wonderland-audit.js').read_text(encoding='utf-8')
+    result=page.evaluate(script)
+    (out/f'{stem}-wonderland-ab.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+    # Keep every report before the strict final gate. Diagnostic runs that
+    # intentionally exit early must still fail immediately on a bad A/B.
+    failures=validate_wonderland_ab(result)
+    if failures and 'diagnostic' in out.parts:
+        raise AssertionError((stem,failures,result))
+    return result
+
+
+def validate_wonderland_ab(result):
+    failures=[]
+    if not all(result.get(key) is True for key in ('clockGuard','stableBefore','sameNodes','sameScroll','sameFocus')):
+        failures.append('unstable-clock-or-dom-focus-scroll')
+    if result['failures'] or result['maxDelta']>.25:
+        failures.append('geometry-or-style')
+    if result['wonderland']:
+        if not result['decoded'] or not all(row['width']>0 and row['height']>0 for row in result['decoded']):
+            failures.append('image-decode')
+    elif result['decoded']:
+        failures.append('non-wonderland-theme-image')
+    return failures
+
+
 def audit_seasonal_contrast(page,out,stem,root='body'):
     """Archive real computed foreground/background bounds and explicit review gaps."""
     script=Path(__file__).with_name('contrast-audit.js').read_text(encoding='utf-8')
     rows=page.evaluate(script,root)
     assert rows,(stem,root)
     (out/f'{stem}-contrast-audit.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding='utf-8')
+    audit_wonderland_paint(page,out,stem)
     return rows
 
 
-def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,out):
+def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,out,season='winter'):
     """Use a real authenticated admin with server-selected winter theme."""
     from test_cloud import call
     path=f'/api/admin/users/{owner_id}/themes'
     original=call(owner,'GET',path).json['theme']
     ctx=None
     try:
-        if 'winter' not in original['available']:
-            active=call(owner,'PATCH',path,{'theme':'winter','enabled':True,'revision':original['revision']}).json['theme']
-        elif original['active']!='winter':
-            active=call(owner,'PATCH','/api/profile/theme',{'theme':'winter','revision':original['revision']}).json['theme']
-        else:
-            active=original
-        assert active['active']=='winter'
+        active=original
+        if season not in active['available']:
+            active=call(owner,'PATCH',path,{'theme':season,'enabled':True,'revision':active['revision']}).json['theme']
+        if active['active']!=season:
+            active=call(owner,'PATCH','/api/profile/theme',{'theme':season,'revision':active['revision']}).json['theme']
+        assert active['active']==season
         with monkeypatch.context() as settings:
             settings.setenv('SHURSH_SUPPORT_MANAGED','1')
             ctx=browser.new_context(ignore_https_errors=True,viewport={'width':1440,'height':900},
@@ -4878,13 +4911,13 @@ def audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,o
     finally:
         if ctx is not None:ctx.close()
         state=call(owner,'GET',path).json['theme']
-        if 'winter' not in original['available'] and 'winter' in state['available']:
-            call(owner,'PATCH',path,{'theme':'winter','enabled':False,'revision':state['revision']})
-        elif original['active']!=state['active']:
+        if season not in original['available'] and season in state['available']:
+            state=call(owner,'PATCH',path,{'theme':season,'enabled':False,'revision':state['revision']}).json['theme']
+        if original['active']!=state['active']:
             call(owner,'PATCH','/api/profile/theme',{'theme':original['active'],'revision':state['revision']})
 
 
-def run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,diagnostic_variant=None):
+def run_christmas_mode_preference_and_layout(browser_https,application,engine,monkeypatch,capsys,diagnostic_variant=None,season='winter'):
     """Server-owned access, account preference and the seasonal rendering hooks."""
     from test_cloud import login,call,IDS
     from cloud import db
@@ -4900,6 +4933,9 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
     call(member,'POST',f'/api/santas/{eid}/my-wishes',{'title':'Winter photo','image_data':png},201)
     call(member,'POST',f'/api/santas/{eid}/my-wishes',{'title':'Winter wish'},201)
     out=OUTPUT/'christmas-mode'
+    if season=='wonderland':out=out/'wonderland'
+    permission_field='theme_enabled' if season=='winter' else 'wonderland_enabled'
+    grant_label='Зимняя доступна' if season=='winter' else 'Wonderland доступна'
     if diagnostic_variant:
         out=out/'diagnostic'/diagnostic_variant
     out.mkdir(parents=True,exist_ok=True)
@@ -4935,7 +4971,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
             try:
                 if not diagnostic_variant:
                     reset_disposable_viewport_quota()
-                    audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,out)
+                    audit_winter_admin(browser,browser_https,owner,owner_id,engine,monkeypatch,out,season=season)
                     reset_disposable_viewport_quota()
                 admin_ctx=browser.new_context(ignore_https_errors=True,viewport={'width':1440,'height':900},service_workers='block',reduced_motion='reduce')
                 manager=admin_ctx.new_page()
@@ -4946,9 +4982,9 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                 expect(grant).to_have_text('Базовая')
                 grant.click()
                 expect(manager.locator('.modal')).to_be_visible()
-                manager.locator('label.shursh-checkbox').filter(has=manager.locator('[name=theme_enabled]')).click()
+                manager.locator('label.shursh-checkbox').filter(has=manager.locator('[name='+permission_field+']')).click()
                 manager.locator('.modal button[type=submit]').click()
-                expect(grant).to_have_text('Зимняя доступна')
+                expect(grant).to_have_text(grant_label)
                 manager.screenshot(path=str(out/f'{engine}-admin-themes.png'),animations='disabled')
                 viewports=((320,568),) if diagnostic_variant else ((320,568),(390,844),(1440,900))
                 for width,height in viewports:
@@ -4986,7 +5022,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                 (out/'stage.json').write_text(json.dumps({'stage':label,'crashes':crash_trace}),encoding='utf-8')
                         page.on('pageerror',lambda err:errors.append(str(err)))
                         seasonal_requests=[]
-                        page.on('request',lambda req:seasonal_requests.append(req.url) if '/art/crayon/winter-' in req.url else None)
+                        page.on('request',lambda req:seasonal_requests.append(req.url) if '/art/crayon/winter-' in req.url or '/art/wonderland/' in req.url else None)
                         page.goto(browser_https+'/')
                         expect(page.locator('.hero-copy h1')).to_be_visible()
                         assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
@@ -4994,13 +5030,16 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         page.locator('.cookie-notice button').click()
                         page.evaluate("()=>Promise.race([document.fonts.ready,new Promise((_,reject)=>setTimeout(()=>reject(new Error('font readiness timeout')),8000))])")
                         assert not seasonal_requests,seasonal_requests
+                        audit_wonderland_paint(page,out,f'{engine}-{width}-base-landing')
+                        assert not seasonal_requests,seasonal_requests
                         page.screenshot(path=str(out/f'{engine}-{width}-base-landing.png'),animations='disabled')
                         # Every device starts with the account choice, not localStorage.
                         state=call(owner,'GET',path).json['theme']
-                        if state['active']=='base':
-                            call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':state['revision']})
+                        if state['active']!=season:
+                            call(member,'PATCH','/api/profile/theme',{'theme':season,'revision':state['revision']})
                         browser_login(page,'other@example.test')
                         expect(page.locator('html')).to_have_attribute('data-christmas','')
+                        assert page.evaluate("()=>document.documentElement.hasAttribute('data-wonderland')")== (season=='wonderland')
                         composition={}
                         def absent_decor(selector):
                             return page.locator(selector).first.evaluate("""el=>{
@@ -5051,7 +5090,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                     for(const pseudo of [null,'::before','::after']){
                                         const bg=getComputedStyle(el,pseudo).backgroundImage;
                                         for(const m of bg.matchAll(/url\(["']?([^"')]+)["']?\)/g)){
-                                            if(m[1].includes('/art/crayon/winter-'))urls.add(m[1]);
+                                            if(m[1].includes('/art/crayon/winter-')||m[1].includes('/art/wonderland/'))urls.add(m[1]);
                                         }
                                     }
                                 }
@@ -5065,11 +5104,13 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                                 composition[name]=heading.evaluate("el=>getComputedStyle(el).backgroundImage")
                             if name in ('dashboard','dashboard-reload','winter-landing-fixture'):
                                 art=page.locator('.hero-stage' if name=='winter-landing-fixture' else '.dashboard-welcome-art')
-                                assert art.evaluate("""el=>{
+                                assert art.evaluate("""(el,arg)=>{
                                     const s=getComputedStyle(el,'::before');
-                                    return (s.maskImage||s.webkitMaskImage||'none')!=='none'&&
-                                      s.backgroundImage.includes('winter-');
-                                }"""),name
+                                    const mask=s.maskImage||s.webkitMaskImage||'none';
+                                    if(arg.season==='winter')return mask!=='none'&&s.backgroundImage.includes('winter-')&&!s.backgroundImage.includes('/art/wonderland/');
+                                    return s.backgroundImage.includes('/art/wonderland/shurshik-gift.webp')&&
+                                      (arg.landing?mask!=='none':mask==='none')&&s.backgroundSize==='contain';
+                                }""",{'landing':name=='winter-landing-fixture','season':season}),name
                                 if name!='winter-landing-fixture':
                                     assert art.evaluate("el=>getComputedStyle(el).backgroundImage==='none'")
                             page.evaluate("scrollTo({top:0,behavior:'instant'})")
@@ -5310,7 +5351,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         page.screenshot(path=str(out/f'{engine}-{width}-customization.png'),animations='disabled')
                         page.locator('[data-hat-field=hat_color][data-hat-choice=red]').click()
                         expect(page.locator('[data-hat-field=hat_color][data-hat-choice=red]')).to_have_attribute('aria-pressed','true')
-                        winter=panel.locator('[data-theme-choice=winter]')
+                        winter=panel.locator('[data-theme-choice='+season+']')
                         normal=panel.locator('[data-theme-choice=base]')
                         expect(winter).to_have_attribute('aria-pressed','true')
                         check_snow()
@@ -5336,6 +5377,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         assert page.locator('.modal-fixed-footer').evaluate("el=>getComputedStyle(el).boxShadow==='none'")
                         assert page.locator('.modal').evaluate("el=>getComputedStyle(el).transform==='none'")
                         page.screenshot(path=str(out/f'{engine}-{width}-profile-modal.png'),animations='disabled')
+                        audit_wonderland_paint(page,out,f'{engine}-{width}-profile-modal')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         capture('profile','.social-page-heading')
@@ -5402,9 +5444,46 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         page.locator('[data-profile-tab-choice=customization]').click()
                         expect(normal).to_have_attribute('aria-pressed','true')
                         expect(panel).to_be_visible()
+                        audit_wonderland_paint(page,out,f'{engine}-{width}-base-profile')
                         stage('base preference persisted; open game')
                         if diagnostic_variant:
                             return
+                        if season=='wonderland':
+                            state=call(owner,'GET',path).json['theme']
+                            assert state['available']==['base','wonderland'] and state['active']=='base'
+                            state=call(owner,'PATCH',path,{'theme':'winter','enabled':True,'revision':state['revision']}).json['theme']
+                            assert state['available']==['base','winter','wonderland'] and state['active']=='base'
+                            page.evaluate("()=>api('/api/me',{timeoutMs:9000})")
+                            legacy=panel.locator('[data-theme-choice=winter]')
+                            expect(legacy).to_be_visible()
+                            expect(winter).to_be_visible()
+                            expect(normal).to_have_attribute('aria-pressed','true')
+                            expect(page.locator('#winter-snow')).to_have_count(0)
+                            audit_wonderland_paint(page,out,f'{engine}-{width}-all-themes-base')
+                            page.screenshot(path=str(out/f'{engine}-{width}-three-theme-choices.png'),animations='disabled')
+                            legacy.click()
+                            expect(legacy).to_have_attribute('aria-pressed','true')
+                            expect(page.locator('html')).to_have_attribute('data-christmas','')
+                            assert not page.evaluate("document.documentElement.hasAttribute('data-wonderland')")
+                            check_snow()
+                            page.evaluate('window.__sharedSeasonSnow=winterSnow')
+                            audit_wonderland_paint(page,out,f'{engine}-{width}-all-themes-winter')
+                            winter.click()
+                            expect(winter).to_have_attribute('aria-pressed','true')
+                            expect(page.locator('html')).to_have_attribute('data-wonderland','')
+                            check_snow()
+                            assert page.evaluate('window.__sharedSeasonSnow===winterSnow')
+                            audit_wonderland_paint(page,out,f'{engine}-{width}-all-themes-wonderland')
+                            assert call(member,'GET','/api/me').json['user']['theme']['active']=='wonderland'
+                            normal.click()
+                            expect(normal).to_have_attribute('aria-pressed','true')
+                            expect(page.locator('#winter-snow')).to_have_count(0)
+                            assert not page.evaluate("document.documentElement.hasAttribute('data-wonderland')")
+                            state=call(owner,'GET',path).json['theme']
+                            state=call(owner,'PATCH',path,{'theme':'winter','enabled':False,'revision':state['revision']}).json['theme']
+                            assert state['available']==['base','wonderland'] and state['active']=='base'
+                            page.evaluate("()=>api('/api/me',{timeoutMs:9000})")
+                            expect(legacy).to_be_hidden()
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
                         cards=page.locator('.my-wishes-list .game-gift-card')
                         expect(cards).to_have_count(2)
@@ -5423,7 +5502,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         stage('gift photo decoded')
                         expect(page.locator('.my-wishes-list .game-gift-placeholder')).to_have_count(1)
                         stage('switch theme while preserving card identity')
-                        result=page.evaluate("""async()=>{
+                        result=page.evaluate("""async season=>{
                           const root=document.querySelector('.my-wishes-list'),track=root.querySelector('.game-gifts-track');
                           const nodes=[...root.querySelectorAll('.game-gift-card,.game-gift-primary,.wish-image,.wish-image>img')];
                           const avatar=document.querySelector('.header-avatar'),emoji=avatar.textContent;
@@ -5435,7 +5514,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                           const initialBackground=getComputedStyle(placeholder).backgroundImage;
                           const observer=new MutationObserver(()=>{});
                           observer.observe(root,{childList:true,subtree:true});
-                          await api('/api/profile/theme',{method:'PATCH',body:{theme:'winter',revision:currentUser.theme.revision}});
+                          await api('/api/profile/theme',{method:'PATCH',body:{theme:season,revision:currentUser.theme.revision}});
                           const themed=getComputedStyle(placeholder).backgroundImage;
                           const photoBadge=getComputedStyle(picture.parentElement,'::after').backgroundImage;
                           const hat=getComputedStyle(avatar,'::after');
@@ -5445,7 +5524,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             no_stocking:!themed.includes('winter-stocking-')&&!photoBadge.includes('winter-stocking-'),hat:hat.backgroundImage.includes('winter-hat-')&&hat.pointerEvents==='none',
                             overflow:document.documentElement.scrollWidth-innerWidth};
                           observer.disconnect();return result;
-                        }""")
+                        }""",season)
                         stage('theme switch geometry measured')
                         assert all(result[k] for k in ('identity','focus','geometry','scroll','emoji','photo','no_stocking','hat')),result
                         assert result['mutations']==0 and result['overflow']<=2,result
@@ -5455,13 +5534,14 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         check_snow()
                         assert absent_decor('#modal-root .modal')
                         page.screenshot(path=str(out/f'{engine}-{width}-gift-modal.png'),animations='disabled')
+                        audit_wonderland_paint(page,out,f'{engine}-{width}-gift-modal')
                         page.keyboard.press('Escape')
                         expect(page.locator('.modal')).to_have_count(0)
                         check_snow()
                         if width==1440:
                             # Same browser context: switch from a themed user to
                             # an ungranted account, then back while access is valid.
-                            old_theme=page.evaluate("()=>({id:currentUser.id,revision:currentUser.theme.revision})")
+                            old_theme=page.evaluate("()=>({id:currentUser.id,revision:currentUser.theme.revision,active:currentUser.theme.active})")
                             page.locator('header [data-action="logout"]').click()
                             expect(page.locator('header [data-open="login"]')).to_be_visible()
                             expect(page).to_have_url(browser_https+'/')
@@ -5478,7 +5558,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             # must both be ignored, even with a larger revision.
                             page.evaluate("""old=>{
                               const response=new Response('',{headers:{
-                                'X-Shursh-Viewer':old.id,'X-Shursh-Theme':(old.revision+100)+':winter:1'}});
+                                'X-Shursh-Viewer':old.id,'X-Shursh-Theme':(old.revision+100)+':'+old.active+':'+(old.active==='wonderland'?2:1)}});
                               applyAccountThemeHeader(response,currentUser.id);
                               applyAccountThemeHeader(response,old.id);
                             }""",old_theme)
@@ -5518,20 +5598,21 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             page.evaluate("window.__restoreLogoutFetch()")
                             browser_login(page,'other@example.test')
                             expect(page.locator('html')).to_have_attribute('data-christmas','')
-                            assert page.evaluate("currentUser.theme.active==='winter'")
+                            assert page.evaluate("()=>currentUser.theme.active")==season
+                            assert page.evaluate("()=>document.documentElement.hasAttribute('data-wonderland')")== (season=='wonderland')
                             page.evaluate("p=>nav(p)",'/santa/'+str(eid))
                             expect(cards).to_have_count(2)
                             result['account_switch']='passed'
                             grant.click()
                             expect(manager.locator('.modal')).to_be_visible()
-                            manager.locator('label.shursh-checkbox').filter(has=manager.locator('[name=theme_enabled]')).click()
+                            manager.locator('label.shursh-checkbox').filter(has=manager.locator('[name='+permission_field+']')).click()
                             manager.locator('.modal button[type=submit]').click()
                             expect(grant).to_have_text('Базовая')
                             page.evaluate("()=>api('/api/me',{timeoutMs:9000})")
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                             # A late response cannot restore a revoked theme.
-                            page.evaluate("""()=>applyAccountThemeHeader(new Response('',{headers:{
-                              'X-Shursh-Viewer':currentUser.id,'X-Shursh-Theme':(currentUser.theme.revision-1)+':winter:1'}}),currentUser.id)""")
+                            page.evaluate("""season=>applyAccountThemeHeader(new Response('',{headers:{
+                              'X-Shursh-Viewer':currentUser.id,'X-Shursh-Theme':(currentUser.theme.revision-1)+':'+season+':'+(season==='wonderland'?2:1)}}),currentUser.id)""",season)
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                             page.evaluate("nav('/profile')")
                             expect(page.locator('[data-profile-tab-choice=customization]')).to_be_visible()
@@ -5541,6 +5622,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                         records.append({'width':width,'composition_palettes':len(set(composition.values())),
                                         'old_decor_absent':True,'modal_decor_absent':True,'snow_layers':7,**result})
                         assert not any(re.search(r'winter-(?:garland|fir|berries|icicles|snowdrift|lantern|stocking)',u) for u in seasonal_requests),seasonal_requests
+                        if season=='winter':assert not any('/art/wonderland/' in u for u in seasonal_requests),seasonal_requests
                         assert not errors,errors
                     finally:ctx.close()
             finally:browser.close()
@@ -5570,7 +5652,21 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
         (out/f'{engine}-contrast-summary.json').write_text(json.dumps({
             'reports':len(files),'failures':failures,'requires_visual_review':reviews
         },ensure_ascii=False,indent=2),encoding='utf-8')
-        assert not failures,failures
+        ab_files=sorted(out.glob(f'{engine}-*-wonderland-ab.json'))
+        ab_failures=[]
+        # 45 seasonal contrast captures plus four independent A/B captures
+        # (base landing, base profile, profile modal, gift modal) per viewport.
+        expected_ab=66 if season=='wonderland' else 57
+        if len(ab_files)!=expected_ab:
+            ab_failures.append({'inventory':len(ab_files),'expected':expected_ab})
+        for file in ab_files:
+            result=json.loads(file.read_text(encoding='utf-8'))
+            defects=validate_wonderland_ab(result)
+            if defects:ab_failures.append({'file':file.name,'defects':defects,'result':result})
+        (out/f'{engine}-wonderland-ab-summary.json').write_text(json.dumps({
+            'reports':len(ab_files),'failures':ab_failures
+        },ensure_ascii=False,indent=2),encoding='utf-8')
+        assert not failures and not ab_failures,{'contrast':failures,'wonderland_ab':ab_failures}
 
 
 

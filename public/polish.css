@@ -2256,3 +2256,197 @@ html[data-christmas] #app .shursh-checkbox input:focus-visible+.shursh-checkbox-
 html[data-christmas] #modal-root .shursh-checkbox input:focus-visible+.shursh-checkbox-mark {
   outline-color:#4c5844;
 }
+
+
+/* New choice only; legacy visible choices retain their existing sizes. */
+.theme-choices .theme-choice[hidden],[data-theme-unavailable][hidden]{display:none!important}
+.theme-choices .theme-choice[data-theme-choice="wonderland"]::before{background:linear-gradient(155deg,#302c56 0 42%,#9a657a 43% 66%,#f0dfce 67%)}
+
+/* Christmas Wonderland V3 — paint-only candidate for UI ac70b8448b44eca0cecc.
+ * Load AFTER polish.css (or append this block). No layout or application JS.
+ * All art URLs are relative to public/ (the same convention as polish.css).
+ */
+html[data-wonderland] {
+  --ww-scene: url('art/wonderland/desktop-1280w.webp');
+  --ww-snow: url('art/wonderland/snow-wide.webp');
+  --ww-snow-short: url('art/wonderland/snow-short.webp');
+  --ww-lights: url('art/wonderland/snow-lights.webp');
+  --ww-paper: url('art/wonderland/paper.webp');
+  --ww-red: url('art/wonderland/cranberry.webp');
+  --ww-scrim: rgba(17,19,37,.74);
+  --ww-night: #202842;
+  --ww-cream: #fff5df;
+  --ww-ink: #233b2c;
+  --winter-hero: url('art/wonderland/shurshik-gift.webp');
+  --winter-dashboard: url('art/wonderland/shurshik-gift.webp');
+  --winter-scene: url('art/wonderland/shurshik-envelope.webp');
+}
+@media (min-width: 1281px) {
+  html[data-wonderland] { --ww-scene: url('art/wonderland/desktop-1672w.webp'); }
+}
+@media (min-width: 761px) and (max-width: 960px) and (max-resolution: 1.5dppx) {
+  html[data-wonderland] { --ww-scene: url('art/wonderland/desktop-960w.webp'); }
+}
+@media (max-width: 760px) {
+  html[data-wonderland] { --ww-scene: url('art/wonderland/mobile-720w.webp'); --ww-snow: var(--ww-snow-short); }
+}
+@media (max-width: 480px) and (max-resolution: 1.5dppx) {
+  html[data-wonderland] { --ww-scene: url('art/wonderland/mobile-480w.webp'); }
+}
+@media (max-width: 760px) and (min-resolution: 2dppx) {
+  html[data-wonderland] { --ww-scene: url('art/wonderland/mobile-941w.webp'); }
+}
+/* Full V3 scenery is one independent paint layer, with bounded luminance
+   under exposed legacy labels (including gold). Keep every scroll container. */
+html[data-wonderland] body {
+  background-color: var(--ww-night);
+  background-image: linear-gradient(var(--ww-scrim),var(--ww-scrim)), var(--ww-scene);
+  background-position: center top, center top;
+  background-size: cover, cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+@media (max-width: 760px) {
+  /* Avoid fixed-background rendering bugs on mobile Safari. */
+  html[data-wonderland] body {
+    background-attachment: scroll;
+    background-image: linear-gradient(to bottom,var(--ww-scrim) 0%,var(--ww-scrim) 72%,var(--ww-night) 100%),var(--ww-scene);
+    background-size: 100% calc(100vw * 1.777),100% auto;
+  }
+}
+/* Dashboard only: the original CI reports expose text on section headings
+   and footer, not in the open snowy field. Keep those existing text surfaces
+   protected and let the scene retain its warm light between the cards.
+   Other routes keep the conservative full-surface scrim. */
+html[data-wonderland]:has(#app .dashboard-page) body {
+  --ww-scrim: rgba(17,19,37,.30);
+}
+html[data-wonderland] #app:has(.dashboard-page) .footer,
+html[data-wonderland] #app .dashboard-page .dashboard-section-head > div:first-child,
+html[data-wonderland] #app .dashboard-page .dashboard-section-head .text-link {
+  background-color: rgba(17,19,37,.78);
+  border-radius: 6px;
+  box-shadow: 0 0 10px 5px rgba(17,19,37,.78),0 0 18px 10px rgba(17,19,37,.34);
+}
+/* Header surface only. Existing active marker, sticky behaviour, and icons unchanged. */
+html[data-wonderland] .site-header {
+  background-color: #8f2433;
+  background-image: var(--ww-red);
+  background-repeat: repeat;
+  border-bottom-color: #b75a5c;
+  box-shadow: inset 0 -1px 0 #eab36d80, 0 5px 16px #16122555;
+}
+html[data-wonderland] :is(.mobile-nav-bar,.mobile-nav-spin) {
+  background-color: #8f2433;
+  background-image: var(--ww-red);
+  background-repeat: repeat;
+  border-color: #b75a5c;
+}
+/* The original hero paint was a dark gradient. The artwork is retained in the
+   existing dedicated slot: no new DOM, generated content, or layout dimensions. */
+html[data-wonderland] #app :is(.hero,.dashboard-welcome) {
+  background-color: #202842;
+  background-image: var(--ww-snow), linear-gradient(110deg,#202842 0%,#302b4d 62%,#443453 100%);
+  background-position: top center, center;
+  background-size: auto 18px, cover;
+  background-repeat: repeat-x, no-repeat;
+  border-color: #c5a68c;
+  box-shadow: inset 0 1px 1px #ffefce55, 0 6px 26px #17112855;
+}
+/* On a wide dashboard, the original art track occupies the rightmost 36%.
+   The vivid scene is confined to that area; keep text side fully opaque.
+   The base dark gradient remains for narrower layouts. */
+@media (min-width: 1025px) {
+  html[data-wonderland] #app .dashboard-welcome {
+    background-color: transparent;
+    background-image: var(--ww-snow), linear-gradient(90deg,#202842 0%,#202842 68%,#20284222 100%);
+    background-position: top center, center;
+    background-size: auto 21px, cover;
+    background-repeat: repeat-x, no-repeat;
+  }
+}
+@media (max-width: 760px) {
+  html[data-wonderland] #app :is(.hero,.dashboard-welcome) { background-size: auto 10px, cover; }
+}
+html[data-wonderland] #app .dashboard-welcome-art::before {
+  background-image: var(--winter-dashboard);
+  background-size: contain;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+/* Existing opaque paper islands. Texture luminance is bounded at/above #fff5df.
+   Never repaint photos, user covers, QR codes, text inputs, checkbox marks,
+   selected tabs, chat messages, admin tables or the hat editor itself. */
+html[data-wonderland] #app :is(.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-metrics>div,.dashboard-empty,.list-info,.wish-content,.friend-wishlist-stack,.santa-progress,.shared-santa-card,.dashboard-santa-card,.santa-list-card) {
+  background-color: #fff5df;
+  background-image: var(--ww-paper);
+  background-repeat: repeat;
+  background-size: auto;
+  border-color: #c5b893;
+  box-shadow: inset 0 1px 1px #fffdf6, 0 6px 18px #24182e45;
+}
+/* Use the snow cap as a background (not an overlay). Only large padded cards.
+   No negative margins or generated hit targets. */
+html[data-wonderland] #app .dashboard-santa-card {
+  background-image: var(--ww-snow-short), var(--ww-paper);
+  background-position: top center, top left;
+  background-size: auto 15px, auto;
+  background-repeat: repeat-x, repeat;
+}
+html[data-wonderland] #app .list-card,
+html[data-wonderland] #app .wish-card {
+  box-shadow: inset 0 1px 0 #fffdf6,0 6px 20px #21132e55;
+}
+/* Normal list illustration cover only. Never touch a custom cover/photo.
+   The stamp is painted by the original stylesheet above this background. */
+html[data-wonderland] #app .list-card .list-cover:has(.wishlist-cover-art):not(:has(.custom-wishlist-cover)) {
+  background-image: var(--ww-snow-short);
+  background-position: top center;
+  background-size: auto 12px;
+  background-repeat: repeat-x;
+}
+/* Give ordinary panels depth without repainting semantic fills. */
+html[data-wonderland] #app .panel {
+  box-shadow: inset 0 1px 0 #fffdf680,0 6px 18px #24182e45;
+}
+/* Game hero: the existing grid and status/menu remain untouched. Snow lights
+   are confined to the card's top 11px, below its verified 15px+ padding. */
+html[data-wonderland] #app .santa-game-hero {
+  background-color: #70263b;
+  background-image: var(--ww-lights),linear-gradient(120deg,#70263b,#8a3043);
+  background-position: center top, center;
+  background-size: auto 11px, cover;
+  background-repeat: repeat-x, no-repeat;
+  border-color: #c5a68c;
+  box-shadow: inset 0 1px 1px #fff2df50,0 7px 22px #24182e55;
+}
+/* Keep the original Santa game illustration visible; its independent geometry
+   is already accepted. New Shurshik art enters only existing winter CSS slots. */
+@media (max-width: 760px) {
+  html[data-wonderland] #app .dashboard-santa-card { background-size: auto 9px, auto; }
+}
+/* Preserve existing fill/foreground pairs and every interactive state. Only
+   tactile highlight/shadow for buttons; no blanket color overrides. */
+html[data-wonderland] #app :is(.btn-dark,.btn-peach,.btn-soft,.btn-lilac):not(:disabled):not([aria-disabled=true]),
+html[data-wonderland] #modal-root :is(.btn-dark,.btn-peach,.btn-soft,.btn-lilac):not(:disabled):not([aria-disabled=true]) {
+  box-shadow: inset 0 1px 0 #ffffff35,0 2px 6px #39243326;
+}
+/* Modal fixed header, body and footer keep their sizes, scroll and behaviour. */
+html[data-wonderland] #modal-root .modal,
+html[data-wonderland] #modal-root .modal-scroll-area {
+  background-color: #fff5df;
+  background-image: var(--ww-paper);
+  background-repeat: repeat;
+  background-size: auto;
+}
+html[data-wonderland] #modal-root .modal-fixed-header,
+html[data-wonderland] #modal-root .modal-fixed-footer {
+  background-color: #fff5df;
+  background-image: var(--ww-paper);
+  background-size: auto;
+  background-repeat: repeat;
+  border-color: #c5b893;
+}
+html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8; }
+/* No changes to #winter-snow, reduced motion, tabindex, events or navigation. */
+
