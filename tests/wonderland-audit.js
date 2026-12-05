@@ -7,6 +7,8 @@ async () => {
     if(start<0)throw new Error('Wonderland CSS block missing');
     const rules=[...sheet.cssRules].slice(start).map(r=>r.cssText);
     const winter=document.documentElement.hasAttribute('data-christmas');
+    const wonderland=document.documentElement.hasAttribute('data-wonderland');
+    if(wonderland&&!winter)throw new Error('Missing shared seasonal marker');
     const urls=new Set();
     const nodes=[document.documentElement,...document.documentElement.querySelectorAll('*')];
     for(const n of nodes){
@@ -21,10 +23,10 @@ async () => {
     }
     const scenery=[...urls].filter(u=>/\/(?:desktop|mobile)-\d+w\.webp$/.test(u));
     let expected=null;
-    if(winter){
+    if(wonderland){
         expected=innerWidth<=760?(devicePixelRatio>=2?'mobile-941w.webp':innerWidth<=480&&devicePixelRatio<=1.5?'mobile-480w.webp':'mobile-720w.webp'):(innerWidth>=1281?'desktop-1672w.webp':innerWidth<=960&&devicePixelRatio<=1.5?'desktop-960w.webp':'desktop-1280w.webp');
         if(scenery.length!==1||!scenery[0].endsWith('/'+expected))throw new Error('Unexpected responsive scene '+JSON.stringify({scenery,expected}));
-    }else if(urls.size)throw new Error('Wonderland asset painted in base theme');
+    }else if(urls.size)throw new Error('Wonderland asset painted in non-Wonderland theme');
     const decoded=await Promise.race([
         Promise.all([...urls].map(async url=>{
             const u=new URL(url,location.href);
@@ -37,10 +39,11 @@ async () => {
     // Compare settled layout rather than arbitrary frames of independent
     // CSS animations. Live animation/interaction assertions run without this
     // test-only CSSOM guard. Keep scroll, focus, node and image checks strict.
-    const clockRule=':is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock), :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::before, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }';
+    const clockRule=':is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock), :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::before, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::after { animation:none!important; animation-play-state:paused!important; transition:none!important; scroll-behavior:auto!important; }';
     const guardIndex=start;
     sheet.insertRule(clockRule,guardIndex);
     start++;
+    const paused=[];
     try {
     const root=document.documentElement;
     const all=()=>[root,...root.querySelectorAll('*')];
@@ -51,17 +54,24 @@ async () => {
     const started=performance.now();
     let previous='',quiet=0;
     while(quiet<8){
-        if(performance.now()-started>5000)throw new Error('Wonderland measurement did not settle');
+        if(performance.now()-started>5000)throw new Error('Wonderland measurement did not settle: '+JSON.stringify({scroll:scrollKey(),animations:document.getAnimations().map(a=>({type:a.constructor.name,name:a.animationName||null,state:a.playState,pending:a.pending,iterations:a.effect?.getTiming().iterations,target:a.effect?.target?.className}))}));
         await frame();
+        // Freeze any residual perpetual animation clock. Finite application
+        // animations must finish; A/A and all geometry gates remain strict.
+        for(const a of document.getAnimations()){
+            if(a.playState==='running'&&a.effect?.getTiming().iterations===Infinity&&!paused.includes(a)){
+                a.pause();paused.push(a);
+            }
+        }
         const key=scrollKey();
-        const moving=document.getAnimations().some(a=>a.playState==='running'||a.pending);
+        const moving=document.getAnimations().some(a=>a.playState==='running');
         quiet=!moving&&key===previous?quiet+1:0;
         previous=key;
     }
     const active=document.activeElement;
     const layoutProps=['display','position','boxSizing','flexDirection','flexWrap','gridTemplateColumns','gridTemplateRows','gap','fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','paddingTop','paddingRight','paddingBottom','paddingLeft','overflowX','overflowY','pointerEvents','zIndex','transform','visibility'];
     const paintProps=['color','backgroundColor','backgroundImage','borderTopColor','borderRightColor','borderBottomColor','borderLeftColor','boxShadow','textShadow','borderRadius'];
-    const props=winter?layoutProps:layoutProps.concat(paintProps);
+    const props=wonderland?layoutProps:layoutProps.concat(paintProps);
     const snapshot=els=>els.map(n=>{
         const s=getComputedStyle(n),r=n.getBoundingClientRect();
         return {rect:[r.x+scrollX,r.y+scrollY,r.width,r.height],scroll:[n.scrollWidth,n.scrollHeight,n.scrollLeft,n.scrollTop],style:props.map(k=>s[k]),image:n instanceof HTMLImageElement?[n.getAttribute('src'),n.getAttribute('srcset'),n.getAttribute('sizes'),n.currentSrc]:null};
@@ -95,8 +105,9 @@ async () => {
     const sameScroll=control.scroll&&baseline.scroll&&restored.scroll;
     const sameFocus=control.focus&&baseline.focus&&restored.focus;
     const resources=performance.getEntriesByType('resource').filter(r=>r.name.includes('/art/wonderland/')).map(r=>({file:new URL(r.name).pathname.split('/').pop(),encoded:r.encodedBodySize,transfer:r.transferSize,duration:Math.round(r.duration*100)/100}));
-    return {winter,viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,expected,decoded,nodes:els.length,sameNodes,sameScroll,sameFocus,stableBefore,maxDelta,failures,resources,abMeasurementMs:performance.now()-t,clockGuard:true,settleMs:Math.round(t-started),phaseState:{control,baseline,restored}};
+    return {winter,wonderland,viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,expected,decoded,nodes:els.length,sameNodes,sameScroll,sameFocus,stableBefore,maxDelta,failures,resources,abMeasurementMs:performance.now()-t,clockGuard:true,settleMs:Math.round(t-started),phaseState:{control,baseline,restored}};
     } finally {
         sheet.deleteRule(guardIndex);
+        for(const a of paused)if(a.playState==='paused')a.play();
     }
 }

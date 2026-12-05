@@ -66,3 +66,14 @@ const context={
  hidden:value=>{context.document.hidden=value},
 };
 script.runInNewContext(context);
+
+ // Exact production theme state functions, isolated from transport/DOM writes.
+const themeStart=source.indexOf('function syncAccountTheme(){'),themeEnd=source.indexOf('let themeChoicePending=null;',themeStart);
+assert(themeStart>=0&&themeEnd>themeStart);
+const attributes=new Set(),button=(key)=>({dataset:{themeChoice:key},hidden:false,attrs:{}});
+const buttons=['base','winter','wonderland'].map(button);
+const panel={hidden:false,querySelectorAll:()=>buttons},fallback={hidden:false};
+const themeContext={assert,console,currentUser:{id:'u',theme:{available:['base'],active:'base',revision:0}},isPreview:false,attributes,buttons,panel,fallback,
+ document:{documentElement:{toggleAttribute:(key,on)=>on?attributes.add(key):attributes.delete(key)},querySelectorAll:s=>s==='[data-theme-settings]'?[panel]:[fallback]},
+ syncWinterSnow(){},setAttrIfChanged:(el,key,value)=>el.attrs[key]=value};
+new vm.Script(source.slice(themeStart,themeEnd)+"\n const respond=(header,viewer='u',identity='u')=>applyAccountThemeHeader({headers:{get:key=>key==='X-Shursh-Viewer'?viewer:header}},identity);\n syncAccountTheme();assert(panel.hidden&&!fallback.hidden&&!attributes.size);\n respond('1:winter:1');assert(attributes.has('data-christmas')&&!attributes.has('data-wonderland'));\n assert(buttons[2].hidden&&!buttons[1].hidden&&buttons[1].attrs['aria-pressed']==='true');\n respond('2:winter:3');assert(!buttons[2].hidden&&buttons[1].attrs['aria-pressed']==='true');\n respond('3:wonderland:3');assert(attributes.has('data-wonderland')&&attributes.has('data-christmas'));\n respond('4:wonderland:2');assert(buttons[1].hidden&&!buttons[2].hidden);\n respond('5:wonderland:1');assert.equal(currentUser.theme.revision,4);\n respond('3:winter:1');respond('4:base:0');respond('99:base:0','other');assert.equal(currentUser.theme.active,'wonderland');\n respond('5:base:2');assert(!attributes.size&&!buttons[2].hidden&&!panel.hidden);\n respond('6:base:0');assert(panel.hidden&&!fallback.hidden&&buttons[2].hidden);\n assert(themeSettingsMarkup().includes('data-theme-choice=\"wonderland\" aria-pressed=\"false\" hidden'));\n console.log('Three independent theme permissions and stale/foreign header assertions PASS');\n").runInNewContext(themeContext);

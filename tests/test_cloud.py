@@ -2586,7 +2586,7 @@ def test_admin_user_directory_is_paginated_and_only_for_site_admin(application,m
     result=call(manager,'GET','/api/admin/users').json
     assert result['limit']==25 and result['offset']==0 and result['total']>=2
     allowed={'id','name','handle','avatar_emoji','hat_color','hat_position','hat_enabled','hat_transform','created_at','discoverable',
-             'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source','theme_granted'}
+             'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source','theme_granted','wonderland_granted'}
     assert all(set(u)==allowed for u in result['users'])
     from cloud import db
     with db.transaction() as con:
@@ -4884,3 +4884,66 @@ def test_wonderland_art_assets_versioning_and_cache(application):
     for url in (f'/ui/{"0"*20}/{WONDERLAND_ART_ASSETS[0]}','/art/wonderland/missing.webp',f'/ui/{UI_VERSION}/art/wonderland/missing.webp'):
         reply=client.get(url,base_url=BASE)
         assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'
+
+def test_wonderland_independent_permissions_and_selection(application,monkeypatch):
+    from cloud import db
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    uid=IDS['other@example.test']
+    path=f'/api/admin/users/{uid}/themes'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+    try:
+        call(member,'PATCH','/api/profile/theme',{'theme':'wonderland','revision':0},403)
+        call(member,'PATCH',path,{'theme':'wonderland','enabled':True,'revision':0},403)
+        def grant(theme,enabled,revision):
+            return call(manager,'PATCH',path,{'theme':theme,'enabled':enabled,'revision':revision}).json['theme']
+        def select(theme,revision):
+            return call(member,'PATCH','/api/profile/theme',{'theme':theme,'revision':revision}).json['theme']
+        state=grant('winter',True,0)
+        assert state=={'available':['base','winter'],'active':'winter','revision':1}
+        state=grant('wonderland',True,1)
+        assert state=={'available':['base','winter','wonderland'],'active':'winter','revision':2}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='2:winter:3'
+        row=next(u for u in call(manager,'GET','/api/admin/users').json['users'] if u['id']==str(uid))
+        assert row['theme_granted'] and row['wonderland_granted']
+        assert select('wonderland',2)['active']=='wonderland'
+        assert login(application,'other@example.test').get('/api/me',base_url=BASE).json['user']['theme']=={'available':['base','winter','wonderland'],'active':'wonderland','revision':3}
+        call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':False},'revision':2},409)
+        assert grant('winter',False,3)=={'available':['base','wonderland'],'active':'wonderland','revision':4}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='4:wonderland:2'
+        call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':4},403)
+        assert grant('winter',True,4)=={'available':['base','winter','wonderland'],'active':'wonderland','revision':5}
+        assert grant('wonderland',False,5)=={'available':['base','winter'],'active':'base','revision':6}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='6:base:1'
+        state=call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':True},'revision':6}).json['theme']
+        assert state=={'available':['base','wonderland'],'active':'base','revision':7}
+        assert call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':True},'revision':7}).json['theme']==state
+        assert select('wonderland',7)['active']=='wonderland'
+        assert grant('wonderland',False,8)=={'available':['base'],'active':'base','revision':9}
+        call(manager,'PATCH',path,{'themes':{'winter':True,'wonderland':'yes'},'revision':9},400)
+        call(manager,'PATCH',path,{'themes':{'winter':True},'revision':9},400)
+        assert call(manager,'GET',path).json['theme']=={'available':['base'],'active':'base','revision':9}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='9:base:0'
+        row=next(u for u in call(manager,'GET','/api/admin/users').json['users'] if u['id']==str(uid))
+        assert not row['theme_granted'] and not row['wonderland_granted']
+        # Actual PostgreSQL check constraints, not just application validation.
+        # The fixture provisions only the disposable shursh_ci database.
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            for available,active in ((['unknown'],'base'),(['winter','winter'],'base'),
+                                     (['wonderland','winter'],'base'),([], 'wonderland'),
+                                     (['winter'],'wonderland')):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    with con.transaction():
+                        con.execute('UPDATE public.user_theme_preferences SET available_themes=%s,selected_theme=%s WHERE user_id=%s',(available,active,uid))
+            assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.user_theme_preferences'::regclass").fetchone()[0]
+            for role in ('anon','authenticated'):
+                for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                    assert not con.execute("SELECT has_table_privilege(%s,'public.user_theme_preferences',%s)",(role,privilege)).fetchone()[0]
+        with db.transaction() as con:
+            row=con.execute("SELECT count(*) AS n FROM admin_audit_events WHERE target_id=? AND event='admin.wonderland_access_changed'",(uid,)).fetchone()
+            assert row['n']>=4
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
