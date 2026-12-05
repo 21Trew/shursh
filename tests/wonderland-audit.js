@@ -3,7 +3,7 @@
 async () => {
     const sheet=[...document.styleSheets].find(s=>s.href&&/\/polish\.css(?:\?|$)/.test(s.href));
     if(!sheet)throw new Error('Missing production polish.css');
-    const start=[...sheet.cssRules].findIndex(r=>r.style?.getPropertyValue('--ww-scene').includes('desktop-1280w.webp'));
+    let start=[...sheet.cssRules].findIndex(r=>r.style?.getPropertyValue('--ww-scene').includes('desktop-1280w.webp'));
     if(start<0)throw new Error('Wonderland CSS block missing');
     const rules=[...sheet.cssRules].slice(start).map(r=>r.cssText);
     const winter=document.documentElement.hasAttribute('data-christmas');
@@ -34,6 +34,20 @@ async () => {
         })),
         new Promise((_,reject)=>setTimeout(()=>reject(new Error('Wonderland image decode timeout')),8000))
     ]);
+    // Freeze the paint clock only in this test. CSSOM reads in WebKit do
+    // not share one animation timestamp; the 4px page-in transform also
+    // changes ancestor scrollHeight in Chromium. Keep actual layout checks.
+    const clockRule=':is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock), :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::before, :is(html,#ww-audit-clock#ww-audit-clock#ww-audit-clock) *::after { animation-play-state:paused!important; transition:none!important; }';
+    const guardIndex=start;
+    sheet.insertRule(clockRule,guardIndex);
+    start++;
+    const manuallyPaused=[];
+    try {
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    for(const animation of document.getAnimations()){
+        if(animation.playState==='running'){animation.pause();manuallyPaused.push(animation);}
+    }
+    await Promise.all(manuallyPaused.map(animation=>animation.ready));
     const active=document.activeElement,root=document.documentElement;
     const all=()=>[root,...root.querySelectorAll('*')];
     const layoutProps=['display','position','boxSizing','flexDirection','flexWrap','gridTemplateColumns','gridTemplateRows','gap','fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','paddingTop','paddingRight','paddingBottom','paddingLeft','overflowX','overflowY','pointerEvents','zIndex','transform','visibility'];
@@ -44,6 +58,14 @@ async () => {
         return {rect:[r.x+scrollX,r.y+scrollY,r.width,r.height],scroll:[n.scrollWidth,n.scrollHeight,n.scrollLeft,n.scrollTop],style:props.map(k=>s[k]),image:n instanceof HTMLImageElement?[n.getAttribute('src'),n.getAttribute('srcset'),n.getAttribute('sizes'),n.currentSrc]:null};
     });
     const els=all(),a=snapshot(els),scrollBefore=[scrollX,scrollY,root.scrollWidth,root.scrollHeight],t=performance.now();
+    // A/A is a negative control for a moving measurement baseline. If the
+    // same candidate changes with the clock held, it cannot pass as A/B.
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const stableNodes=all();
+    const aa=snapshot(els);
+    const stableBefore=stableNodes.length===els.length&&stableNodes.every((n,i)=>n===els[i])&&
+        JSON.stringify(scrollBefore)===JSON.stringify([scrollX,scrollY,root.scrollWidth,root.scrollHeight])&&
+        active===document.activeElement;
     let b;
     try{
         for(let i=sheet.cssRules.length-1;i>=start;i--)sheet.deleteRule(i);
@@ -55,7 +77,7 @@ async () => {
     const failures=[];
     let maxDelta=0;
     for(let i=0;i<els.length;i++){
-        for(const [label,x,y] of [['baseline',a[i],b[i]],['restored',a[i],c[i]]]){
+        for(const [label,x,y] of [['control-aa',a[i],aa[i]],['baseline',a[i],b[i]],['restored',a[i],c[i]]]){
             const delta=Math.max(...x.rect.map((v,k)=>Math.abs(v-y.rect[k])));
             maxDelta=Math.max(maxDelta,delta);
             if(delta>.25||JSON.stringify(x.scroll)!==JSON.stringify(y.scroll)||JSON.stringify(x.style)!==JSON.stringify(y.style)||JSON.stringify(x.image)!==JSON.stringify(y.image))
@@ -65,5 +87,9 @@ async () => {
     const sameNodes=after.length===els.length&&after.every((n,i)=>n===els[i]);
     const sameScroll=JSON.stringify(scrollBefore)===JSON.stringify([scrollX,scrollY,root.scrollWidth,root.scrollHeight]);
     const resources=performance.getEntriesByType('resource').filter(r=>r.name.includes('/art/wonderland/')).map(r=>({file:new URL(r.name).pathname.split('/').pop(),encoded:r.encodedBodySize,transfer:r.transferSize,duration:Math.round(r.duration*100)/100}));
-    return {winter,viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,expected,decoded,nodes:els.length,sameNodes,sameScroll,sameFocus:active===document.activeElement,maxDelta,failures,resources,abMeasurementMs:performance.now()-t};
+    return {winter,viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,expected,decoded,nodes:els.length,sameNodes,sameScroll,sameFocus:active===document.activeElement,stableBefore,maxDelta,failures,resources,abMeasurementMs:performance.now()-t,clockGuard:true};
+    } finally {
+        sheet.deleteRule(guardIndex);
+        for(const animation of manuallyPaused)if(animation.playState==='paused')animation.play();
+    }
 }

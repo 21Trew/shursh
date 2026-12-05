@@ -4770,13 +4770,26 @@ def audit_wonderland_paint(page,out,stem):
     script=Path(__file__).with_name('wonderland-audit.js').read_text(encoding='utf-8')
     result=page.evaluate(script)
     (out/f'{stem}-wonderland-ab.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
-    assert result['sameNodes'] and result['sameScroll'] and result['sameFocus'],(stem,result)
-    assert not result['failures'] and result['maxDelta']<=.25,(stem,result)
-    if result['winter']:
-        assert result['decoded'] and all(row['width']>0 and row['height']>0 for row in result['decoded']),result
-    else:
-        assert not result['decoded'],result
+    # Keep every report before the strict final gate. Diagnostic runs that
+    # intentionally exit early must still fail immediately on a bad A/B.
+    failures=validate_wonderland_ab(result)
+    if failures and 'diagnostic' in out.parts:
+        raise AssertionError((stem,failures,result))
     return result
+
+
+def validate_wonderland_ab(result):
+    failures=[]
+    if not all(result.get(key) is True for key in ('clockGuard','stableBefore','sameNodes','sameScroll','sameFocus')):
+        failures.append('unstable-clock-or-dom-focus-scroll')
+    if result['failures'] or result['maxDelta']>.25:
+        failures.append('geometry-or-style')
+    if result['winter']:
+        if not result['decoded'] or not all(row['width']>0 and row['height']>0 for row in result['decoded']):
+            failures.append('image-decode')
+    elif result['decoded']:
+        failures.append('base-theme-image')
+    return failures
 
 
 def audit_seasonal_contrast(page,out,stem,root='body'):
@@ -5591,7 +5604,20 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
         (out/f'{engine}-contrast-summary.json').write_text(json.dumps({
             'reports':len(files),'failures':failures,'requires_visual_review':reviews
         },ensure_ascii=False,indent=2),encoding='utf-8')
-        assert not failures,failures
+        ab_files=sorted(out.glob(f'{engine}-*-wonderland-ab.json'))
+        ab_failures=[]
+        # 45 seasonal contrast captures plus four independent A/B captures
+        # (base landing, base profile, profile modal, gift modal) per viewport.
+        if len(ab_files)!=57:
+            ab_failures.append({'inventory':len(ab_files),'expected':57})
+        for file in ab_files:
+            result=json.loads(file.read_text(encoding='utf-8'))
+            defects=validate_wonderland_ab(result)
+            if defects:ab_failures.append({'file':file.name,'defects':defects,'result':result})
+        (out/f'{engine}-wonderland-ab-summary.json').write_text(json.dumps({
+            'reports':len(ab_files),'failures':ab_failures
+        },ensure_ascii=False,indent=2),encoding='utf-8')
+        assert not failures and not ab_failures,{'contrast':failures,'wonderland_ab':ab_failures}
 
 
 
