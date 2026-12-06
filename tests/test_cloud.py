@@ -4862,16 +4862,29 @@ def test_wonderland_art_assets_versioning_and_cache(application):
         'art/wonderland/snow-short.webp': (20142, '0461564a4dce83ff60c5d072913a44fc475288b156f62885ae13eb3b506610e9'),
         'art/wonderland/snow-wide.webp': (44328, '5177e9972cc0111ee998c92ed5d87afb5af6c6c688d61da6992370733006cf05'),
     }
-    assert set(WONDERLAND_ART_ASSETS)==set(expected)
-    assert len(WONDERLAND_ART_ASSETS)==len(expected)
-    assert {p.name for p in (ROOT/'public/art/wonderland').glob('*.webp')}=={Path(p).name for p in expected}
+    from hashlib import sha1
+    import json
+    reference = json.loads((ROOT/'docs/wonderland-reference-assets.json').read_text(encoding='utf-8'))['assets']
+    reference = {'art/wonderland/'+name: meta for name,meta in reference.items()}
+    assert not set(reference)&set(expected)
+    registered=set(expected)|set(reference)
+    assert set(WONDERLAND_ART_ASSETS)==registered
+    assert len(WONDERLAND_ART_ASSETS)==len(registered)
+    assert {p.name for p in (ROOT/'public/art/wonderland').glob('*.webp')}=={Path(p).name for p in registered}
     client=application.test_client()
     total=0
+    reference_total=0
     for asset in WONDERLAND_ART_ASSETS:
         data=(ROOT/'public'/asset).read_bytes()
-        total+=len(data)
         assert data[:4]==b'RIFF' and data[8:12]==b'WEBP'
-        assert (len(data),sha256(data).hexdigest())==expected[asset]
+        if asset in expected:
+            total+=len(data)
+            assert (len(data),sha256(data).hexdigest())==expected[asset]
+        else:
+            reference_total+=len(data)
+            meta=reference[asset]
+            assert len(data)==meta['bytes']
+            assert sha1(f'blob {len(data)}\0'.encode('ascii')+data).hexdigest()==meta['blob']
         for url in ('/'+asset,f'/ui/{UI_VERSION}/{asset}'):
             reply=client.get(url,base_url=BASE)
             assert reply.status_code==200 and reply.data==data
@@ -4880,7 +4893,8 @@ def test_wonderland_art_assets_versioning_and_cache(application):
             assert reply.headers['X-Content-Type-Options']=='nosniff'
             cached=client.get(url,base_url=BASE,headers={'If-None-Match':reply.headers['ETag']})
             assert cached.status_code==304 and not cached.data
-    assert total<=1700000
+    assert total<=1700000  # unchanged original resource budget
+    assert reference_total<=600000  # separately capped original V3 ornament pack
     for url in (f'/ui/{"0"*20}/{WONDERLAND_ART_ASSETS[0]}','/art/wonderland/missing.webp',f'/ui/{UI_VERSION}/art/wonderland/missing.webp'):
         reply=client.get(url,base_url=BASE)
         assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'

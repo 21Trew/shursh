@@ -61,6 +61,17 @@ WONDERLAND_ART_ASSETS=(
     'art/wonderland/snow-lights.webp',
     'art/wonderland/snow-short.webp',
     'art/wonderland/snow-wide.webp',
+    'art/wonderland/gift-cranberry.webp',
+    'art/wonderland/gift-ivory.webp',
+    'art/wonderland/gift-mail-scene.webp',
+    'art/wonderland/gift-stack.webp',
+    'art/wonderland/reference-globes.webp',
+    'art/wonderland/reference-snow-cap.webp',
+    'art/wonderland/reference-snow-lights.webp',
+    'art/wonderland/sealed-envelope.webp',
+    'art/wonderland/shurshik-gift-stack.webp',
+    'art/wonderland/shurshik-wishlist.webp',
+    'art/wonderland/wishlist-note.webp',
 )
 _ui_digest=hashlib.sha256()
 _ui_digest.update(b'index.html\0'+(ROOT/'templates'/'index.html').read_bytes())
