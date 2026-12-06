@@ -2716,4 +2716,97 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
   background-image:var(--ww-card-paper);background-size:cover,auto;
   background-repeat:no-repeat,repeat;
  }
+
+ /* V4.2 — original 4 December V3 reference vs CI #672 screenshots.
+    Paint only; retain the body scene, card geometry and existing art slots. */
+ html[data-wonderland] {
+  --ww-card-paper:linear-gradient(140deg,#fff5e4d9,#f9dfbee8),var(--ww-paper);
+  --ww-card-red:radial-gradient(ellipse at 86% 12%,#a94350,transparent 66%),linear-gradient(135deg,#a63b4d,#862c42 65%,#792439);
+  --ww-paper-edge:#ebc69e;
+  --ww-frame:0 2px 0 #c99772,0 8px 18px #3c284b60,inset 0 0 0 2px #fff6e3aa;
+  --ww-dark-frame:0 2px 0 #ba7a6c,0 8px 18px #3c284b70,inset 0 1px #ecb39a80;
+ }
+ /* Smooth cranberry header, without the visible tiled texture seams. */
+ html[data-wonderland] .site-header {
+  background-image:radial-gradient(ellipse at 9% 0%,#ad454d,transparent 58%),linear-gradient(112deg,#9c3448,#8e2c43 62%,#a63b4d);
+  background-size:cover,cover;background-repeat:no-repeat,no-repeat;
+  box-shadow:0 3px 12px #29142240,inset 0 -2px 0 #eaaa68;
+ }
+ html[data-wonderland] :is(.mobile-nav-bar,.mobile-nav-spin) {
+  background-image:linear-gradient(120deg,#8b3042,#642437);
+  background-size:cover;background-repeat:no-repeat;border-color:#e3b182;
+ }
+ html[data-wonderland] .site-header .header-snow-toggle {color:#fff3dc;}
+ /* Limit the dark falloff to the greeting, with soft upper/lower edges. */
+ html[data-wonderland] #app .dashboard-welcome {
+  background-image:radial-gradient(ellipse 52% 50% at 29% 50%,#241c3ff5 0%,#241c3fed 52%,#29213fa0 70%,transparent 100%);
+ }
+ html[data-wonderland] #app .dashboard-welcome :is(h1,p) {
+  text-shadow:0 2px 6px #211b36,0 0 15px #211b36;
+ }
+ @media(max-width:760px) {
+  html[data-wonderland] #app .dashboard-welcome {
+   background-image:radial-gradient(ellipse 72% 54% at 48% 27%,#241c3ff5 0%,#241c3fe8 56%,#29213fa0 78%,transparent 100%);
+  }
+ }
+ /* The V3 Santa card has its own dark cranberry identity and snow lights.
+    Explicit foregrounds preserve readability; existing status and controls
+    retain their meaning. The snow band stays inside the reserved padding. */
+ html[data-wonderland] #app .dashboard-page .dashboard-santa-card {
+  --ink:#fff5df;--muted:#fff1db;
+  color:#fff5df;background-color:#862c42;
+  background-image:var(--ww-cap-lights),var(--ww-card-red);
+  background-size:100% 34px,cover,cover;
+  background-position:center top -16px,center,center;
+  background-repeat:no-repeat,no-repeat,no-repeat;
+  border-color:#cf7c73;box-shadow:var(--ww-dark-frame);
+ }
+ html[data-wonderland] #app .dashboard-page .dashboard-santa-card :is(h3,p,.section-label,.dashboard-card-footer>span,.dashboard-card-footer .text-link) {
+  color:#fff5df;
+ }
+ html[data-wonderland] #app .dashboard-page .dashboard-santa-card .dashboard-card-footer {border-top-color:#e9ba9b80;}
+ html[data-wonderland] #app .dashboard-page .dashboard-santa-card .dashboard-santa-symbol {opacity:1;}
+ html[data-wonderland] #app .dashboard-page .dashboard-santa-card .dashboard-santa-symbol>.service-art[data-service-art="step-gift"] {
+  content:url('art/wonderland/gift-mail-scene.webp');
+ }
+ /* Snow on the padded page heading and ordinary dialog header. One original
+    ornament, not a tiled ribbon. Admin pages and gift-deck dialogs excluded. */
+ html[data-wonderland] #app main:not(.admin-page,.admin-feedback-page) .page-hero:not(:has(>.santa-actions-row)) {
+  background-image:var(--ww-cap),var(--ww-card-paper);
+  background-size:min(100%,520px) 40px,cover,auto;
+  background-position:right top -22px,center,center;
+  background-repeat:no-repeat,no-repeat,repeat;
+ }
+ html[data-wonderland] #app .page-hero:has(>.santa-actions-row),
+ html[data-wonderland] #app .santa-game-hero {
+  background-size:cover,cover;background-repeat:no-repeat,no-repeat;
+ }
+ html[data-wonderland] #app .page-hero:has(>.santa-actions-row) {
+  background-image:var(--ww-cap-lights),var(--ww-card-red);
+  background-size:min(100%,520px) 40px,cover,cover;
+  background-position:right top -22px,center,center;
+  background-repeat:no-repeat,no-repeat,no-repeat;
+ }
+ html[data-wonderland] #modal-root .modal:not(.gift-deck-modal)>.modal-fixed-header {
+  background-image:var(--ww-cap),var(--ww-card-paper);
+  background-size:100% 34px,cover,auto;
+  background-position:center top -18px,center,center;
+  background-repeat:no-repeat,no-repeat,repeat;
+ }
+ @media(max-width:760px) {
+  html[data-wonderland] #app .dashboard-page .dashboard-santa-card {
+   background-size:100% 30px,cover,cover;
+   background-position:center top -20px,center,center;
+  }
+  html[data-wonderland] #app main:not(.admin-page,.admin-feedback-page) .page-hero:not(:has(>.santa-actions-row)),
+  html[data-wonderland] #modal-root .modal:not(.gift-deck-modal)>.modal-fixed-header {
+   background-size:100% 30px,cover,auto;
+   background-position:center top -18px,center,center;
+  }
+  html[data-wonderland] #app .page-hero:has(>.santa-actions-row) {
+   background-size:100% 30px,cover,cover;
+   background-position:center top -18px,center,center;
+  }
+ }
+
 }
