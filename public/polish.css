@@ -2693,6 +2693,9 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
  html[data-wonderland] #app :is(.wishlist-cover-art:not(.custom-wishlist-cover),.dashboard-santa-symbol,.dashboard-empty-art) img[data-service-art="hero-mascot"] {content:url('art/wonderland/shurshik-wishlist.webp');}
  html[data-wonderland] #app .santa-hero-art img {content:url('art/wonderland/shurshik-gift-stack.webp');}
  html[data-wonderland] #app .wish-image img.service-art[data-service-art="step-gift"] {content:url('art/wonderland/gift-stack.webp');}
+ /* The original step-gift is 360x310. Preserve its intrinsic layout slot when
+    CSS replaces the image with a different-sized decorative WebP. */
+ html[data-wonderland] #app .game-gift-placeholder>.service-art[data-service-art="step-gift"] {aspect-ratio:360/310;}
  /* Avoid a navy bar spanning empty landscape. Keep the localized heading
     protection and the original labels without halo shadows. */
  html[data-wonderland] #app .dashboard-page .dashboard-section-head {background-color:transparent;box-shadow:none;}
