@@ -2601,4 +2601,116 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
  html[data-wonderland] #modal-root .modal-fixed-header {box-shadow:inset 0 -1px 0 #d0b88666;}
  html[data-wonderland] #modal-root .modal-fixed-footer {box-shadow:inset 0 1px 0 #d0b88666;}
  html[data-wonderland] #modal-root .modal-backdrop {background-color:#171328ae;}
+
+ /* V4.1: original V3 prototype assets and composition, not a new palette.
+    Keep the accepted background and real application geometry intact. */
+ html[data-wonderland] {
+  --ww-wine:#913448;
+  --ww-cream:#ffeed6;
+  --ww-paper-edge:#d6ad7a;
+  --ww-frame:inset 0 0 0 1px #fff8e9b0,0 4px 12px #3b254a38;
+  --ww-dark-frame:inset 0 0 0 1px #f4c38d77,0 4px 12px #3b254a38;
+  --ww-card-shadow:0 4px 12px #3b254a38;
+  --ww-card-paper:linear-gradient(145deg,#fff3df35,#e2ad7133),var(--ww-paper);
+  --ww-card-red:linear-gradient(145deg,#f8bb8030,#72223855),var(--ww-red);
+  --ww-cap:url('art/wonderland/reference-snow-cap.webp');
+  --ww-cap-lights:url('art/wonderland/reference-snow-lights.webp');
+ }
+ html[data-wonderland] .site-header,
+ html[data-wonderland] :is(.mobile-nav-bar,.mobile-nav-spin) {
+  background-color:#923548;background-image:var(--ww-card-red);
+  background-repeat:no-repeat,repeat;background-size:cover,auto;
+  background-blend-mode:normal,normal;
+  border-color:#dfa36e;box-shadow:inset 0 -1px 0 #f4c38b80,0 3px 12px #29142240;
+ }
+ html[data-wonderland] .site-header .nav a[aria-current]::before {background:#602332;}
+ html[data-wonderland] .site-header .header-bell:hover {background:#602332!important;}
+ /* Open scene: a localized violet light falloff behind text, not an
+    opaque card. The existing background remains visible around the mascot. */
+ html[data-wonderland] #app :is(.hero,.dashboard-welcome) {
+  background-color:transparent;
+  background-image:radial-gradient(ellipse at 25% 48%,#241c3ff5 0%,#241c3fed 34%,#29213fc9 50%,#29213f55 68%,transparent 84%);
+  background-repeat:no-repeat;background-size:cover;background-position:center;
+  background-blend-mode:normal;
+  border-color:transparent;box-shadow:none;
+ }
+ html[data-wonderland] #app .dashboard-welcome-art {background-image:none;}
+ html[data-wonderland] #app .dashboard-welcome-art::before {filter:drop-shadow(0 6px 6px #3c254e55);}
+ html[data-wonderland] #app :is(.hero,.dashboard-welcome) :is(h1,h2,p,.note) {
+  text-shadow:0 1px 2px #241c3f;
+ }
+ @media(max-width:760px) {
+  html[data-wonderland] #app :is(.hero,.dashboard-welcome) {
+   background-image:radial-gradient(ellipse at 50% 24%,#241c3ff5 0%,#241c3fe8 35%,#29213fb8 54%,#29213f44 76%,transparent 100%);
+  }
+ }
+ /* Warm, tactile reading surfaces; retain dark ink and existing control colors. */
+ html[data-wonderland] #app :is(.panel,.list-info,.wish-content,.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-metrics>div,.dashboard-empty,.friend-wishlist-stack,.santa-progress,.shared-santa-card,.dashboard-santa-card,.santa-list-card,.blank-state,.info-tile,.detail-top,.social-profile-hero),
+ html[data-wonderland] #app :is(.page-hero,.social-page-heading),
+ html[data-wonderland] #app .wishlists-page .page-hero,
+ html[data-wonderland] #app .social-page .page-hero {
+  background-image:var(--ww-card-paper);background-size:cover,auto;
+  background-repeat:no-repeat,repeat;background-blend-mode:normal,normal;
+ }
+ html[data-wonderland] #app .page-hero:has(>.santa-actions-row),
+ html[data-wonderland] #app .santa-game-hero {
+  background-color:var(--ww-wine);background-image:var(--ww-card-red);
+  background-size:cover,auto;background-repeat:no-repeat,repeat;
+  background-blend-mode:normal,normal;
+ }
+ html[data-wonderland] #app .santa-hero-landscape {
+  background-image:url('art/wonderland/reference-globes.webp');
+  background-size:auto 50px;background-position:right 16px top -14px;
+  background-repeat:no-repeat;
+ }
+ html[data-wonderland] #app .santa-hero-landscape svg {opacity:0;}
+ @media(max-width:760px){
+  html[data-wonderland] #app .santa-hero-landscape {background-image:none;}
+ }
+ /* Scale each snow cap once at its intrinsic aspect ratio. Crop only the
+    overhanging upper edge; keep the irregular lower edge and warm depth.
+    No layers on custom covers or user wish photos. */
+ html[data-wonderland] #app .list-card .list-cover:has(.wishlist-cover-art):not(:has(.custom-wishlist-cover)) {
+  background-image:var(--ww-cap),var(--ww-card-paper);
+  background-size:100% auto,cover,auto;
+  background-position:center top -24px,center,center;
+  background-repeat:no-repeat,no-repeat,repeat;
+  background-blend-mode:normal,normal,normal;
+ }
+ @media(max-width:760px) {
+  html[data-wonderland] #app .list-card .list-cover:has(.wishlist-cover-art):not(:has(.custom-wishlist-cover)) {
+   background-position:center top -15px,center,center;
+  }
+ }
+ /* Replace only explicitly identified, decorative stock images. The native
+    image boxes and companion positions are retained; user images never match. */
+ html[data-wonderland] #app :is(.wishlist-cover-art:not(.custom-wishlist-cover),.dashboard-santa-symbol,.dashboard-empty-art) img[data-service-art="step-gift"] {content:url('art/wonderland/gift-ivory.webp');}
+ html[data-wonderland] #app :is(.wishlist-cover-art:not(.custom-wishlist-cover),.dashboard-santa-symbol,.dashboard-empty-art) img[data-service-art="hero-gift"] {content:url('art/wonderland/gift-cranberry.webp');}
+ html[data-wonderland] #app :is(.wishlist-cover-art:not(.custom-wishlist-cover),.dashboard-santa-symbol,.dashboard-empty-art) img[data-service-art="hero-mail"] {content:url('art/wonderland/sealed-envelope.webp');}
+ html[data-wonderland] #app :is(.wishlist-cover-art:not(.custom-wishlist-cover),.dashboard-santa-symbol,.dashboard-empty-art) img[data-service-art="step-list"] {content:url('art/wonderland/wishlist-note.webp');}
+ html[data-wonderland] #app :is(.wishlist-cover-art:not(.custom-wishlist-cover),.dashboard-santa-symbol,.dashboard-empty-art) img[data-service-art="santa"] {content:url('art/wonderland/shurshik-gift-stack.webp');}
+ html[data-wonderland] #app :is(.wishlist-cover-art:not(.custom-wishlist-cover),.dashboard-santa-symbol,.dashboard-empty-art) img[data-service-art="step-share"] {content:url('art/wonderland/gift-mail-scene.webp');}
+ html[data-wonderland] #app :is(.wishlist-cover-art:not(.custom-wishlist-cover),.dashboard-santa-symbol,.dashboard-empty-art) img[data-service-art="hero-mascot"] {content:url('art/wonderland/shurshik-wishlist.webp');}
+ html[data-wonderland] #app .santa-hero-art img {content:url('art/wonderland/shurshik-gift-stack.webp');}
+ html[data-wonderland] #app .wish-image img.service-art[data-service-art="step-gift"] {content:url('art/wonderland/gift-stack.webp');}
+ /* Avoid a navy bar spanning empty landscape. Keep the localized heading
+    protection and the original labels without halo shadows. */
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head {background-color:transparent;box-shadow:none;}
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head>div:first-child,
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head .text-link {
+  background-color:#241c3fe8;box-shadow:0 0 0 5px #241c3fe8;
+  border-radius:8px;
+ }
+ html[data-wonderland] #app .footer,html[data-wonderland] #app:has(.dashboard-page) .footer {
+  background-color:transparent;box-shadow:none;
+  background-image:radial-gradient(ellipse at 25% 65%,#241c3fea 0%,#241c3fca 38%,transparent 85%);
+  background-repeat:no-repeat;background-size:cover;
+ }
+ html[data-wonderland] #app main:is(.admin-page,.admin-feedback-page) .page-hero {background:transparent;box-shadow:none;}
+ html[data-wonderland] #modal-root .modal,
+ html[data-wonderland] #modal-root .modal-scroll-area,
+ html[data-wonderland] #modal-root :is(.modal-fixed-header,.modal-fixed-footer) {
+  background-image:var(--ww-card-paper);background-size:cover,auto;
+  background-repeat:no-repeat,repeat;
+ }
 }

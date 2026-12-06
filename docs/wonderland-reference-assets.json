@@ -1,0 +1,82 @@
+{
+  "source": "shursh-christmas-wonderland-v3.html (original embedded WebP bytes)",
+  "assets": {
+    "reference-snow-cap.webp": {
+      "source": "ui/snow-cap-wide",
+      "bytes": 40732,
+      "width": 768,
+      "height": 117,
+      "blob": "31c9284228db687a191b64b02c0c850b55db8940"
+    },
+    "reference-snow-lights.webp": {
+      "source": "ui/snow-cap-lights",
+      "bytes": 42048,
+      "width": 766,
+      "height": 122,
+      "blob": "00f3760003031e08ca3a487e6f041625986d53af"
+    },
+    "reference-globes.webp": {
+      "source": "lighting/string-globes",
+      "bytes": 41370,
+      "width": 747,
+      "height": 181,
+      "blob": "0f77398c894c1929c1da498cbdc1c8c6a8abe2d4"
+    },
+    "gift-ivory.webp": {
+      "source": "gifts/gift-ivory",
+      "bytes": 54458,
+      "width": 378,
+      "height": 341,
+      "blob": "24f5535ec2f91d7c31e734788be9ebd6f23c13f6"
+    },
+    "gift-cranberry.webp": {
+      "source": "gifts/gift-cranberry",
+      "bytes": 45906,
+      "width": 318,
+      "height": 327,
+      "blob": "1020675cb76a40b90dbd76887e77aed0d2228389"
+    },
+    "gift-stack.webp": {
+      "source": "gifts/gift-stack",
+      "bytes": 56102,
+      "width": 380,
+      "height": 382,
+      "blob": "4cf3e62cc778036d06dc40f85faca741b4ed5851"
+    },
+    "wishlist-note.webp": {
+      "source": "gifts/wishlist-note",
+      "bytes": 44142,
+      "width": 315,
+      "height": 361,
+      "blob": "61e577b9219fdb697749e3085eb4bee47f8b2be9"
+    },
+    "sealed-envelope.webp": {
+      "source": "gifts/sealed-envelope",
+      "bytes": 36720,
+      "width": 338,
+      "height": 249,
+      "blob": "cf6f71ff9064715e98e64bcf3ed4c2115255265b"
+    },
+    "gift-mail-scene.webp": {
+      "source": "gifts/gift-mail-scene",
+      "bytes": 69826,
+      "width": 507,
+      "height": 362,
+      "blob": "58f042adbdb0ed241dc0dd851c01cb0e75803fe0"
+    },
+    "shurshik-wishlist.webp": {
+      "source": "mascot/shurshik-wishlist",
+      "bytes": 66792,
+      "width": 377,
+      "height": 351,
+      "blob": "f304661cb66018fee3c03e27420a154b89ca5946"
+    },
+    "shurshik-gift-stack.webp": {
+      "source": "mascot/shurshik-gift-stack",
+      "bytes": 63004,
+      "width": 416,
+      "height": 372,
+      "blob": "fc8cbefc8d0416ec673bd17aa5f0cc005b6c367d"
+    }
+  }
+}
