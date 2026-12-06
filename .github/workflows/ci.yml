@@ -1,328 +1,11 @@
-name: Tests
-
+name: PR83 targeted visual capture
 on:
-  # Feature branches with an open PR should not run the same suite twice.
   push:
-    branches: [main]
-  pull_request:
-
-concurrency:
-  group: tests-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
+    branches: [diagnostic/pr83-chat-marker-capture]
 permissions:
   contents: read
-
 jobs:
-  python-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-            tools/requirements-ui.txt
-      - name: Validate Vercel function packaging before tests
-        run: python -m unittest discover -s tests -p test_vercel_packaging.py -v
-      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
-      - run: python -m py_compile server.py
-      - run: python -m pytest -vv --durations=0 --durations-min=0 tests/test_api.py
-      - run: python -m pytest -vv --durations=0 --durations-min=0 tests/test_preview_isolation.py
-      - run: python -m pytest -vv --durations=0 --durations-min=0 tests/test_product_metadata.py tests/test_product_sources.py
-      - run: python -m pytest -vv --durations=0 --durations-min=0 tests/test_password_policy.py
-      - run: python -m pytest -vv --durations=0 --durations-min=0 tests/test_ci_ui_shards.py
-
-  frontend-syntax:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: node --check public/app.js
-      - run: node tests/winter-snow.cjs
-      - run: node --check public/pwa.js
-      - run: node --check public/pwa-navigation.js
-      - run: node --check public/service-worker.js
-      - run: node --check public/password-strength-worker.js
-      - name: zxcvbn integrity, boundary tests and bundle/CPU budget
-        run: node tests/password-strength.cjs
-      - run: node --check public/santa-ui.js
-      - run: node --check public/preview-store.js
-      - run: node --check tools/perf-browser.js
-      - run: node --check tools/release-smoke.mjs
-      - run: node --check tools/ru-network-probe.mjs
-
-  public-release-smoke:
-    if: github.event_name == 'pull_request' && github.head_ref == 'feat/supabase-mvp'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Check live public site without credentials
-        run: node tools/release-smoke.mjs
-
-  postgres-integration:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-only-password
-          POSTGRES_DB: shursh_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d shursh_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 15
-    env:
-      SHURSH_DATABASE_URL: postgresql://postgres:ci-only-password@127.0.0.1:5432/shursh_ci
-      SHURSH_RATE_SECRET: ci-only-rate-secret
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-            tools/requirements-ui.txt
-      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
-      - run: python -m compileall -q app.py cloud server.py tests/test_cloud.py
-      - name: PostgreSQL integration + reproducible authenticated API timings
-        run: python -m pytest -vv --durations=0 --durations-min=0 -s tests/test_cloud.py -m "not browser and not fontperf"
-
-  browser-e2e:
-    needs: winter-preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-only-password
-          POSTGRES_DB: shursh_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d shursh_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 15
-    env:
-      SHURSH_DATABASE_URL: postgresql://postgres:ci-only-password@127.0.0.1:5432/shursh_ci
-      SHURSH_RATE_SECRET: ci-only-rate-secret
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-            tools/requirements-ui.txt
-      - run: python -m pip install -r requirements.txt -r requirements-dev.txt playwright==1.57.0
-      - run: python -m playwright install --with-deps chromium
-      - name: Browser E2E + font loading measurements
-        run: python -m pytest -vv --durations=0 --durations-min=0 -s tests/test_cloud.py -m browser
-  winter-preflight:
-    name: pr4-ui-shard (ui-0)
-    needs: frontend-syntax
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-only-password
-          POSTGRES_DB: shursh_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d shursh_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 15
-    env:
-      SHURSH_DATABASE_URL: postgresql://postgres:ci-only-password@127.0.0.1:5432/shursh_ci
-      SHURSH_RATE_SECRET: ci-only-rate-secret
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # The source/cascade checks are identical on every shard; run them once.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-            tools/requirements-ui.txt
-      - run: python -m pip install -r tools/requirements-ui.txt
-      - name: UI source rule registry is synchronized
-        run: python tools/ui_audit.py --check
-      - name: CSS cascade winners unchanged after refactor
-        run: python tools/css_effective_check.py --check
-      # Official image bakes both browsers and their system libraries.
-      # Match the pinned Python package version; avoid slow per-run apt mirrors.
-      # Host networking preserves the existing localhost-only disposable DB guard.
-      - name: Pull pinned Playwright Python image
-        run: docker pull mcr.microsoft.com/playwright/python:v1.57.0-noble
-      - uses: actions/cache/restore@v4
-        id: docker_pip_cache
-        with:
-          path: ~/.cache/shursh-playwright-pip
-          key: playwright-pip-noble-1.57.0-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'tools/requirements-ui.txt') }}
-      - name: Focused winter acceptance (Chromium and WebKit)
-        env:
-          CI_UI_SHARD: ui-0
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          mkdir -p "$HOME/.cache/shursh-playwright-pip"
-          docker run --rm --init --network host --ipc=host \
-            --user "$(id -u):$(id -g)" --env HOME=/tmp \
-            --env SHURSH_DATABASE_URL --env SHURSH_RATE_SECRET --env CI_UI_SHARD --env GITHUB_SHA \
-            --env PIP_CACHE_DIR=/pip-cache \
-            --mount "type=bind,source=$HOME/.cache/shursh-playwright-pip,target=/pip-cache" \
-            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/work" \
-            --workdir /work mcr.microsoft.com/playwright/python:v1.57.0-noble \
-            bash -euc '
-              python --version
-              python -m virtualenv --no-download /tmp/shursh-ci-venv
-              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.57.0
-              /tmp/shursh-ci-venv/bin/python -m playwright --version
-              /tmp/shursh-ci-venv/bin/python tools/ci_ui_shards.py run "$CI_UI_SHARD" --profile winter
-            '
-      - name: Upload sanitized PR4 browser acceptance screenshots and metrics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-ui-shard-ui-0
-          path: |
-            artifacts/pr4-ui/
-            artifacts/ci-timing/
-          if-no-files-found: warn
-          retention-days: 7
-      # One cache writer avoids competing saves on cold runs.
-      - uses: actions/cache/save@v4
-        if: success() && steps.docker_pip_cache.outputs.cache-hit != 'true'
-        with:
-          path: ~/.cache/shursh-playwright-pip
-          key: ${{ steps.docker_pip_cache.outputs.cache-primary-key }}
-
-  pr4-ui-shard:
-    needs: winter-preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [soak-chromium, soak-webkit, ui-1, ui-2]
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-only-password
-          POSTGRES_DB: shursh_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d shursh_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 15
-    env:
-      SHURSH_DATABASE_URL: postgresql://postgres:ci-only-password@127.0.0.1:5432/shursh_ci
-      SHURSH_RATE_SECRET: ci-only-rate-secret
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # Official image bakes both browsers and their system libraries.
-      # Match the pinned Python package version; avoid slow per-run apt mirrors.
-      # Host networking preserves the existing localhost-only disposable DB guard.
-      - name: Pull pinned Playwright Python image
-        run: docker pull mcr.microsoft.com/playwright/python:v1.57.0-noble
-      - uses: actions/cache/restore@v4
-        id: docker_pip_cache
-        with:
-          path: ~/.cache/shursh-playwright-pip
-          key: playwright-pip-noble-1.57.0-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'tools/requirements-ui.txt') }}
-      - name: Six tabs DOM/HTTP/viewport acceptance
-        env:
-          CI_UI_SHARD: ${{ matrix.shard }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          mkdir -p "$HOME/.cache/shursh-playwright-pip"
-          docker run --rm --init --network host --ipc=host \
-            --user "$(id -u):$(id -g)" --env HOME=/tmp \
-            --env SHURSH_DATABASE_URL --env SHURSH_RATE_SECRET --env CI_UI_SHARD --env GITHUB_SHA \
-            --env PIP_CACHE_DIR=/pip-cache \
-            --mount "type=bind,source=$HOME/.cache/shursh-playwright-pip,target=/pip-cache" \
-            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/work" \
-            --workdir /work mcr.microsoft.com/playwright/python:v1.57.0-noble \
-            bash -euc '
-              python --version
-              python -m virtualenv --no-download /tmp/shursh-ci-venv
-              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.57.0
-              /tmp/shursh-ci-venv/bin/python -m playwright --version
-              /tmp/shursh-ci-venv/bin/python tools/ci_ui_shards.py run "$CI_UI_SHARD" --profile winter
-            '
-      - name: Upload sanitized PR4 browser acceptance screenshots and metrics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-ui-shard-${{ matrix.shard }}
-          path: |
-            artifacts/pr4-ui/
-            artifacts/ci-timing/
-          if-no-files-found: warn
-          retention-days: 7
-
-  pr4-ui-acceptance:
-    runs-on: ubuntu-latest
-    needs: [winter-preflight, pr4-ui-shard]
-    if: always()
-    steps:
-      - name: Require successful preflight and all regression shards
-        env:
-          PREFLIGHT_RESULT: ${{ needs.winter-preflight.result }}
-          SHARD_RESULT: ${{ needs.pr4-ui-shard.result }}
-        run: test "$PREFLIGHT_RESULT" = success && test "$SHARD_RESULT" = success
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: ci-ui-shard-*
-          path: shard-results
-      - name: Verify exact test inventory and restore original artifact layout
-        run: python tools/ci_ui_shards.py verify shard-results artifacts/pr4-ui --profile winter --sha "$GITHUB_SHA"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pr4-six-tab-ui-acceptance
-          path: artifacts/pr4-ui/
-          if-no-files-found: error
-          retention-days: 7
-
-  supavisor-rate-batch:
+  capture:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     services:
@@ -330,46 +13,52 @@ jobs:
         image: postgres:17
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-bench-only
-          POSTGRES_DB: shursh_rate_bench
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: shursh_ci
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d shursh_rate_bench"
+          --health-cmd "pg_isready -U postgres -d shursh_ci"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 15
     env:
-      SHURSH_BENCH_DISPOSABLE: 'yes'
+      SHURSH_DATABASE_URL: postgresql://postgres:ci-only-password@127.0.0.1:5432/shursh_ci
+      SHURSH_RATE_SECRET: ci-only-rate-secret
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
         with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: requirements.txt
-      - run: python -m pip install -r requirements.txt
-      - name: Start isolated Supavisor 2.9.5 transaction pooler
+          ref: 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c
+          path: source
+          persist-credentials: false
+      - name: Verify exact application source
         run: |
-          python -m py_compile cloud/db.py cloud/backend.py tools/check_rate_batch.py
-          python -m tools.rate_limit_pooler_experiment --setup
-          bash tools/start_rate_bench_pooler.sh
-          python -m tools.rate_limit_pooler_experiment --ready
-      - name: Verify integrated SQL batch and lost COMMIT acknowledgement
-        run: python -m tools.check_rate_batch
-      - name: Stop disposable pooler
-        if: always()
+          test "$(git -C source rev-parse HEAD)" = "1c3b93e58426dfc47769dbcd81e7a4459e0ae79c"
+          test -z "$(git -C source status --porcelain --untracked-files=no)"
+          mkdir -p captures
+      - name: Capture 12 seasonal chat frames
         run: |
-          if docker inspect shursh-bench-pooler >/dev/null 2>&1; then
-            docker logs --tail 80 shursh-bench-pooler || true
-            docker rm -f shursh-bench-pooler
-          fi
-      - uses: actions/upload-artifact@v4
+          docker run --rm --init --network host --ipc=host \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --env SHURSH_DATABASE_URL --env SHURSH_RATE_SECRET \
+            --env SHURSH_MARKER_OUT=/captures --env PYTHONPATH=/work/tests:/work:/capture \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/source,target=/work" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/tools/pr83-capture,target=/capture,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/captures,target=/captures" \
+            --workdir /work mcr.microsoft.com/playwright/python:v1.57.0-noble \
+            bash -euc '
+              python -m virtualenv --no-download /tmp/shursh-ci-venv
+              /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.57.0
+              /tmp/shursh-ci-venv/bin/python -m pytest -q -s -p no:cacheprovider -c /work/pytest.ini /capture/test_capture.py
+            '
+      - name: Upload original viewport frames and evidence
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: integrated-rate-batch
-          path: artifacts/rate-batch/
-          if-no-files-found: warn
+          name: pr83-seasonal-chat-originals
+          path: captures/
+          if-no-files-found: error
           retention-days: 7
