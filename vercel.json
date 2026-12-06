@@ -1,24 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
-    "deploymentEnabled": {
-      "perf/rate-limit-sql-batch-20261127": false,
-      "feat/mobile-first-pwa-20261127": false,
-      "feat/personal-mobile-navigation-20261127": false,
-      "perf/incremental-render-identity-20261129": false,
-      "perf/incremental-render-pass2-20261129": false,
-      "feat/christmas-mode-20261130": false,
-      "feat/voluntary-support-20261201": false,
-      "fix/support-sber-20261201": false,
-      "feat/support-admin-20261201": false,
-      "feat/santa-progress-integrated-20261201": false,
-      "feat/santa-board-edit-20261201": false,
-      "feat/winter-hat-editor-night-20261203": false,
-      "feat/american-christmas-20261204": false,
-      "fix/christmas-admin-contrast-20261204": false,
-      "feat/christmas-wonderland-20261205": false,
-      "feat/wonderland-decoration-v4-20261206": false
-    }
+    "deploymentEnabled": false
   },
   "framework": "flask",
   "functions": {
