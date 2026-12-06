@@ -12,8 +12,12 @@ def from_join(row):
     return {'available':['base',*row.pop('available_themes')],
             'active':row.pop('selected_theme'),'revision':row.pop('theme_revision')}
 
+SEASONAL_THEMES=('winter','wonderland')
+THEME_BITS={'winter':1,'wonderland':2}
+
 def header(state):
-    return f"{state['revision']}:{state['active']}:{int('winter' in state['available'])}"
+    mask=sum(bit for theme,bit in THEME_BITS.items() if theme in state['available'])
+    return f"{state['revision']}:{state['active']}:{mask}"
 
 def read(con,uid):
     row=con.execute('SELECT p.name,'+COLUMNS+' FROM profiles p '+JOIN+' WHERE p.id=?',(uid,)).fetchone()
@@ -48,7 +52,7 @@ def handle(handler,method,path,con):
     if path=='/api/profile/theme' and method=='PATCH':
         actor=handler.auth(con)
         data=handler.body()
-        if set(data)!={'theme','revision'} or data['theme'] not in ('base','winter'):
+        if set(data)!={'theme','revision'} or data['theme'] not in ('base',*SEASONAL_THEMES):
             raise ApiError(400,'Неизвестная тема')
         state=lock(con,actor['id'])
         if data['theme'] not in state['available']:
@@ -68,15 +72,29 @@ def handle(handler,method,path,con):
     name,state=read(con,uid)
     if method=='PATCH':
         data=handler.body()
-        if set(data)!={'theme','enabled','revision'} or data['theme']!='winter' or type(data['enabled']) is not bool:
+        # Legacy single-theme updates and an atomic two-checkbox update use
+        # the same revision and row lock. No partial grant on a stale form.
+        if set(data)=={'theme','enabled','revision'} and data['theme'] in SEASONAL_THEMES and type(data['enabled']) is bool:
+            changes={data['theme']:data['enabled']}
+        elif set(data)=={'themes','revision'} and isinstance(data['themes'],dict) and set(data['themes'])==set(SEASONAL_THEMES) and all(type(value) is bool for value in data['themes'].values()):
+            changes=data['themes']
+        else:
             raise ApiError(400,'Неверная настройка доступа')
         state=lock(con,uid)
         revision(data,state)
-        before='winter' in state['available']
-        enabled=data['enabled']
-        if before!=enabled:
-            state=write(con,uid,state,['base','winter'] if enabled else ['base'],'winter' if enabled else 'base')
-            audit.record(con,actor,'admin.theme_access_changed',target=uid,before=before,after=enabled,required=True)
+        before={theme:theme in state['available'] for theme in SEASONAL_THEMES}
+        after={**before,**changes}
+        available=['base',*(theme for theme in SEASONAL_THEMES if after[theme])]
+        active=state['active'] if state['active'] in available else 'base'
+        # Preserve the historical first winter grant activation. Wonderland
+        # grants never switch an account's current theme automatically.
+        if state['available']==['base'] and after['winter'] and not before['winter']:
+            active='winter'
+        state=write(con,uid,state,available,active)
+        for theme in SEASONAL_THEMES:
+            if before[theme]!=after[theme]:
+                event='admin.theme_access_changed' if theme=='winter' else 'admin.wonderland_access_changed'
+                audit.record(con,actor,event,target=uid,before=before[theme],after=after[theme],required=True)
         if actor['id']==uid:
             actor['theme']=state
     return 200,{'name':name,'theme':state},None

@@ -247,6 +247,7 @@ def handle(handler, method, path, con):
                         'server_now':con.execute('SELECT clock_timestamp() AS t').fetchone()['t']},None
         rows=con.execute('''SELECT p.id,p.name,p.handle,p.avatar_emoji,p.hat_color,p.hat_position,p.hat_enabled,p.hat_transform,p.created_at,p.discoverable,
                  EXISTS (SELECT 1 FROM user_theme_preferences t WHERE t.user_id=p.id AND 'winter'=ANY(t.available_themes)) AS theme_granted,
+                 EXISTS (SELECT 1 FROM user_theme_preferences t WHERE t.user_id=p.id AND 'wonderland'=ANY(t.available_themes)) AS wonderland_granted,
                  '''+activity_columns+''',
                  (SELECT count(*) FROM wishlists w WHERE w.owner_id=p.id) AS wishlists_count,
                   (SELECT count(*) FROM wishes g JOIN wishlists w ON w.id=g.list_id WHERE w.owner_id=p.id) AS gifts_count,

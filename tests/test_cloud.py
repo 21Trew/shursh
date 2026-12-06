@@ -2586,7 +2586,7 @@ def test_admin_user_directory_is_paginated_and_only_for_site_admin(application,m
     result=call(manager,'GET','/api/admin/users').json
     assert result['limit']==25 and result['offset']==0 and result['total']>=2
     allowed={'id','name','handle','avatar_emoji','hat_color','hat_position','hat_enabled','hat_transform','created_at','discoverable',
-             'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source','theme_granted'}
+             'wishlists_count','gifts_count','referral_count','organized_games','joined_games','last_seen_at','last_platform','last_seen_source','theme_granted','wonderland_granted'}
     assert all(set(u)==allowed for u in result['users'])
     from cloud import db
     with db.transaction() as con:
@@ -4842,3 +4842,108 @@ def test_avatar_hat_account_defaults_validation_and_public_scope(application):
                     assert not con.execute("SELECT has_column_privilege(%s,'public.profiles',%s,'UPDATE')",(role,column)).fetchone()[0]
     finally:
         call(owner,'PATCH','/api/profile/me',{**hats(before),'discoverable':before['discoverable']})
+
+
+def test_wonderland_art_assets_versioning_and_cache(application):
+    from app import WONDERLAND_ART_ASSETS, UI_VERSION
+    from hashlib import sha256
+    expected = {
+        'art/wonderland/cranberry.webp': (1636, '5b0d7bead738f1f9f06200f9d35ee25082b4f1df5c9c2fe480a959390a65ad45'),
+        'art/wonderland/desktop-1280w.webp': (245210, '82614da18869bdeb1039ef6455ed13ba61fc00b5bc4193894269d0eb6976f7ff'),
+        'art/wonderland/desktop-1672w.webp': (352434, 'f3eee737ab68a3f741f1be398526705434305c3e86f6df54c0344e2331fc8258'),
+        'art/wonderland/desktop-960w.webp': (159656, '68529459e5666f343d83bcc4d9307f22fb1df8971329ea8dc64f5ada5ab33419'),
+        'art/wonderland/mobile-480w.webp': (113338, 'c43363bd468b988e6408b616f0e66090722d4dfd41b82358fea1852dca2bd74a'),
+        'art/wonderland/mobile-720w.webp': (212874, 'b3395f65928e64192b9c9379bf55903506f78e5c8960f9a970b5572152f705b8'),
+        'art/wonderland/mobile-941w.webp': (317972, 'b937d036dc9d3cbe05f05502a70fb861eb1d804d21f3bf09190f644ed3dbfec1'),
+        'art/wonderland/paper.webp': (3386, '74ca1a9555a19567dd216533f328b6517b983195715e5174f10083ec4402d861'),
+        'art/wonderland/shurshik-envelope.webp': (57166, '7aa6aed2cf4335a2e6fb3aa63df42d293ac9a9eaa104f3d8f0d5fedbaa60c5e5'),
+        'art/wonderland/shurshik-gift.webp': (62306, '92e250abc3edce675c431ce9e08abab01dd000abbae4bdd3bc5b84429cb1ba31'),
+        'art/wonderland/snow-lights.webp': (47514, 'ee9601cafbc956f77e3cd5099cead0cb41fb23bed7d90069249349419e945d8c'),
+        'art/wonderland/snow-short.webp': (20142, '0461564a4dce83ff60c5d072913a44fc475288b156f62885ae13eb3b506610e9'),
+        'art/wonderland/snow-wide.webp': (44328, '5177e9972cc0111ee998c92ed5d87afb5af6c6c688d61da6992370733006cf05'),
+    }
+    assert set(WONDERLAND_ART_ASSETS)==set(expected)
+    assert len(WONDERLAND_ART_ASSETS)==len(expected)
+    assert {p.name for p in (ROOT/'public/art/wonderland').glob('*.webp')}=={Path(p).name for p in expected}
+    client=application.test_client()
+    total=0
+    for asset in WONDERLAND_ART_ASSETS:
+        data=(ROOT/'public'/asset).read_bytes()
+        total+=len(data)
+        assert data[:4]==b'RIFF' and data[8:12]==b'WEBP'
+        assert (len(data),sha256(data).hexdigest())==expected[asset]
+        for url in ('/'+asset,f'/ui/{UI_VERSION}/{asset}'):
+            reply=client.get(url,base_url=BASE)
+            assert reply.status_code==200 and reply.data==data
+            assert reply.mimetype=='image/webp'
+            assert reply.headers['Cache-Control']=='public, max-age=300, must-revalidate'
+            assert reply.headers['X-Content-Type-Options']=='nosniff'
+            cached=client.get(url,base_url=BASE,headers={'If-None-Match':reply.headers['ETag']})
+            assert cached.status_code==304 and not cached.data
+    assert total<=1700000
+    for url in (f'/ui/{"0"*20}/{WONDERLAND_ART_ASSETS[0]}','/art/wonderland/missing.webp',f'/ui/{UI_VERSION}/art/wonderland/missing.webp'):
+        reply=client.get(url,base_url=BASE)
+        assert reply.status_code==404 and reply.headers['Cache-Control']=='no-store'
+
+def test_wonderland_independent_permissions_and_selection(application,monkeypatch):
+    from cloud import db
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    uid=IDS['other@example.test']
+    path=f'/api/admin/users/{uid}/themes'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+    try:
+        call(member,'PATCH','/api/profile/theme',{'theme':'wonderland','revision':0},403)
+        call(member,'PATCH',path,{'theme':'wonderland','enabled':True,'revision':0},403)
+        def grant(theme,enabled,revision):
+            return call(manager,'PATCH',path,{'theme':theme,'enabled':enabled,'revision':revision}).json['theme']
+        def select(theme,revision):
+            return call(member,'PATCH','/api/profile/theme',{'theme':theme,'revision':revision}).json['theme']
+        state=grant('winter',True,0)
+        assert state=={'available':['base','winter'],'active':'winter','revision':1}
+        state=grant('wonderland',True,1)
+        assert state=={'available':['base','winter','wonderland'],'active':'winter','revision':2}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='2:winter:3'
+        row=next(u for u in call(manager,'GET','/api/admin/users').json['users'] if u['id']==str(uid))
+        assert row['theme_granted'] and row['wonderland_granted']
+        assert select('wonderland',2)['active']=='wonderland'
+        assert login(application,'other@example.test').get('/api/me',base_url=BASE).json['user']['theme']=={'available':['base','winter','wonderland'],'active':'wonderland','revision':3}
+        call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':False},'revision':2},409)
+        assert grant('winter',False,3)=={'available':['base','wonderland'],'active':'wonderland','revision':4}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='4:wonderland:2'
+        call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':4},403)
+        assert grant('winter',True,4)=={'available':['base','winter','wonderland'],'active':'wonderland','revision':5}
+        assert grant('wonderland',False,5)=={'available':['base','winter'],'active':'base','revision':6}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='6:base:1'
+        state=call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':True},'revision':6}).json['theme']
+        assert state=={'available':['base','wonderland'],'active':'base','revision':7}
+        assert call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':True},'revision':7}).json['theme']==state
+        assert select('wonderland',7)['active']=='wonderland'
+        assert grant('wonderland',False,8)=={'available':['base'],'active':'base','revision':9}
+        call(manager,'PATCH',path,{'themes':{'winter':True,'wonderland':'yes'},'revision':9},400)
+        call(manager,'PATCH',path,{'themes':{'winter':True},'revision':9},400)
+        assert call(manager,'GET',path).json['theme']=={'available':['base'],'active':'base','revision':9}
+        assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='9:base:0'
+        row=next(u for u in call(manager,'GET','/api/admin/users').json['users'] if u['id']==str(uid))
+        assert not row['theme_granted'] and not row['wonderland_granted']
+        # Actual PostgreSQL check constraints, not just application validation.
+        # The fixture provisions only the disposable shursh_ci database.
+        with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
+            for available,active in ((['unknown'],'base'),(['winter','winter'],'base'),
+                                     (['wonderland','winter'],'base'),([], 'wonderland'),
+                                     (['winter'],'wonderland')):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    with con.transaction():
+                        con.execute('UPDATE public.user_theme_preferences SET available_themes=%s,selected_theme=%s WHERE user_id=%s',(available,active,uid))
+            assert con.execute("SELECT relrowsecurity FROM pg_class WHERE oid='public.user_theme_preferences'::regclass").fetchone()[0]
+            for role in ('anon','authenticated'):
+                for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                    assert not con.execute("SELECT has_table_privilege(%s,'public.user_theme_preferences',%s)",(role,privilege)).fetchone()[0]
+        with db.transaction() as con:
+            row=con.execute("SELECT count(*) AS n FROM admin_audit_events WHERE target_id=? AND event='admin.wonderland_access_changed'",(uid,)).fetchone()
+            assert row['n']>=4
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
