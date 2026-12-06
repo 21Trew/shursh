@@ -2450,3 +2450,155 @@ html[data-wonderland] #modal-root .modal-fixed-footer {
 html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8; }
 /* No changes to #winter-snow, reduced motion, tabindex, events or navigation. */
 
+
+/* Wonderland V4 — visual candidate, scoped to the third theme.
+ * Retain the approved scenic body paint byte for byte. Replace decorative
+ * ribbons with tactile cranberry/pine/ivory surfaces and restrained lighting.
+ * No generated elements, dimensions, typography, layout or interaction changes.
+ * The single CSSOM group is also the precise before/after review boundary.
+ */
+@media all {
+ html[data-wonderland] {
+  --ww-v4: 1;
+  --ww-pine: #203c36;
+  --ww-pine-dark: #19322e;
+  --ww-wine: #742d3b;
+  --ww-gilt: #c9a36b;
+  --ww-paper-edge: #cdb991;
+  --ww-card-shadow: 0 5px 16px #19162830;
+  --ww-frame: inset 0 0 0 1px #fff3d56b, inset 0 0 0 4px #b18b5224, 0 5px 16px #19162830;
+  --ww-dark-frame: inset 0 0 0 1px #eed6a855, inset 0 0 0 4px #d5ab6326, 0 6px 20px #17152250;
+ }
+ /* Pine-painted shell, with a quiet gold seam. No tiled snow or fake glow. */
+ html[data-wonderland] .site-header,
+ html[data-wonderland] :is(.mobile-nav-bar,.mobile-nav-spin) {
+  background-color: var(--ww-pine-dark);
+  background-image: linear-gradient(0deg,#19322eee,#203c36ed),var(--ww-paper);
+  background-size: cover,auto;
+  background-repeat: no-repeat,repeat;
+  border-color: var(--ww-gilt);
+  box-shadow: inset 0 -1px 0 #f1d29a55,0 3px 12px #151c293d;
+ }
+ html[data-wonderland] .site-header .nav a[aria-current]::before {background:#742d3b;}
+ html[data-wonderland] .site-header .header-bell:hover {background:#742d3b!important;}
+ /* The dark welcome card is fully opaque. Texture and light belong to the
+    card itself, not to the underlying landscape. Use the existing art rail. */
+ html[data-wonderland] #app :is(.hero,.dashboard-welcome) {
+  background-color:var(--ww-wine);
+  background-image:radial-gradient(ellipse at 82% 55%,#e0a16b40 0%,transparent 55%),var(--ww-red);
+  background-size:cover,auto;
+  background-position:center,center;
+  background-repeat:no-repeat,repeat;
+  background-blend-mode:normal,multiply;
+  border-color:var(--ww-gilt);
+  box-shadow:var(--ww-dark-frame);
+ }
+ html[data-wonderland] #app :is(.hero,.dashboard-welcome) :is(h1,h2,p,.note) {
+  color:#fff5df;text-shadow:none;
+ }
+ html[data-wonderland] #app .dashboard-welcome .welcome-name {color:#f4d89a;}
+ html[data-wonderland] #app .dashboard-welcome-art {
+  background-image:radial-gradient(ellipse 42% 34% at 50% 77%,#d1a26d37,transparent 100%);
+  background-repeat:no-repeat;
+  background-size:cover;
+ }
+ html[data-wonderland] #app .dashboard-welcome-art::before {
+  background-image:var(--winter-dashboard);background-size:contain;background-repeat:no-repeat;
+ }
+ html[data-wonderland] #app .hero .hero-stage::before {
+  background-size:contain;background-repeat:no-repeat;
+  mask-image:none;-webkit-mask-image:none;
+ }
+ /* All reading panels use the same physical paper finish. Retain the existing
+    semantic colors inside controls, illustrations, alerts and progress states. */
+ html[data-wonderland] #app :is(.panel,.list-info,.wish-content,.profile-main-card,.profile-theme,.profile-hat-settings,.dashboard-metrics>div,.dashboard-empty,.friend-wishlist-stack,.santa-progress,.shared-santa-card,.dashboard-santa-card,.santa-list-card,.blank-state,.info-tile,.detail-top,.social-profile-hero) {
+  background-color:var(--ww-cream);
+  background-image:var(--ww-paper);
+  background-size:auto;
+  background-position:center;
+  background-repeat:repeat;
+  border-color:var(--ww-paper-edge);
+  box-shadow:var(--ww-frame);
+ }
+ html[data-wonderland] #app :is(.list-card,.wish-card) {
+  border-color:var(--ww-paper-edge);box-shadow:var(--ww-card-shadow);
+ }
+ /* Only standard cover artwork: keep existing per-list tint and artwork.
+    No snow stripes or overlays on any user-provided photo. */
+ html[data-wonderland] #app .list-card .list-cover:has(.wishlist-cover-art):not(:has(.custom-wishlist-cover)) {
+  background-image:var(--ww-paper);
+  background-size:auto;
+  background-repeat:repeat;
+  background-position:center;
+  background-blend-mode:multiply;
+  box-shadow:inset 0 -1px 0 #b9a78440;
+ }
+ html[data-wonderland] #app :is(.list-info,.wish-content) {
+  box-shadow:inset 0 1px 0 #fffdf6;
+ }
+ /* Collection, friends, profile, and notification headings share parchment.
+    Santa is the only section with a cranberry identity ribbon. */
+ html[data-wonderland] #app :is(.page-hero,.social-page-heading),
+ html[data-wonderland] #app .wishlists-page .page-hero,
+ html[data-wonderland] #app .social-page .page-hero {
+  --winter-heading-ink:#233b2c;--winter-heading-muted:#4c5844;--winter-heading-label:#8f2433;
+  color:#233b2c;
+  background-color:var(--ww-cream);background-image:var(--ww-paper);
+  background-size:auto;background-repeat:repeat;
+  border-color:var(--ww-paper-edge);box-shadow:var(--ww-frame);
+ }
+ html[data-wonderland] #app .page-hero:has(>.santa-actions-row),
+ html[data-wonderland] #app .santa-game-hero {
+  --winter-heading-ink:#fff5df;--winter-heading-muted:#fff5df;--winter-heading-label:#edc77a;
+  color:#fff5df;
+  background-color:var(--ww-wine);background-image:var(--ww-red);
+  background-size:auto;background-repeat:repeat;
+  background-blend-mode:multiply;
+  border-color:var(--ww-gilt);box-shadow:var(--ww-dark-frame);
+ }
+ /* A natural unscaled snow/lights ornament belongs inside the existing
+    noninteractive landscape rail, not over the game title or status. */
+ html[data-wonderland] #app .santa-hero-landscape {
+  background-image:var(--ww-lights);
+  background-position:right bottom;
+  background-size:auto 30px;
+  background-repeat:no-repeat;
+ }
+ html[data-wonderland] #app .santa-hero-landscape svg {opacity:.08;}
+ @media(max-width:760px) {
+  html[data-wonderland] #app .santa-hero-landscape {background-image:none;}
+ }
+ /* Exposed headings are placed on a restrained dark backing rather than
+    aggressive shadow halos. Existing text hit areas and layout are unchanged. */
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head {
+  background-color:#202842ed;
+  border-radius:12px;box-shadow:inset 0 -1px 0 #e1bc7d7a,0 2px 6px #15152126;
+ }
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head > div:first-child,
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head .text-link {
+  background-color:transparent;box-shadow:none;
+ }
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head :is(h1,h2,p,.section-label,.text-link) {
+  text-shadow:none;
+ }
+ html[data-wonderland] #app:has(.dashboard-page) .footer,
+ html[data-wonderland] #app .footer {
+  background-color:#202842ed;box-shadow:inset 0 1px 0 #d9b47966;
+ }
+ html[data-wonderland] #app main:is(.admin-page,.admin-feedback-page) .page-hero {
+  --winter-heading-ink:#fff5df;--winter-heading-muted:#f1e7cc;--winter-heading-label:#edc77a;
+  color:#fff5df;background:transparent;border-color:transparent;box-shadow:none;
+ }
+ /* Dialogs read as paper stationery. The header/body/footer are the same
+    stock, with fine seams; there is no ornamental layer over forms. */
+ html[data-wonderland] #modal-root .modal,
+ html[data-wonderland] #modal-root .modal-scroll-area,
+ html[data-wonderland] #modal-root :is(.modal-fixed-header,.modal-fixed-footer) {
+  background-color:var(--ww-cream);background-image:var(--ww-paper);
+  background-size:auto;background-repeat:repeat;border-color:var(--ww-paper-edge);
+ }
+ html[data-wonderland] #modal-root .modal {box-shadow:0 12px 40px #17132866,inset 0 0 0 1px #d5b987;}
+ html[data-wonderland] #modal-root .modal-fixed-header {box-shadow:inset 0 -1px 0 #d0b88666;}
+ html[data-wonderland] #modal-root .modal-fixed-footer {box-shadow:inset 0 1px 0 #d0b88666;}
+ html[data-wonderland] #modal-root .modal-backdrop {background-color:#171328ae;}
+}
