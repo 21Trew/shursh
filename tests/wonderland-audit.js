@@ -71,6 +71,17 @@ async () => {
             // Finite Web Animations must finish. A leftover infinite clock
             // is paused for the audit only, with the original state restored.
             for(const animation of document.getAnimations()){
+                // Chromium can retain a screenshot-restored CSS animation even
+                // after the audit guard has disabled its computed animation-name.
+                // Pausing that orphan freezes a different frame after each CSSOM
+                // edit. Cancel only disabled infinite CSS animations; live WAAPI
+                // animations and the exact geometry/style comparison stay intact.
+                const target=animation.effect?.target;
+                if(animation instanceof CSSAnimation&&animation.effect?.getTiming().iterations===Infinity&&
+                   target instanceof Element&&getComputedStyle(target).animationName==='none'){
+                    animation.cancel();
+                    continue;
+                }
                 if(animation.playState==='running'&&animation.effect?.getTiming().iterations===Infinity&&!paused.includes(animation)){
                     animation.pause();paused.push(animation);
                 }
