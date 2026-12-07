@@ -1,4 +1,4 @@
-name: Wonderland V4.3 acceptance follow-up
+name: Wonderland targeted scroll and contrast evidence
 on:
   push:
     branches: [diagnostic/wonderland-v41-visual-review-20261206]
@@ -65,7 +65,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wonderland-v43-final-${{ matrix.engine }}
+          name: wonderland-scroll-contrast-${{ matrix.engine }}
           path: captures/
           if-no-files-found: error
           retention-days: 7
