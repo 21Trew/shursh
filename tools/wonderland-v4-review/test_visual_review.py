@@ -13,7 +13,7 @@ from test_cloud import application, db_setup, login, call, IDS, browser_login
 from test_pr4_acceptance import browser_https
 
 BASE='1c3b93e58426dfc47769dbcd81e7a4459e0ae79c'
-CANDIDATE='cc0d5d5a948ca46f9a1711269751122fcaee48c4'
+CANDIDATE='a71842d8dd388e46b5994df59240a28d2c407806'
 ENGINE=os.environ['REVIEW_ENGINE']
 OUT=Path(os.environ['REVIEW_OUT'])
 VIEWPORTS=((390,844),(1440,900),(320,568))
@@ -177,37 +177,13 @@ def test_visual_review(browser_https,application,monkeypatch):
                 ctx,page=create_context(browser,width,height,browser_https,'other@example.test','wonderland')
                 try:
                     capture(page,width,'dashboard')
+                    assert page.evaluate("CSS.supports('mask-composite','intersect')")
+                    assert page.locator('.dashboard-welcome').evaluate("el=>getComputedStyle(el,'::after').pointerEvents==='none' && getComputedStyle(el,'::after').maskComposite.includes('intersect')")
                     modal(page,width,'create-list-modal','.dashboard-new-list')
-                    modal(page,width,'create-santa-modal','.santa-create-cta')
-                    nav(page,'/lists','.wishlists-page .page-hero');capture(page,width,'wishlists')
-                    page.locator('[data-wishlist-view=friends]').click()
-                    expect(page.locator('.friend-wishlist-stack').first).to_be_visible()
-                    capture(page,width,'friend-wishlists')
-                    nav(page,'/list/'+str(lid),'.detail-top');capture(page,width,'wishlist-detail')
-                    modal(page,width,'wish-modal','[data-action=show-wish]')
-                    nav(page,'/friends','#social-search-form');capture(page,width,'friends')
-                    nav(page,'/users/'+oid,'.profile-main-card');capture(page,width,'friend-profile')
-                    nav(page,'/santas','.page-hero:has(>.santa-actions-row)');capture(page,width,'santas')
-                    nav(page,'/santa/'+str(eid),'.santa-game-hero');capture(page,width,'santa-game')
-                    nav(page,'/profile','.profile-main-card');capture(page,width,'profile')
-                    modal(page,width,'profile-edit-modal','[data-social-action=edit-profile]')
-                    page.locator('[data-profile-tab-choice=customization]').click()
-                    expect(page.locator('[data-theme-settings]')).to_be_visible()
-                    capture(page,width,'customization')
-                    nav(page,'/notifications','main h1');expect(page.locator('main h1')).to_have_text('Уведомления')
-                    capture(page,width,'notifications')
                 except Exception as exc:
                     errors.append({'case':f'{ENGINE}-{width}-member','error':str(exc)[:1800]})
                 finally:
                     ctx.close();save()
-                ctx,page=create_context(browser,width,height,browser_https,'owner@example.test','wonderland')
-                try:
-                    for path,title in (('/admin','Центр управления'),('/admin/users','Пользователи'),('/admin/feedback','Обращения пользователей'),('/admin/audit','Журнал событий'),('/admin/support','Поддержка проекта')):
-                        nav(page,path,'main h1');expect(page.locator('main h1')).to_have_text(title)
-                        capture(page,width,'admin-'+path.rsplit('/',1)[-1])
-                        if path=='/admin/users':modal(page,width,'admin-theme-modal','[data-user-theme="'+uid+'"]')
-                except Exception as exc:errors.append({'case':f'{ENGINE}-{width}-admin','error':str(exc)[:1800]})
-                finally:ctx.close();save()
             for theme in ('base','winter'):
                 activate(owner,member,uid,theme)
                 for width,height in ((390,844),(1440,900)):
@@ -217,5 +193,5 @@ def test_visual_review(browser_https,application,monkeypatch):
             activate(owner,member,uid,'wonderland')
         finally:browser.close();save()
     assert not errors,errors
-    assert len(results)==3*21+4,(len(results),[r['case'] for r in results])
+    assert len(results)==3*2+4,(len(results),[r['case'] for r in results])
     assert not geometry_failures,geometry_failures

@@ -1,4 +1,4 @@
-name: Wonderland V4.2 reference visual review
+name: Wonderland V4.2 dashboard edge follow-up
 on:
   push:
     branches: [diagnostic/wonderland-v41-visual-review-20261206]
@@ -36,12 +36,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: cc0d5d5a948ca46f9a1711269751122fcaee48c4
+          ref: a71842d8dd388e46b5994df59240a28d2c407806
           path: source
           persist-credentials: false
       - name: Verify reviewed source and baseline prefix
         run: |
-          test "$(git -C source rev-parse HEAD)" = "cc0d5d5a948ca46f9a1711269751122fcaee48c4"
+          test "$(git -C source rev-parse HEAD)" = "a71842d8dd388e46b5994df59240a28d2c407806"
           git -C source fetch --depth=1 origin 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c
           git -C source show 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c:public/polish.css > baseline.css
           python -c "from pathlib import Path; a=Path('baseline.css').read_bytes(); b=Path('source/public/polish.css').read_bytes(); assert b.startswith(a) and b'--ww-v4: 1' in b[len(a):]"
@@ -65,7 +65,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wonderland-v42-${{ matrix.engine }}
+          name: wonderland-v42-edge-${{ matrix.engine }}
           path: captures/
           if-no-files-found: error
           retention-days: 7
