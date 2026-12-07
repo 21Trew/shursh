@@ -2739,14 +2739,16 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
  html[data-wonderland] .site-header .header-snow-toggle {color:#fff3dc;}
  /* Limit the dark falloff to the greeting, with soft upper/lower edges. */
  html[data-wonderland] #app .dashboard-welcome {
-  background-image:radial-gradient(ellipse 52% 50% at 29% 50%,#241c3ff5 0%,#241c3fed 52%,#29213fa0 70%,transparent 100%);
+  --ww-welcome-halo:radial-gradient(ellipse 52% 50% at 29% 50%,#241c3ff5 0%,#241c3fed 52%,#29213fa0 70%,transparent 100%);
+  background-image:var(--ww-welcome-halo);
  }
  html[data-wonderland] #app .dashboard-welcome :is(h1,p) {
   text-shadow:0 2px 6px #211b36,0 0 15px #211b36;
  }
  @media(max-width:760px) {
   html[data-wonderland] #app .dashboard-welcome {
-   background-image:radial-gradient(ellipse 72% 54% at 48% 27%,#241c3ff5 0%,#241c3fe8 56%,#29213fa0 78%,transparent 100%);
+   --ww-welcome-halo:radial-gradient(ellipse 72% 54% at 48% 27%,#241c3ff5 0%,#241c3fe8 56%,#29213fa0 78%,transparent 100%);
+   background-image:var(--ww-welcome-halo);
   }
  }
  /* The V3 Santa card has its own dark cranberry identity and snow lights.
@@ -2809,4 +2811,18 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
   }
  }
 
+
+ /* V4.2 visual follow-up: the original CI PNGs show a clipped rectangular
+    scrim on the dashboard. Feather only its boundary, not the content.
+    The existing isolated hero remains the same size and retains its text
+    shadow, scene, mascot, hit targets and fallback gradient. */
+ @supports (mask-composite:intersect) {
+  html[data-wonderland] #app .dashboard-welcome {background-image:none;}
+  html[data-wonderland] #app .dashboard-welcome::after {
+   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+   background:var(--ww-welcome-halo) center/cover no-repeat;
+   mask-image:linear-gradient(to right,transparent,#000 3%,#000 97%,transparent),linear-gradient(to bottom,transparent,#000 5%,#000 95%,transparent);
+   mask-composite:intersect;
+  }
+ }
 }
