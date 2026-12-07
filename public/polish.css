@@ -2874,4 +2874,13 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
  /* V4.3 acceptance: the unselected Santa count retained dark base ink.
     Follow the existing selected/unselected button color, including focus. */
  html[data-wonderland] #app .santa-state-tabs button .tab-count {color:inherit;}
+
+ /* Targeted WCAG pixel evidence, CI #677. Paint only; the neutral count
+    chip, cream spin buttons and online device indicator keep their surfaces. */
+ html[data-wonderland] .mobile-nav-spin button {color:#233b2c;}
+ html[data-wonderland] #app .page-hero:has(>.santa-actions-row) {
+  --winter-heading-label:#fff0ce;
+ }
+ html[data-wonderland] #app h2 .chip:not(.chip-green,.chip-lilac,.chip-peach) {color:#6b6161;}
+ html[data-wonderland] #app .admin-device-presence.is-online {color:#166534;}
 }
