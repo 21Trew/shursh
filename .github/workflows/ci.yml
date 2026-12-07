@@ -1,4 +1,4 @@
-name: Wonderland targeted scroll and contrast evidence
+name: Wonderland contrast fixes and independent scroll captures
 on:
   push:
     branches: [diagnostic/wonderland-v41-visual-review-20261206]
@@ -36,12 +36,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c6d23ba3b4c64b042aa0ccede1251586c6bade58
+          ref: 580ba268b41682d4f6577f6449668089c749521b
           path: source
           persist-credentials: false
       - name: Verify reviewed source and baseline prefix
         run: |
-          test "$(git -C source rev-parse HEAD)" = "c6d23ba3b4c64b042aa0ccede1251586c6bade58"
+          test "$(git -C source rev-parse HEAD)" = "580ba268b41682d4f6577f6449668089c749521b"
           git -C source fetch --depth=1 origin 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c
           git -C source show 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c:public/polish.css > baseline.css
           python -c "from pathlib import Path; a=Path('baseline.css').read_bytes(); b=Path('source/public/polish.css').read_bytes(); assert b.startswith(a) and b'--ww-v4: 1' in b[len(a):]"
@@ -65,7 +65,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wonderland-scroll-contrast-${{ matrix.engine }}
+          name: wonderland-contrast-final-${{ matrix.engine }}
           path: captures/
           if-no-files-found: error
           retention-days: 7

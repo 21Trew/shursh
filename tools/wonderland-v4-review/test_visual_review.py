@@ -13,7 +13,7 @@ from test_cloud import application, db_setup, login, call, IDS, browser_login
 from test_pr4_acceptance import browser_https
 
 BASE='1c3b93e58426dfc47769dbcd81e7a4459e0ae79c'
-CANDIDATE='c6d23ba3b4c64b042aa0ccede1251586c6bade58'
+CANDIDATE='580ba268b41682d4f6577f6449668089c749521b'
 ENGINE=os.environ['REVIEW_ENGINE']
 OUT=Path(os.environ['REVIEW_OUT'])
 VIEWPORTS=((390,844),(1440,900),(320,568))
@@ -108,7 +108,7 @@ def activate(owner, client, uid, theme):
         state=call(client,'PATCH','/api/profile/theme',{'theme':theme,'revision':state['revision']}).json['theme']
     assert state['active']==theme
 
-def create_context(browser, width,height, url, email, theme, mode='panel'):
+def create_context(browser, width,height, url, email, theme, mode='panel', phase='normal'):
     reset_quota()
     ctx=browser.new_context(ignore_https_errors=True,viewport={'width':width,'height':height},has_touch=width<=390,reduced_motion='reduce',service_workers='block',device_scale_factor=1)
     ctx.route('**/*',lambda route: route.continue_() if urlsplit(route.request.url).hostname in ('localhost','127.0.0.1') or urlsplit(route.request.url).scheme in ('data','blob') else route.abort())
@@ -122,6 +122,11 @@ def create_context(browser, width,height, url, email, theme, mode='panel'):
     expect(page.locator('.dashboard-welcome')).to_be_visible()
     expect(page.locator('.dashboard-skeleton,.route-skeleton')).to_have_count(0,timeout=15000)
     expect(page.locator('.list-card').first).to_be_visible(timeout=15000)
+    if phase=='mask':
+        # Mask paint in a dedicated context that never produces an original PNG.
+        # Avoid WebKit retaining transparent glyph tiles after stylesheet removal.
+        page.add_style_tag(content='html[data-wonderland] * {-webkit-text-fill-color:transparent!important;text-shadow:none!important;}')
+        page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
     return ctx,page
 
 @pytest.mark.browser
@@ -176,23 +181,48 @@ def test_visual_review(browser_https,application,monkeypatch):
                 }""",[ismodal,offset])
                 rows=page.evaluate(AUDIT,'body')
                 visible=[r for r in rows if r.get('targetRect',{}).get('y',-1000)<state['height'] and r.get('targetRect',{}).get('y',-1000)+r.get('targetRect',{}).get('height',0)>0]
-                f=OUT/f'{stem}-scroll-{n:03d}.png'
+                f=OUT/f'{stem}-{phase}-scroll-{n:03d}.png'
                 page.screenshot(path=str(f),animations='disabled',timeout=20000)
-                mask=page.add_style_tag(content='html[data-wonderland] * {-webkit-text-fill-color:transparent!important;text-shadow:none!important;}')
-                try:
-                    page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
-                    blank=OUT/f'{stem}-scroll-{n:03d}-textmask.png'
-                    page.screenshot(path=str(blank),animations='disabled',timeout=20000)
-                finally:
-                    mask.evaluate('el=>el.remove()')
-                evidence.append({'state':state,'png':f.name,'sha256':hashlib.sha256(f.read_bytes()).hexdigest(),'mask':blank.name,'mask_sha256':hashlib.sha256(blank.read_bytes()).hexdigest(),'rows':visible,'all_rows':rows if n==0 else None})
+                evidence.append({'state':state,'png':f.name,'sha256':hashlib.sha256(f.read_bytes()).hexdigest(),'rows':visible,'all_rows':rows if n==0 else None})
+            reachability=[]
+            if phase=='normal' and 'radial-open' not in name:
+                # A fixed overlay at one scroll offset is not a permanent
+                # obstruction: retry reachable positions using the real target.
+                seen={}
+                for item in evidence:
+                    for row in item['rows']:
+                        key=(row['auditIndex'],row['label'],row['tag'],row['cls'])
+                        seen.setdefault(key,[]).append(row)
+                for key,rs in seen.items():
+                    r=rs[0];rect=r['targetRect']
+                    if r['tag'] not in ('BUTTON','A','INPUT','SELECT','TEXTAREA') or r['disabled'] or r['hiddenSelect'] or rect['width']<=2 or rect['height']<=2:continue
+                    if any(q['hit'].get('reachable') for q in rs):continue
+                    if not any((q['hit'].get('occluder') or '') in ('mobile-nav','site-header') for q in rs):continue
+                    result=page.evaluate("""async index=>{
+                      const selector='h1,h2,h3,h4,h5,h6,p,label,button,a,input,textarea,select,th,td,small,strong,summary,[role=button],.note,.section-label';
+                      const el=document.querySelectorAll(selector)[index];if(!el)return {missing:true};
+                      const attempts=[];
+                      el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+                      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                      const base=scrollY;
+                      for(const delta of [0,-100,100,-180,180]){
+                        scrollTo({top:base+delta,behavior:'instant'});
+                        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                        const q=el.getBoundingClientRect(),x=q.x+q.width/2,y=q.y+q.height/2;
+                        const h=x>=0&&y>=0&&x<innerWidth&&y<innerHeight?document.elementFromPoint(x,y):null;
+                        attempts.push({scrollY,x,y,hit:h?.tagName,cls:h?.className?.toString(),reachable:!!h&&(h===el||el.contains(h))});
+                        if(attempts.at(-1).reachable)break;
+                      }
+                      return {tag:el.tagName,cls:el.className.toString(),text:(el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,100),attempts};
+                    }""",r['auditIndex'])
+                    reachability.append({'key':key,'result':result})
             page.evaluate("""modal=>{const e=modal?document.querySelector('.modal-scroll-area'):document.scrollingElement;e.scrollTo({top:0,behavior:'instant'})}""",ismodal)
-            (OUT/f'{stem}.json').write_text(json.dumps({'case':stem,'offsets':evidence},ensure_ascii=False,indent=2),encoding='utf-8')
-            results.append({'case':stem,'width':width,'theme':theme,'frames':len(evidence),'all_rows':len(evidence[0]['all_rows'])})
-            print(stem,'scroll evidence',len(evidence),flush=True)
+            (OUT/f'{stem}-{phase}.json').write_text(json.dumps({'case':stem,'phase':phase,'offsets':evidence,'reachability':reachability},ensure_ascii=False,indent=2),encoding='utf-8')
+            results.append({'case':stem,'phase':phase,'width':width,'theme':theme,'frames':len(evidence),'all_rows':len(evidence[0]['all_rows'])})
+            print(stem,phase,'scroll evidence',len(evidence),flush=True)
         except Exception as exc:
-            errors.append({'case':stem,'error':str(exc)[:1800]})
-            print(stem,'ERROR',str(exc)[:400],flush=True)
+            errors.append({'case':stem,'phase':phase,'error':str(exc)[:1800]})
+            print(stem,phase,'ERROR',str(exc)[:400],flush=True)
         finally:
             save()
     def nav(page,path,selector):
@@ -214,59 +244,60 @@ def test_visual_review(browser_https,application,monkeypatch):
     with sync_playwright() as play:
         browser=getattr(play,ENGINE).launch(headless=True)
         try:
-            for width,height in VIEWPORTS:
-                ctx,page=create_context(browser,width,height,browser_https,'other@example.test','wonderland')
-                try:
-                    capture(page,width,'dashboard')
-                    modal(page,width,'create-list-modal','.dashboard-new-list')
-                    modal(page,width,'create-santa-modal','.santa-create-cta')
-                    nav(page,'/lists','.wishlists-page .page-hero');capture(page,width,'wishlists')
-                    page.locator('[data-wishlist-view=friends]').click()
-                    expect(page.locator('.friend-wishlist-stack').first).to_be_visible()
-                    capture(page,width,'friend-wishlists')
-                    nav(page,'/list/'+str(lid),'.detail-top');capture(page,width,'wishlist-detail')
-                    modal(page,width,'wish-modal','[data-action=show-wish]')
-                    nav(page,'/friends','#social-search-form');capture(page,width,'friends')
-                    nav(page,'/users/'+oid,'.profile-main-card');capture(page,width,'friend-profile')
-                    nav(page,'/santas','.page-hero:has(>.santa-actions-row)');capture(page,width,'santas')
-                    nav(page,'/santa/'+str(eid),'.santa-game-hero');capture(page,width,'santa-game')
-                    nav(page,'/profile','.profile-main-card');capture(page,width,'profile')
-                    modal(page,width,'profile-edit-modal','[data-social-action=edit-profile]')
-                    page.locator('[data-profile-tab-choice=customization]').click()
-                    expect(page.locator('[data-theme-settings]')).to_be_visible()
-                    capture(page,width,'customization')
-                    nav(page,'/notifications','main h1');expect(page.locator('main h1')).to_have_text('Уведомления')
-                    capture(page,width,'notifications')
-                except Exception as exc:
-                    errors.append({'case':f'{ENGINE}-{width}-member','error':str(exc)[:1800]})
-                finally:
-                    ctx.close();save()
-                ctx,page=create_context(browser,width,height,browser_https,'owner@example.test','wonderland')
-                try:
-                    for path,title in (('/admin','Центр управления'),('/admin/users','Пользователи'),('/admin/feedback','Обращения пользователей'),('/admin/audit','Журнал событий'),('/admin/support','Поддержка проекта')):
-                        nav(page,path,'main h1');expect(page.locator('main h1')).to_have_text(title)
-                        capture(page,width,'admin-'+path.rsplit('/',1)[-1])
-                        if path=='/admin/users':modal(page,width,'admin-theme-modal','[data-user-theme="'+uid+'"]')
-                except Exception as exc:errors.append({'case':f'{ENGINE}-{width}-admin','error':str(exc)[:1800]})
-                finally:ctx.close();save()
-            # Additional real navigation states, initialized using the existing
-            # device-local preference before loading the app.
-            for mode in ('island','radial'):
-                for width,height in ((320,568),(390,844)):
-                    ctx,page=create_context(browser,width,height,browser_https,'other@example.test','wonderland',mode=mode)
+            for phase in ('normal','mask'):
+                for width,height in VIEWPORTS:
+                    ctx,page=create_context(browser,width,height,browser_https,'other@example.test','wonderland',phase=phase)
                     try:
-                        expect(page.locator('#mobile-nav')).to_have_attribute('data-mode',mode)
-                        capture(page,width,'dashboard-nav-'+mode)
-                        nav(page,'/santa/'+str(eid),'.santa-game-hero')
-                        capture(page,width,'santa-game-nav-'+mode)
-                        if mode=='radial':
-                            page.locator('.mobile-nav-handle').click()
-                            expect(page.locator('.mobile-nav-arc')).to_be_visible()
-                            capture(page,width,'radial-open')
+                        capture(page,width,'dashboard')
+                        modal(page,width,'create-list-modal','.dashboard-new-list')
+                        modal(page,width,'create-santa-modal','.santa-create-cta')
+                        nav(page,'/lists','.wishlists-page .page-hero');capture(page,width,'wishlists')
+                        page.locator('[data-wishlist-view=friends]').click()
+                        expect(page.locator('.friend-wishlist-stack').first).to_be_visible()
+                        capture(page,width,'friend-wishlists')
+                        nav(page,'/list/'+str(lid),'.detail-top');capture(page,width,'wishlist-detail')
+                        modal(page,width,'wish-modal','[data-action=show-wish]')
+                        nav(page,'/friends','#social-search-form');capture(page,width,'friends')
+                        nav(page,'/users/'+oid,'.profile-main-card');capture(page,width,'friend-profile')
+                        nav(page,'/santas','.page-hero:has(>.santa-actions-row)');capture(page,width,'santas')
+                        nav(page,'/santa/'+str(eid),'.santa-game-hero');capture(page,width,'santa-game')
+                        nav(page,'/profile','.profile-main-card');capture(page,width,'profile')
+                        modal(page,width,'profile-edit-modal','[data-social-action=edit-profile]')
+                        page.locator('[data-profile-tab-choice=customization]').click()
+                        expect(page.locator('[data-theme-settings]')).to_be_visible()
+                        capture(page,width,'customization')
+                        nav(page,'/notifications','main h1');expect(page.locator('main h1')).to_have_text('Уведомления')
+                        capture(page,width,'notifications')
+                    except Exception as exc:
+                        errors.append({'case':f'{ENGINE}-{width}-member','error':str(exc)[:1800]})
                     finally:
                         ctx.close();save()
+                    ctx,page=create_context(browser,width,height,browser_https,'owner@example.test','wonderland',phase=phase)
+                    try:
+                        for path,title in (('/admin','Центр управления'),('/admin/users','Пользователи'),('/admin/feedback','Обращения пользователей'),('/admin/audit','Журнал событий'),('/admin/support','Поддержка проекта')):
+                            nav(page,path,'main h1');expect(page.locator('main h1')).to_have_text(title)
+                            capture(page,width,'admin-'+path.rsplit('/',1)[-1])
+                            if path=='/admin/users':modal(page,width,'admin-theme-modal','[data-user-theme="'+uid+'"]')
+                    except Exception as exc:errors.append({'case':f'{ENGINE}-{width}-admin','error':str(exc)[:1800]})
+                    finally:ctx.close();save()
+                # Additional real navigation states, initialized using the existing
+                # device-local preference before loading the app.
+                for mode in ('island','radial'):
+                    for width,height in ((320,568),(390,844)):
+                        ctx,page=create_context(browser,width,height,browser_https,'other@example.test','wonderland',mode=mode,phase=phase)
+                        try:
+                            expect(page.locator('#mobile-nav')).to_have_attribute('data-mode',mode)
+                            capture(page,width,'dashboard-nav-'+mode)
+                            nav(page,'/santa/'+str(eid),'.santa-game-hero')
+                            capture(page,width,'santa-game-nav-'+mode)
+                            if mode=='radial':
+                                page.locator('.mobile-nav-handle').click()
+                                expect(page.locator('.mobile-nav-arc')).to_be_visible()
+                                capture(page,width,'radial-open')
+                        finally:
+                            ctx.close();save()
             activate(owner,member,uid,'wonderland')
         finally:browser.close();save()
     assert not errors,errors
-    assert len(results)==3*21+10,(len(results),[r['case'] for r in results])
+    assert len(results)==2*(3*21+10),(len(results),[r['case'] for r in results])
     assert not geometry_failures,geometry_failures
