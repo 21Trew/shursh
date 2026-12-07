@@ -2848,8 +2848,8 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
     upper paint area: do not enlarge or move the existing Santa artwork. */
  html[data-wonderland] #app .dashboard-page .dashboard-santa-card {
   background-image:url('art/wonderland/reference-globes.webp'),var(--ww-cap),linear-gradient(to bottom,#63233260,transparent 36px),var(--ww-card-red);
-  background-size:92px auto,100% 32px,100% 36px,cover,cover;
-  background-position:right 12px top -10px,center top -18px,center top,center,center;
+  background-size:92px auto,100% 24px,100% 36px,cover,cover;
+  background-position:right 12px top -5px,center top -2px,center top,center,center;
   background-repeat:no-repeat,no-repeat,no-repeat,no-repeat,no-repeat;
   background-blend-mode:normal,normal,normal,normal,normal;
  }
@@ -2866,8 +2866,12 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
    background-position:center top -15px,center top,center,center;
   }
   html[data-wonderland] #app .dashboard-page .dashboard-santa-card {
-   background-size:80px auto,100% 29px,100% 30px,cover,cover;
-   background-position:right 9px top -10px,center top -18px,center top,center,center;
+   background-size:80px auto,100% 16px,100% 30px,cover,cover;
+   background-position:right 9px top -6px,center top -2px,center top,center,center;
   }
  }
+
+ /* V4.3 acceptance: the unselected Santa count retained dark base ink.
+    Follow the existing selected/unselected button color, including focus. */
+ html[data-wonderland] #app .santa-state-tabs button .tab-count {color:inherit;}
 }
