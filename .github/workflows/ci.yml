@@ -1,4 +1,4 @@
-name: Wonderland contrast fixes and independent scroll captures
+name: Wonderland back-to-top targeted collision review
 on:
   push:
     branches: [diagnostic/wonderland-v41-visual-review-20261206]
@@ -36,15 +36,18 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 580ba268b41682d4f6577f6449668089c749521b
+          ref: f30c645760a45767150dd81ebaaf902214280fd8
           path: source
           persist-credentials: false
       - name: Verify reviewed source and baseline prefix
         run: |
-          test "$(git -C source rev-parse HEAD)" = "580ba268b41682d4f6577f6449668089c749521b"
+          test "$(git -C source rev-parse HEAD)" = "f30c645760a45767150dd81ebaaf902214280fd8"
           git -C source fetch --depth=1 origin 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c
           git -C source show 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c:public/polish.css > baseline.css
           python -c "from pathlib import Path; a=Path('baseline.css').read_bytes(); b=Path('source/public/polish.css').read_bytes(); assert b.startswith(a) and b'--ww-v4: 1' in b[len(a):]"
+          git -C source fetch --depth=1 origin 580ba268b41682d4f6577f6449668089c749521b
+          git -C source show 580ba268b41682d4f6577f6449668089c749521b:public/app.js > tools/wonderland-v4-review/baseline-app.js
+          git -C source show 580ba268b41682d4f6577f6449668089c749521b:public/polish.css > tools/wonderland-v4-review/baseline-polish.css
           mkdir -p captures
       - name: Browser visual review only
         run: |
@@ -65,7 +68,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wonderland-contrast-final-${{ matrix.engine }}
+          name: wonderland-back-to-top-${{ matrix.engine }}
           path: captures/
           if-no-files-found: error
           retention-days: 7
