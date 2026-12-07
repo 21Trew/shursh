@@ -1,0 +1,15 @@
+@media (max-width:760px) {
+  html[data-wonderland] body { isolation:isolate; }
+  html[data-wonderland] body::before {
+    content:"";
+    position:fixed;
+    inset:0;
+    z-index:-1;
+    pointer-events:none;
+    background-color:var(--ww-night);
+    background-image:linear-gradient(to bottom,var(--ww-scrim) 0%,var(--ww-scrim) 48%,rgba(17,19,37,.74) 100%),var(--ww-scene);
+    background-size:cover,cover;
+    background-position:center top,center top;
+    background-repeat:no-repeat,no-repeat;
+  }
+}
