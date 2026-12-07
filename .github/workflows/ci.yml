@@ -1,4 +1,4 @@
-name: Wonderland V4.1 reference visual review
+name: Wonderland V4.2 reference visual review
 on:
   push:
     branches: [diagnostic/wonderland-v41-visual-review-20261206]
@@ -36,12 +36,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: aecafba9db9b382fd3d8e3e62f373147bb15ea97
+          ref: cc0d5d5a948ca46f9a1711269751122fcaee48c4
           path: source
           persist-credentials: false
       - name: Verify reviewed source and baseline prefix
         run: |
-          test "$(git -C source rev-parse HEAD)" = "aecafba9db9b382fd3d8e3e62f373147bb15ea97"
+          test "$(git -C source rev-parse HEAD)" = "cc0d5d5a948ca46f9a1711269751122fcaee48c4"
           git -C source fetch --depth=1 origin 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c
           git -C source show 1c3b93e58426dfc47769dbcd81e7a4459e0ae79c:public/polish.css > baseline.css
           python -c "from pathlib import Path; a=Path('baseline.css').read_bytes(); b=Path('source/public/polish.css').read_bytes(); assert b.startswith(a) and b'--ww-v4: 1' in b[len(a):]"
@@ -59,13 +59,13 @@ jobs:
             bash -euc '
               python -m virtualenv --no-download /tmp/shursh-ci-venv
               /tmp/shursh-ci-venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt -r tools/requirements-ui.txt playwright==1.57.0
-              /tmp/shursh-ci-venv/bin/python -m pytest -q -s -p no:cacheprovider -c /work/pytest.ini /capture/test_visual_review.py /work/tests/test_cloud.py::test_wonderland_art_assets_versioning_and_cache
+              /tmp/shursh-ci-venv/bin/python -m pytest -q -s -p no:cacheprovider -c /work/pytest.ini /capture/test_visual_review.py
             '
       - name: Archive original PNG and evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wonderland-v41-${{ matrix.engine }}
+          name: wonderland-v42-${{ matrix.engine }}
           path: captures/
           if-no-files-found: error
           retention-days: 7

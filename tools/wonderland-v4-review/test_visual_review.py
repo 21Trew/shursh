@@ -13,7 +13,7 @@ from test_cloud import application, db_setup, login, call, IDS, browser_login
 from test_pr4_acceptance import browser_https
 
 BASE='1c3b93e58426dfc47769dbcd81e7a4459e0ae79c'
-CANDIDATE='aecafba9db9b382fd3d8e3e62f373147bb15ea97'
+CANDIDATE='cc0d5d5a948ca46f9a1711269751122fcaee48c4'
 ENGINE=os.environ['REVIEW_ENGINE']
 OUT=Path(os.environ['REVIEW_OUT'])
 VIEWPORTS=((390,844),(1440,900),(320,568))
