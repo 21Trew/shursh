@@ -67,25 +67,35 @@ def activate(owner, client, uid, theme):
 def create_context(browser, width,height, url, email, theme, mode='panel', baseline=False):
     reset_quota()
     ctx=browser.new_context(ignore_https_errors=True,viewport={'width':width,'height':height},has_touch=width<=390,reduced_motion='reduce',service_workers='block',device_scale_factor=1)
-    def serve(route):
-        u=urlsplit(route.request.url)
-        if u.hostname not in ('localhost','127.0.0.1') and u.scheme not in ('data','blob'):
-            route.abort();return
-        if baseline and u.path in ('/app.js','/polish.css'):
-            name='baseline-app.js' if u.path.endswith('.js') else 'baseline-polish.css'
-            route.fulfill(path='/capture/'+name,content_type='application/javascript' if name.endswith('.js') else 'text/css')
-        else:route.continue_()
-    ctx.route('**/*',serve)
+    ctx.route('**/*',lambda route: route.continue_() if urlsplit(route.request.url).hostname in ('localhost','127.0.0.1') or urlsplit(route.request.url).scheme in ('data','blob') else route.abort())
     ctx.add_init_script("localStorage.setItem('shursh-mobile-navigation-v1', JSON.stringify({mode:"+json.dumps(mode)+",side:'right',ratio:.72}))")
-    page=ctx.new_page()
-    page.goto(url+'/')
-    cookie=page.locator('.cookie-notice button')
-    if cookie.is_visible():cookie.click()
-    browser_login(page,email)
-    page.wait_for_function("(theme)=>currentUser?.theme?.active===theme",arg=theme,timeout=15000)
-    expect(page.locator('.dashboard-welcome')).to_be_visible()
-    expect(page.locator('.dashboard-skeleton,.route-skeleton')).to_have_count(0,timeout=15000)
-    expect(page.locator('.list-card').first).to_be_visible(timeout=15000)
+    # Use exact original asset bytes in this disposable source checkout.
+    # Route replacement was not proven in CI #679. Restore before returning
+    # or raising; the actual feature branch is never modified by the test.
+    files=[(Path('/work/public/app.js'),Path('/capture/baseline-app.js')),(Path('/work/public/polish.css'),Path('/capture/baseline-polish.css'))]
+    candidate=[p.read_bytes() for p,_ in files]
+    original=[p.read_bytes() for _,p in files]
+    assert b'function findScrollTopSlot(' in candidate[0] and b'function findScrollTopSlot(' not in original[0]
+    assert b'--scroll-top-shift' in candidate[1] and b'--scroll-top-shift' not in original[1]
+    try:
+        if baseline:
+            for (p,_),data in zip(files,original):p.write_bytes(data)
+        page=ctx.new_page()
+        page.goto(url+'/')
+        runtime=page.evaluate("()=>typeof findScrollTopSlot")
+        assert runtime==('undefined' if baseline else 'function'),('wrong JS runtime',baseline,runtime)
+        styles=page.evaluate("()=>[...document.styleSheets].filter(s=>s.href?.endsWith('/polish.css')).some(s=>[...s.cssRules].some(r=>r.cssText.includes('--scroll-top-shift')))")
+        assert styles != baseline,('wrong CSS runtime',baseline,styles)
+        cookie=page.locator('.cookie-notice button')
+        if cookie.is_visible():cookie.click()
+        browser_login(page,email)
+        page.wait_for_function("(theme)=>currentUser?.theme?.active===theme",arg=theme,timeout=15000)
+        expect(page.locator('.dashboard-welcome')).to_be_visible()
+        expect(page.locator('.dashboard-skeleton,.route-skeleton')).to_have_count(0,timeout=15000)
+        expect(page.locator('.list-card').first).to_be_visible(timeout=15000)
+    finally:
+        if baseline:
+            for (p,_),data in zip(files,candidate):p.write_bytes(data)
     return ctx,page
 
 @pytest.mark.browser
@@ -184,8 +194,8 @@ def test_visual_review(browser_https,application,monkeypatch):
                                 row=settle(page,safe[len(safe)//2]['y'])
                                 assert row['visible'] and row['reachable'],row
                             page.locator('#scroll-to-top').click()
-                            page.wait_for_function('scrollY===0')
-                            page.wait_for_function("document.getElementById('scroll-to-top').tabIndex===-1")
+                            page.wait_for_function('()=>scrollY===0')
+                            page.wait_for_function("()=>document.getElementById('scroll-to-top').tabIndex===-1")
                             entry['click_pass']=True
                             # Navigation remains operable after the arrow click.
                             expect(page.locator('#mobile-nav')).to_have_attribute('data-mode',mode)
@@ -208,12 +218,12 @@ def test_visual_review(browser_https,application,monkeypatch):
                         row=settle(page,716)
                         assert row['visible'] and row['tab']==0 and row['aria']=='false' and not row['shift'],row
                         entry['red' if baseline else 'green'].append(row)
-                        page.locator('#scroll-to-top').click();page.wait_for_function('scrollY===0')
+                        page.locator('#scroll-to-top').click();page.wait_for_function('()=>scrollY===0')
                     finally:ctx.close()
                 if any(abs(a-b)>1 for a,b in zip(entry['red'][0]['rect'],entry['green'][0]['rect'])):failures.append({'case':case,'slot_changed':entry})
                 results.append(entry);save()
             activate(owner,member,uid,'wonderland')
         finally:browser.close();save()
     assert len(results)==9,len(results)
-    assert any(r['collisions'] for e in results if e['case']==ENGINE+'-320-'+('island' if ENGINE=='chromium' else 'panel') for r in e['red']), 'Historical RED not reproduced'
+    assert any(r['visible'] and r['collisions'] for e in results if e['case']==ENGINE+'-320-'+('island' if ENGINE=='chromium' else 'panel') for r in e['red']), 'Historical RED not reproduced with visible arrow'
     assert not failures,failures
