@@ -2883,4 +2883,20 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
  }
  html[data-wonderland] #app h2 .chip:not(.chip-green,.chip-lilac,.chip-peach) {color:#6b6161;}
  html[data-wonderland] #app .admin-device-presence.is-online {color:#166534;}
+
+ /* Keep the native fixed slot and radial-navigation bounds unchanged.
+    Hide immediately when no collision-free position exists; no animated
+    translation through text. Other themes and desktop retain their styling. */
+ @media(max-width:760px){
+  html[data-wonderland] .scroll-to-top {
+   transition:opacity .2s ease,background .2s ease;
+   visibility:hidden;
+  }
+  html[data-wonderland] .scroll-to-top.is-visible,
+  html[data-wonderland] .scroll-to-top.is-visible:is(:hover,:focus-visible) {
+   visibility:visible;
+   transform:translateY(var(--scroll-top-shift,0px));
+  }
+  html[data-wonderland].mobile-nav-open .scroll-to-top {visibility:hidden;}
+ }
 }

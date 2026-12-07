@@ -1585,10 +1585,106 @@ function syncHeaderAvatar(){
 }
 let headerScrollQueued=false;
 let headerIsCondensed=false;
+// Mobile Wonderland: the floating arrow must never paint over reading
+// content. Keep its original fixed slot (also used by radial navigation)
+// and only translate the paint layer to a nearby unobstructed slot.
+let scrollTopFrame=0,scrollTopObserving=false;
+const scrollTopMobile=matchMedia('(max-width:760px)');
+const scrollTopScoped=()=>scrollTopMobile.matches&&document.documentElement.hasAttribute('data-wonderland');
+function applyScrollTopState(btn,visible,shift=0){
+ if(btn.classList.contains('is-visible')!==visible)btn.classList.toggle('is-visible',visible);
+ if(btn.tabIndex!==(visible?0:-1))btn.tabIndex=visible?0:-1;
+ setAttrIfChanged(btn,'aria-hidden',String(!visible));
+ const value=shift?shift+'px':'';
+ if(btn.style.getPropertyValue('--scroll-top-shift')!==value){
+  if(value)btn.style.setProperty('--scroll-top-shift',value);else btn.style.removeProperty('--scroll-top-shift');
+ }
+}
+function findScrollTopSlot(btn){
+ const root=document.documentElement;
+ if(root.classList.contains('mobile-nav-open')||document.getElementById('modal-root')?.firstElementChild)return null;
+ const x=btn.offsetLeft,y=btn.offsetTop,w=btn.offsetWidth,h=btn.offsetHeight;
+ if(!w||!h)return null;
+ const viewport=window.visualViewport;
+ const width=Math.min(innerWidth,viewport?.width??innerWidth),height=Math.min(innerHeight,viewport?.height??innerHeight);
+ // Padding accounts for the border and the soft backdrop/shadow.
+ const pad=4;
+ const slots=[0,-56,56,-112,112,-168,168].map(shift=>({shift,left:x-pad,right:x+w+pad,top:y+shift-pad,bottom:y+shift+h+pad}))
+  .filter(q=>q.left>=0&&q.right<=width&&q.top>=0&&q.bottom<=height);
+ const intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+ const blocked=new Set();
+ const overlaps=r=>r.width>0&&r.height>0&&slots.some(q=>!blocked.has(q.shift)&&intersects(q,r));
+ const block=r=>{if(r.width&&r.height)for(const q of slots)if(intersects(q,r))blocked.add(q.shift);};
+ const clear=()=>slots.length>blocked.size;
+ const painted=el=>{const s=getComputedStyle(el);return s.visibility==='visible'&&s.display!=='none'&&Number(s.opacity)>0;};
+ // Respect the actual sticky header, bottom navigation, radial handle,
+ // cookie and toast rectangles. Do not treat their full-screen roots as
+ // blockers (some of those roots intentionally have pointer-events:none).
+ for(const el of document.querySelectorAll('.site-header,.mobile-nav-bar,.mobile-nav-handle,.cookie-notice,#toast-root>.toast')){
+  const r=el.getBoundingClientRect();if(overlaps(r)&&painted(el))block(r);
+ }
+ if(!clear())return null;
+ const page=document.getElementById('app');
+ if(!page)return null;
+ // Protect control hit targets and images, then real text line boxes.
+ // Parent box checks cheaply reject nodes outside the candidate strip.
+ for(const el of page.querySelectorAll('button,a,input,select,textarea,[role=button],[contenteditable=true],img,video')){
+  if(!clear())return null;
+  if(el.closest('[hidden],[aria-hidden=true]')||el.classList.contains('card-hitarea'))continue;
+  const r=el.getBoundingClientRect();
+  if(overlaps(r)&&painted(el))block(r);
+ }
+ if(!clear())return null;
+ const walker=document.createTreeWalker(page,NodeFilter.SHOW_TEXT);
+ const range=document.createRange(),parents=new Map();
+ for(let node=walker.nextNode();node&&clear();node=walker.nextNode()){
+  if(!node.nodeValue.trim())continue;
+  const el=node.parentElement;if(!el)continue;
+  let visible=parents.get(el);
+  if(visible===undefined){
+   const r=el.getBoundingClientRect();
+   visible=!el.closest('[hidden],[aria-hidden=true],script,style,.sr-only')&&overlaps(r)&&painted(el);
+   parents.set(el,visible);
+  }
+  if(!visible)continue;
+  range.selectNodeContents(node);
+  for(const r of range.getClientRects())block(r);
+ }
+ return slots.find(q=>!blocked.has(q.shift))?.shift??null;
+}
+const scrollTopMutation=new MutationObserver(()=>updateScrollTopButton());
+const scrollTopResize=new ResizeObserver(()=>updateScrollTopButton());
 function updateScrollTopButton(){
  const btn=document.getElementById('scroll-to-top');
- if(btn){const visible=scrollY>440;if(btn.classList.contains('is-visible')!==visible)btn.classList.toggle('is-visible',visible);if(btn.tabIndex!==(visible?0:-1))btn.tabIndex=visible?0:-1;setAttrIfChanged(btn,'aria-hidden',String(!visible));}
+ const scoped=scrollTopScoped()&&!!btn;
+ if(scoped!==scrollTopObserving){
+  scrollTopObserving=scoped;
+  scrollTopMutation.disconnect();scrollTopResize.disconnect();
+  if(scoped){
+   const appRoot=document.getElementById('app');
+   if(appRoot){scrollTopMutation.observe(appRoot,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','hidden','aria-hidden']});scrollTopResize.observe(appRoot);}
+   const modal=document.getElementById('modal-root');
+   if(modal)scrollTopMutation.observe(modal,{childList:true});
+  }
+ }
+ if(!btn)return;
+ if(!scoped){
+  if(scrollTopFrame){cancelAnimationFrame(scrollTopFrame);scrollTopFrame=0;}
+  applyScrollTopState(btn,scrollY>440);return;
+ }
+ if(scrollTopFrame)return;
+ scrollTopFrame=requestAnimationFrame(()=>{
+  scrollTopFrame=0;
+  if(!scrollTopScoped()){applyScrollTopState(btn,scrollY>440);return;}
+  const slot=scrollY>440?findScrollTopSlot(btn):null;
+  applyScrollTopState(btn,slot!==null,slot??0);
+ });
 }
+new MutationObserver(()=>updateScrollTopButton()).observe(document.documentElement,{attributes:true,attributeFilter:['data-wonderland','data-mobile-nav-mode','class']});
+scrollTopMobile.addEventListener('change',updateScrollTopButton);
+window.addEventListener('resize',updateScrollTopButton,{passive:true});
+window.visualViewport?.addEventListener('resize',updateScrollTopButton,{passive:true});
+document.addEventListener('scroll',()=>{if(scrollTopScoped())updateScrollTopButton();},{capture:true,passive:true});
 // A fixed overlay cannot change document scroll height. Hysteresis prevents
 // flip-flopping near the collapse threshold without any extra DOM reads.
 function syncHeaderDensity(){
