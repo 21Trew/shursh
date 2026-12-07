@@ -2825,4 +2825,49 @@ html[data-wonderland] #modal-root .modal-backdrop { background-color: #171328b8;
    mask-composite:intersect;
   }
  }
+
+ /* V4.3 — reference V3 / CI #673 and #674: decorative paint only.
+    Keep the scenic body, all existing box dimensions and custom cover photos. */
+ html[data-wonderland] #app .wishlist-cover-art:not(.custom-wishlist-cover):has(>.service-art[data-service-art="santa"])>.cover-companions>.service-art[data-service-art="santa"] {
+  content:url('art/wonderland/sealed-envelope.webp');
+ }
+ html[data-wonderland] #app .wishlist-cover-art:not(.custom-wishlist-cover):has(>.service-art[data-service-art="step-gift"])>.cover-companions>.service-art[data-service-art="step-gift"],
+ html[data-wonderland] #app .wishlist-cover-art:not(.custom-wishlist-cover):has(>.service-art[data-service-art="hero-gift"])>.cover-companions>.service-art[data-service-art="hero-gift"] {
+  content:url('art/wonderland/gift-stack.webp');
+ }
+ /* One snow edge at the top, soft contact shadow and warm paper beneath.
+    Existing occasion stamp remains on its original higher paint layer. */
+ html[data-wonderland] #app .list-card .list-cover:has(.wishlist-cover-art):not(:has(.custom-wishlist-cover)) {
+  background-image:var(--ww-cap),linear-gradient(to bottom,#8c5c4830,transparent 34px),var(--ww-card-paper);
+  background-size:100% auto,100% 34px,cover,auto;
+  background-position:center top -24px,center top,center,center;
+  background-repeat:no-repeat,no-repeat,no-repeat,repeat;
+  background-blend-mode:normal,normal,normal,normal;
+ }
+ /* Re-create the reference snow-and-lights hierarchy within the reserved
+    upper paint area: do not enlarge or move the existing Santa artwork. */
+ html[data-wonderland] #app .dashboard-page .dashboard-santa-card {
+  background-image:url('art/wonderland/reference-globes.webp'),var(--ww-cap),linear-gradient(to bottom,#63233260,transparent 36px),var(--ww-card-red);
+  background-size:92px auto,100% 32px,100% 36px,cover,cover;
+  background-position:right 12px top -10px,center top -18px,center top,center,center;
+  background-repeat:no-repeat,no-repeat,no-repeat,no-repeat,no-repeat;
+  background-blend-mode:normal,normal,normal,normal,normal;
+ }
+ /* Replace hard navy heading rectangles with a bounded feathered halo.
+    The opaque central core keeps the original ivory text contrast. */
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head>div:first-child,
+ html[data-wonderland] #app .dashboard-page .dashboard-section-head .text-link {
+  background-color:#241c3fe8;
+  box-shadow:0 0 8px 7px #241c3fc9,0 0 17px 12px #241c3f55;
+  border-radius:12px;
+ }
+ @media(max-width:760px) {
+  html[data-wonderland] #app .list-card .list-cover:has(.wishlist-cover-art):not(:has(.custom-wishlist-cover)) {
+   background-position:center top -15px,center top,center,center;
+  }
+  html[data-wonderland] #app .dashboard-page .dashboard-santa-card {
+   background-size:80px auto,100% 29px,100% 30px,cover,cover;
+   background-position:right 9px top -10px,center top -18px,center top,center,center;
+  }
+ }
 }
