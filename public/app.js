@@ -3431,6 +3431,7 @@ let authReturnError = false;
 let confirmationToken = null;
 let recoveryToken = null;
 let recoveryReturn = false;
+let unclassifiedAuthLinkError = false;
 const authFragment=new URLSearchParams(location.hash.slice(1));
 const nativeLoginQuery=new URLSearchParams(location.search);
 const nativeLoginResult=!isPreview?nativeLoginQuery.get('shursh_login'):null;
@@ -3438,17 +3439,18 @@ if(nativeLoginResult){
  nativeLoginQuery.delete('shursh_login');
  history.replaceState(null,'',location.pathname+(nativeLoginQuery.size?'?'+nativeLoginQuery:'')+location.hash);
 }
-if(!isPreview && ['access_token','refresh_token','error','error_code','error_description']
-    .some(key=>authFragment.has(key))){
+const callbackType=authFragment.get('type');
+if(!isPreview && (callbackType==='recovery'||
+    ['access_token','refresh_token','error','error_code','error_description'].some(key=>authFragment.has(key)))){
  confirmationToken=authFragment.get('access_token');
- const callbackType=authFragment.get('type');
  recoveryReturn=callbackType==='recovery';
  authReturnError=authFragment.has('error')||authFragment.has('error_code')||authFragment.has('error_description')||!confirmationToken||
   (callbackType!==null&&callbackType!=='signup'&&callbackType!=='email'&&callbackType!=='email_change'&&callbackType!=='recovery');
  if(recoveryReturn&&!authReturnError){recoveryToken=confirmationToken;confirmationToken=null;}
  if(authReturnError){
   confirmationToken=null;
-  authReturnNotice='Ссылка подтверждения недействительна или истекла';
+  unclassifiedAuthLinkError=!callbackType;
+  authReturnNotice=unclassifiedAuthLinkError?'Ссылка недействительна, истекла или уже использована':'Ссылка подтверждения недействительна или истекла';
  }
  // Remove all provider credentials from URL before performing requests,
  // navigating or drawing any UI. Do not store tokens in localStorage.
@@ -3569,6 +3571,13 @@ async function startApplication(){
   showAuthFormWarning({status,message:'Проверь почту, пароль и подтверждение адреса'},form);
  }
  if(authReturnError){
+  if(unclassifiedAuthLinkError){
+   modal({title:'Не получилось открыть ссылку из письма',
+    subtitle:authReturnNotice,
+    content:'<p>Выбери, для чего пришло письмо: восстановление пароля или подтверждение адреса.</p>',
+    footer:'<button type="button" data-open="recover">Восстановить пароль</button> · <button type="button" data-open="resend">Подтвердить почту</button> · <button type="button" data-open="login">Войти</button>'});
+   return;
+  }
   modal({title:'Не получилось завершить подтверждение',
    subtitle:authReturnNotice||'Ссылка могла истечь или быть открыта повторно',
    content:'<p>Если почта уже подтверждена, попробуй войти с паролем. Если нет, запроси новое письмо</p>',
