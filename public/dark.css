@@ -1,0 +1,524 @@
+/* «Сливовые сумерки». Paint only; the base application still owns layout,
+   art, motion and hit targets. No account data or seasonal selectors here. */
+
+/* These two affordances must also be visible before a guest selects dark. */
+.site-header .header-actions button[data-guest-dark] {
+  display:inline-flex; min-width:44px; min-height:44px; padding:10px;
+}
+.theme-choices .theme-choice[data-theme-choice="dark"]::before {
+  background:
+    radial-gradient(circle at 54% 36%,#201c26 0 11px,transparent 12px),
+    radial-gradient(circle at 50% 42%,#f6d696 0 14px,transparent 15px),
+    linear-gradient(160deg,#201c26 52%,#483959 52% 72%,#a56b67 72%);
+}
+
+/* Keep the existing retry link legible even when account lookup takes time. */
+html[data-theme-pending], html[data-theme=dark] {
+  color-scheme:dark;
+  --paper:#201c26;
+  --paper2:#2d2734;
+  --ink:#f6eada;
+  --muted:#d5c7c3;
+  --border:#544a5a;
+  --focus-color:#ffdc98;
+  --action:#f7bd98;
+  --on-action:#2d1f24;
+  --control-line:#b09fac;
+  background-color:var(--paper);
+}
+html[data-theme-pending] .loading-screen .btn { border-color:var(--control-line) }
+html:is([data-theme=dark],[data-theme-pending]) .loading-mark span { color:var(--action) }
+html:is([data-theme=dark],[data-theme-pending]) .loading-line { background:var(--border) }
+html:is([data-theme=dark],[data-theme-pending]) .loading-line::after { background:var(--action) }
+
+html[data-theme=dark] {
+  /* Surfaces: paper -> card -> nested controls -> floating panels.
+     The four cover colours double as tinted paper behind crayon art. */
+  --surface-card:var(--paper2);
+  --surface-inset:#241f2b;
+  --surface-raised:#393040;
+  --surface-hover:#493d50;
+  --surface-dialog:#322b39;
+  --surface-menu:#3c3243;
+  --white:var(--surface-raised);
+  --peach:#4a3138;
+  --lilac:#39314f;
+  --mint:#263e3a;
+  --yellow:#473823;
+  --orange:#f2a578;
+  --marker:#684728;
+  --link:#e4caff;
+  --subtle:#c4b5c3;
+  --action-hover:#ffd1ae;
+  --positive:#aee5c9;
+  --caution:#f6d696;
+  --info:#c9dcff;
+  --error:#ffb5ab;
+  --error-mark:rgba(255,154,143,.16);
+  --error-paper:#4b2932;
+  --backdrop:rgba(16,12,22,.72);
+  --shadow:0 6px 0 #120e1a55;
+  --shadow-menu:0 10px 24px #100c174a;
+  --shadow-button-hover:0 4px 0 #160f2066;
+  accent-color:var(--action);
+  scrollbar-color:var(--control-line) var(--paper);
+}
+html[data-theme=dark] ::selection { color:var(--on-action); background:var(--caution) }
+html[data-theme=dark] :where(button) { color:var(--ink) }
+html[data-theme=dark] :is(.modal-scroll-area,.game-gifts-track,.game-chat-messages,
+  .import-wish-choices,.ui-select-menu,.admin-users-table-scroll,.site-header .nav) {
+  scrollbar-color:var(--control-line) transparent;
+}
+html[data-theme=dark] :is(.modal-scroll-area,.game-gifts-track,.game-chat-messages,
+  .import-wish-choices,.ui-select-menu)::-webkit-scrollbar-thumb {
+  background:var(--control-line); border-color:var(--surface-dialog);
+}
+
+/* Header, tabs and navigation. The brand brush stays *behind* the text. */
+html[data-theme=dark] .site-header { border-color:var(--border) }
+html[data-theme=dark] .site-header.is-condensed { box-shadow:0 4px 14px #15111b59 }
+html[data-theme=dark] .logo span { color:#ffa37f }
+html[data-theme=dark] .site-header .nav a::before,
+html[data-theme=dark] :is(.wishlist-view-tabs,.notification-tabs,.santa-state-tabs,
+  .wishlist-filters,.game-chat-tabs) button::before { background:var(--marker) }
+html[data-theme=dark] .santa-state-tabs .tab-count { color:var(--ink) }
+html[data-theme=dark] .site-header .header-bell { color:var(--muted); opacity:1 }
+html[data-theme=dark] .site-header .header-bell:is(:hover,.active,:focus-visible) {
+  color:var(--caution)!important; background:var(--yellow)!important;
+}
+html[data-theme=dark] .site-header .header-avatar { background:var(--peach) }
+html[data-theme=dark] .site-header .header-avatar:hover { background:var(--lilac) }
+html[data-theme=dark] .site-header [data-guest-dark][aria-pressed=true] {
+  color:var(--caution); background:var(--yellow); box-shadow:inset 0 0 0 1px var(--caution);
+}
+html[data-theme=dark] :is(.mobile-nav-bar,.mobile-nav-arc) a.active {
+  background:var(--marker); color:var(--ink);
+}
+html[data-theme=dark] :is(.mobile-nav-arc a,.mobile-nav-spin,.mobile-nav-bar) {
+  border-color:var(--border); box-shadow:var(--shadow-menu);
+}
+html[data-theme=dark] .mobile-nav-spin button { background:var(--surface-raised) }
+html[data-theme=dark] .mobile-nav-shade { background:var(--backdrop) }
+html[data-theme=dark] .mobile-nav-handle {
+  opacity:1; color:var(--caution); background:var(--paper2); border-color:var(--control-line);
+}
+html[data-theme=dark] .mobile-nav-handle[aria-expanded=true] { background:var(--yellow) }
+html[data-theme=dark] .scroll-to-top {
+  background:var(--surface-raised); color:var(--ink); border-color:var(--control-line);
+  box-shadow:var(--shadow-menu); -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+html[data-theme=dark] .scroll-to-top.is-visible { opacity:1 }
+html[data-theme=dark] .scroll-to-top.is-visible:is(:hover,:focus-visible) {
+  background:var(--surface-hover);
+}
+
+/* The primary button is apricot; transparent links stay quiet. Specific
+   !important declarations match existing CTA and interaction locks in polish.css. */
+html[data-theme=dark] .btn { border-color:var(--control-line) }
+html[data-theme=dark] .btn:not(.btn-ghost):not(:disabled):hover { border-color:var(--ink) }
+html[data-theme=dark] :is(.btn-dark,.modal .personal-invite-footer .btn),
+html[data-theme=dark] .gift-details-modal .gift-dialog-footer .btn.btn-dark {
+  background:var(--action); color:var(--on-action)!important; border-color:transparent;
+}
+html[data-theme=dark] :is(.modal-backdrop .modal,.error-page,.gift-details-modal .gift-dialog-footer) .btn.btn-dark:is(:hover,:focus-visible,:active),
+html[data-theme=dark] .btn.btn-dark:is(:hover,:focus-visible,:active) {
+  background:var(--action-hover)!important; color:var(--on-action)!important;
+}
+html[data-theme=dark] .btn.btn-peach { color:var(--action-hover); border-color:var(--action) }
+html[data-theme=dark] .btn.btn-lilac { color:var(--link); border-color:var(--link) }
+html[data-theme=dark] .btn.btn-danger {
+  color:var(--error); background:var(--error-paper); border-color:var(--error);
+}
+html[data-theme=dark] :is(.btn-soft,.btn-lilac,.btn-peach):not(:disabled):hover {
+  background-color:var(--surface-hover); color:var(--ink);
+}
+html[data-theme=dark] .btn.btn-danger:hover { background:var(--error); color:var(--on-action) }
+html[data-theme=dark] :is(.dashboard-welcome .dashboard-new-list,.dashboard-welcome .santa-create-cta,
+  .santa-create-cta,.santa-actions-row>[data-open=santa]) {
+  --cta:var(--action);
+  background:var(--cta)!important; color:var(--on-action)!important; border-color:transparent!important;
+}
+html[data-theme=dark] .dashboard-welcome .dashboard-new-list { --cta:var(--positive) }
+html[data-theme=dark] .dashboard-welcome .santa-create-cta { --cta:var(--link) }
+html[data-theme=dark] :is(.dashboard-welcome .dashboard-new-list,.dashboard-welcome .santa-create-cta,
+  .santa-create-cta,.santa-actions-row>[data-open=santa]):hover {
+  background:var(--ink)!important;
+}
+html[data-theme=dark] .santa-actions-row>[data-action=connect-game] {
+  background:var(--surface-raised); border-color:var(--control-line); color:var(--ink);
+}
+html[data-theme=dark] :is(.btn:disabled,.wish-action:disabled,.btn[aria-disabled=true]) {
+  background:var(--surface-inset); color:var(--subtle); border-color:var(--border); opacity:1;
+}
+html[data-theme=dark] :is(.text-link,.footer p a,.footer-developer,.pwa-install,.recipient-profile-link,
+  .profile-handle,.modal-foot button,.modal[data-auth-screen] .auth-footer-help button,
+  .shared-santa-grid .dashboard-santa-card .text-link,.dashboard-santa-card .dashboard-card-footer .text-link) {
+  color:var(--link); text-decoration-color:currentColor;
+}
+html[data-theme=dark] :is(.footer p a,.footer-developer,.pwa-install,.text-link):hover {
+  color:var(--ink); background:var(--lilac); text-decoration:underline;
+}
+html[data-theme=dark] :is(.footer-support .icon,.support-hint-arrow,.feature-tick .icon) {
+  color:var(--action);
+}
+html[data-theme=dark] .support-modal .support-bank-link>.support-mobile-arrow { color:var(--action) }
+
+/* Readable help text, including small labels on coloured paper. */
+html[data-theme=dark] :is(.eyebrow,.hero-description,.hero-note,.marquee-inner,.step p,
+  .showcase-copy p,.mock-item small,.santa-copy p,.final-cta p,.footer small,.footer nav,.footer p,
+  .section-mini,.list-info p,.detail-top p,.wish-desc,.wish-price small,.guest-topline,
+  .santa-list-card p,.details-box p,.secret-card p,.info-tile small,.modal-subtitle,
+  .field-hint,.password-hint,.auth-confirm-help,.dashboard-welcome p,.dashboard-card-footer span,
+  .shop-import-status,.wish-detail>p,.santa-preferences-display .game-gift-note p,.profile-city,
+  .profile-bio,.social-person-name small,.friend-stack-heading span:not(.friend-stack-avatar),
+  .shared-santa-card p,.gift-dialog-description p,.game-gift-store-hint,.shared-santa-grid .dashboard-card-footer span,
+  .ui-calendar-days span,.santa-memory-empty,.admin-hub-card>p,.gift-gallery-count,
+  .profile-session-row small,.santa-progress .sp-count,.santa-game-info p) { color:var(--muted) }
+html[data-theme=dark] :is(.field label,.santa-preferences-display .game-gift-note strong,
+  .gift-dialog-description strong,.gift-dialog-price,.game-gift-inline-price,
+  .shared-santa-grid .dashboard-santa-card .section-label,.admin-hub-metric) { color:var(--ink) }
+html[data-theme=dark] :is(.section-label,.dashboard-welcome h1 em,.step-number),
+html[data-theme=dark] :is(.bubble-gift,.marquee-inner span)::before { color:var(--action) }
+
+/* Landing. Lift only the illustrated oval, not the pixels of the mascot.
+   The original layers, transparent crayon edges and movement are untouched. */
+html[data-theme=dark] .hero-stage::before { background:#996c70 }
+html[data-theme=dark] .hero h1 em::after { background:var(--marker) }
+html[data-theme=dark] .tiny-bubble {
+  background:var(--surface-raised); border-color:var(--border); box-shadow:var(--shadow);
+}
+html[data-theme=dark] .marquee-line { background:var(--paper2); border-color:var(--border) }
+html[data-theme=dark] :is(.step,.privacy-strip,.occasion-chip,.showcase-mock,.mock-item) {
+  background:var(--surface-card); border-color:var(--border);
+}
+html[data-theme=dark] .showcase .blob { border-color:var(--border) }
+html[data-theme=dark] .showcase-mock { box-shadow:12px 16px 0 #211a2d59 }
+html[data-theme=dark] .mock-item { background:var(--surface-raised) }
+html[data-theme=dark] .mock-top { border-color:var(--border) }
+html[data-theme=dark] :is(.santa-art,.occasion-chip:nth-child(5),.dashboard-welcome) {
+  background:var(--peach); border-color:var(--border);
+}
+html[data-theme=dark] :is(.step:nth-child(2),.showcase,.occasion-chip:nth-child(2)) { background:var(--lilac) }
+html[data-theme=dark] :is(.step:nth-child(3),.occasion-chip:nth-child(3)) { background:var(--mint) }
+html[data-theme=dark] :is(.final-cta,.occasion-chip:nth-child(4)) { background:var(--yellow) }
+html[data-theme=dark] .final-cta::after { color:var(--marker) }
+html[data-theme=dark] .mock-item:nth-child(1) .mock-art { background:var(--peach)!important }
+html[data-theme=dark] .mock-item:nth-child(2) .mock-art { background:var(--lilac)!important }
+html[data-theme=dark] .mock-item:nth-child(3) .mock-art { background:var(--mint)!important }
+html[data-theme=dark] .dashboard-welcome-art { background:transparent }
+
+/* Cards, wishlists, reservation states and social views. Never paint a
+   background shorthand over a custom cover, photo or imported product. */
+html[data-theme=dark] :is(.list-card,.wish-card,.invite-card,.dashboard-metrics>div,
+  .dashboard-skeleton,.profile-main-card,.profile-list-link,.friend-wishlist-stack,
+  .social-page .panel:not(.social-search)>.social-person) {
+  background-color:var(--surface-card); border-color:var(--border); color:var(--ink);
+}
+html[data-theme=dark] :is(.dashboard-skeleton,.blank-state,.dashboard-empty,.santa-state-empty,
+  .santa-memory-empty,.participant-preferences) {
+  background:var(--surface-inset); border-color:var(--border); color:var(--muted);
+}
+html[data-theme=dark] :is(.dashboard-empty-lilac,.social-profile-hero) { background:var(--lilac) }
+html[data-theme=dark] :is(.cover-stamp,.wish-image .wish-priority,.wish-image .chip) {
+  background:var(--surface-inset); color:var(--action); border-color:var(--border);
+}
+html[data-theme=dark] :is(.wish-image .priority-nice,.priority-nice) { color:var(--ink) }
+html[data-theme=dark] :is(.wish-image,.game-gift-placeholder,.gift-details-modal .gift-dialog-fallback,
+  .wish-detail-art,.wish-detail-image,.shared-santa-card) {
+  background-color:var(--peach); border-color:var(--border);
+}
+html[data-theme=dark] .wish-card:nth-child(4n+2) .wish-image { background-color:var(--lilac) }
+html[data-theme=dark] .wish-card:nth-child(4n+3) .wish-image { background-color:var(--mint) }
+html[data-theme=dark] .wish-card:nth-child(4n) .wish-image { background-color:var(--yellow) }
+html[data-theme=dark] :is(.details-box,.info-tile,.participant-preferences-summary,
+  .santa-preferences-display .participant-preferences-summary,.developer-contact,
+  .profile-session-row,.shared-santa-gift,.rule-chip,.personal-invite-count) {
+  background:var(--surface-raised); border-color:var(--border);
+}
+html[data-theme=dark] :is(.person-row,.friend-stack-heading,.wish-card-footer,.dashboard-card-footer,
+  .shared-santa-grid .dashboard-card-footer,.santa-list-card .list-bottom) { border-color:var(--border) }
+html[data-theme=dark] :is(.chip,.my-wishes-list .chip,.priority-nice) {
+  background:var(--surface-hover); color:var(--ink); border-color:var(--border);
+}
+html[data-theme=dark] :is(.chip-green,.profile-visibility,.shop-import-image) {
+  background:var(--mint); color:var(--positive); border-color:var(--border);
+}
+html[data-theme=dark] .chip-lilac { background:var(--lilac); color:var(--link) }
+html[data-theme=dark] .chip-peach { background:var(--peach); color:var(--action) }
+html[data-theme=dark] .shop-import-image img { background:var(--surface-inset); border-color:var(--border) }
+html[data-theme=dark] .rule-chip button { color:var(--error) }
+html[data-theme=dark] :is(.profile-list-link,a.friend-stack-heading):hover { background:var(--surface-hover) }
+html[data-theme=dark] :is(.avatar,.social-profile-identity .profile-emoji,.friend-stack-avatar,
+  .admin-user-emoji) { background-color:var(--peach) }
+html[data-theme=dark] .person-row:nth-child(3n+2) .avatar { background:var(--lilac) }
+html[data-theme=dark] .person-row:nth-child(3n) .avatar { background:var(--mint) }
+html[data-theme=dark] .profile-avatar-edit-icon {
+  color:var(--on-action); background:var(--action); border-color:var(--paper2);
+}
+html[data-theme=dark] .profile-avatar-edit:hover .profile-avatar-edit-icon { background:var(--link) }
+html[data-theme=dark] .profile-visibility-toggle { color:var(--muted) }
+html[data-theme=dark] .profile-visibility-toggle[aria-pressed=true] { color:var(--ink) }
+html[data-theme=dark] .profile-visibility-toggle:is(:hover,:focus-visible) { background:var(--lilac) }
+html[data-theme=dark] .notification-item.unread { background:var(--yellow) }
+html[data-theme=dark] .notification-read-all { color:var(--caution) }
+html[data-theme=dark] .notification-read-all:hover:not(:disabled) {
+  background:var(--marker); color:var(--ink);
+}
+html[data-theme=dark] :is(.alert,.invite-auth-gate,.demo-banner,.preview-ribbon) {
+  background:var(--yellow); color:var(--caution); border-color:var(--caution);
+}
+html[data-theme=dark] :is(.invite-auth-gate p,.guest-banner,.preview-ribbon button) {
+  color:var(--caution);
+}
+
+/* Dialog rails, notices and menus. Opaque paints avoid compositing text over photos. */
+html[data-theme=dark] .modal-backdrop { background:var(--backdrop) }
+html[data-theme=dark] .modal-backdrop.notification-popover { background:rgba(16,12,22,.35) }
+html[data-theme=dark] :is(.modal,.modal>.modal-fixed-header,.modal>.modal-fixed-footer,
+  .wish-edit-modal .modal-scroll-area>h2,.wish-edit-modal .modal-scroll-area .form-actions,
+  .gift-gallery-layout .gift-gallery>.gift-dialog-media) {
+  background:var(--surface-dialog); color:var(--ink); border-color:var(--border);
+}
+html[data-theme=dark] .modal-backdrop .modal { box-shadow:0 12px 48px #100c1859 }
+html[data-theme=dark] :is(.modal-close,.gift-dialog-edit,.game-gift-overlay-actions .btn,
+  .gift-gallery-layout .gift-gallery .gift-gallery-arrow,.santa-memory-menu summary) {
+  background:var(--surface-raised); color:var(--ink); border-color:var(--control-line);
+}
+html[data-theme=dark] :is(.modal-close,.gift-dialog-edit,.game-gift-overlay-actions .btn,
+  .gift-gallery-layout .gift-gallery .gift-gallery-arrow,.santa-memory-menu summary):hover {
+  background:var(--surface-hover);
+}
+html[data-theme=dark] .gift-details-modal .gift-dialog-footer .btn.btn-soft {
+  background:var(--surface-raised); color:var(--ink)!important; border-color:var(--control-line);
+}
+html[data-theme=dark] .gift-details-modal .gift-dialog-footer .btn.btn-soft:hover {
+  background:var(--surface-hover); color:var(--ink)!important;
+}
+html[data-theme=dark] .personal-invite-card { background-color:var(--lilac) }
+html[data-theme=dark] .personal-invite-social>.btn:not(.share-vk,.share-telegram,.share-max) {
+  color:var(--on-action); background:var(--caution); border-color:transparent;
+}
+html[data-theme=dark] .personal-invite-social>.btn:not(.share-vk,.share-telegram,.share-max):is(:hover,:focus-visible) {
+  background:var(--action-hover);
+}
+html[data-theme=dark] :is(.ui-select-menu,.ui-calendar-popover,.santa-memory-menu>div,.santa-game-popover,
+  .cookie-notice) { color:var(--ink); background:var(--surface-menu); border-color:var(--border); box-shadow:var(--shadow-menu) }
+html[data-theme=dark] .cookie-notice button { background:var(--caution); color:var(--on-action) }
+html[data-theme=dark] .cookie-notice button:hover { background:var(--action-hover) }
+html[data-theme=dark] :is(.gift-dialog-edit,.santa-detail-layout .person-actions [data-tooltip],
+  .person-row[data-santa-profile])::after {
+  background:var(--ink); color:var(--on-action);
+}
+html[data-theme=dark] .toast {
+  background:var(--mint); color:var(--positive); border-color:var(--positive); box-shadow:var(--shadow-menu);
+}
+html[data-theme=dark] :is(.toast.error,.alert-error),
+html[data-theme=dark] #modal-form .auth-form-warning {
+  background:var(--error-paper); color:var(--error); border-color:var(--error);
+}
+
+/* Form controls: native WebKit/Chromium indicators follow color-scheme. */
+html[data-theme=dark] :is(.field input,.field textarea,.admin-support-editor textarea,.field select,.input,.ui-select-trigger,
+  .ui-calendar-trigger,.modal .form input[type=date],.santa-inline-editor,.localized-file-button,
+  .file-picker,.emoji-choice) {
+  color:var(--ink); caret-color:var(--action);
+  background-color:var(--surface-inset); border-color:var(--control-line);
+}
+html[data-theme=dark] :is(input,textarea)::placeholder { color:var(--subtle); opacity:1 }
+html[data-theme=dark] :is(.field input,.field textarea,.admin-support-editor textarea,.field select,.input,.ui-select-trigger,
+  .ui-calendar-trigger,.modal .form input[type=date],.localized-file-button,.file-picker,.emoji-choice):hover {
+  background-color:var(--surface-raised); border-color:var(--ink);
+}
+html[data-theme=dark] .admin-support-editor textarea { border-radius:var(--radius-control) }
+html[data-theme=dark] .field select {
+  background-image:linear-gradient(45deg,transparent 50%,var(--ink) 50%),
+    linear-gradient(135deg,var(--ink) 50%,transparent 50%);
+}
+html[data-theme=dark] .field select option { background:var(--surface-menu); color:var(--ink) }
+html[data-theme=dark] .ui-select-trigger::after { border-color:var(--ink) }
+html[data-theme=dark] .ui-select-menu [role=option]:is(:hover,.is-highlighted) { background:var(--surface-hover) }
+html[data-theme=dark] .ui-select-menu [role=option][aria-selected=true] {
+  background:var(--peach); color:var(--action); box-shadow:inset 3px 0 var(--action);
+}
+html[data-theme=dark] .ui-select-menu [role=option][aria-selected=true].is-highlighted { background:var(--marker) }
+html[data-theme=dark] .ui-calendar-toolbar button { color:var(--ink) }
+html[data-theme=dark] .ui-calendar-actions { border-color:var(--border) }
+html[data-theme=dark] .ui-calendar-actions button { color:var(--action) }
+html[data-theme=dark] :is(.ui-calendar-toolbar button,.ui-calendar-day,.ui-calendar-actions button):hover {
+  background:var(--surface-hover);
+}
+html[data-theme=dark] .ui-calendar-day[aria-selected=true] { background:var(--action); color:var(--on-action) }
+html[data-theme=dark] .ui-calendar-day[data-today=true]:not([aria-selected=true]) {
+  box-shadow:inset 0 0 0 1.5px var(--action);
+}
+html[data-theme=dark] input[type=file]::file-selector-button {
+  background:var(--surface-raised); color:var(--ink); border-color:var(--control-line);
+}
+html[data-theme=dark] input[type=file]::file-selector-button:hover { background:var(--surface-hover) }
+html[data-theme=dark] :is(.modal .field input:not([type=checkbox]),.modal .field textarea,.input,
+  .ui-select-trigger,.ui-calendar-trigger):focus {
+  background-color:var(--paper); border-color:var(--focus-color);
+}
+html[data-theme=dark] :is(.ui-select-trigger,.ui-calendar-trigger)[aria-expanded=true] {
+  border-color:var(--focus-color); box-shadow:0 0 0 1px var(--focus-color);
+}
+html[data-theme=dark] :is(.field input,.field select,.field textarea,.input):focus-visible {
+  border-color:var(--focus-color)!important; box-shadow:none!important;
+}
+html[data-theme=dark] :is(a,button,input,textarea,select,summary,[tabindex],.card-hitarea,.btn,
+  .ui-select-trigger,.ui-calendar-trigger,[data-santa-profile],.gift-dialog-edit):focus-visible,
+html[data-theme=dark] #modal-form .password-suggestions button:focus-visible,
+html[data-theme=dark] .localized-file-input:focus-within .localized-file-button {
+  outline-color:var(--focus-color)!important;
+}
+html[data-theme=dark] :is(.field input,.field textarea,.input):is(:-webkit-autofill,:autofill),
+html[data-theme=dark] .modal .field input:is(:-webkit-autofill,:autofill):is(:hover,:focus,:focus-visible) {
+  color:var(--ink)!important; -webkit-text-fill-color:var(--ink)!important;
+  caret-color:var(--action); background-color:var(--surface-inset)!important;
+  box-shadow:inset 0 0 0 1000px var(--surface-inset)!important;
+}
+html[data-theme=dark] :is(.switch-label input,.import-wish-choice input,input[type=radio],
+  .santa-layout-choices .santa-layout-choice input[type=radio],.hat-editor-angle input) {
+  accent-color:var(--action);
+}
+html[data-theme=dark] :is(.shursh-checkbox-mark,input[type=checkbox]:not(.shursh-checkbox input)) {
+  background:var(--surface-inset); border-color:var(--control-line);
+}
+html[data-theme=dark] .shursh-checkbox:hover .shursh-checkbox-mark { border-color:var(--ink) }
+html[data-theme=dark] :is(.shursh-checkbox input:checked+.shursh-checkbox-mark,
+  input[type=checkbox]:not(.shursh-checkbox input):checked) {
+  background:var(--yellow); border-color:var(--caution); color:var(--caution);
+}
+html[data-theme=dark] input[type=checkbox]:not(.shursh-checkbox input):checked::after { color:var(--caution) }
+html[data-theme=dark] .hat-editor-angle input[type=range] { color:var(--ink) }
+html[data-theme=dark] .shursh-checkbox input:focus-visible+.shursh-checkbox-mark { outline-color:var(--focus-color) }
+html[data-theme=dark] :is(.field-error,.santa-game-popover .danger),
+html[data-theme=dark] #modal-form .auth-field-error { color:var(--error) }
+html[data-theme=dark] #modal-form .field input[aria-invalid=true] {
+  background:var(--error-paper); border-color:var(--error); box-shadow:inset 0 0 0 1px var(--error);
+}
+html[data-theme=dark] #modal-form .password-hint { color:var(--muted) }
+html[data-theme=dark] :is(.password-generate,.password-visibility) { color:var(--link) }
+html[data-theme=dark] .password-visibility:hover { background:var(--surface-hover) }
+html[data-theme=dark] #modal-form .password-suggestions button {
+  background:var(--lilac); color:var(--link); box-shadow:inset 0 0 0 1px var(--control-line);
+}
+html[data-theme=dark] #modal-form .password-suggestions button:hover { background:var(--surface-hover) }
+html[data-theme=dark] .password-strength { --strength-fill:var(--error); --strength-label:var(--strength-fill) }
+html[data-theme=dark] .password-strength[data-level="2"] { --strength-fill:var(--caution); --strength-label:var(--caution) }
+html[data-theme=dark] .password-strength[data-level="3"] { --strength-fill:var(--info); --strength-label:var(--info) }
+html[data-theme=dark] .password-strength[data-level="4"] { --strength-fill:var(--positive); --strength-label:var(--positive) }
+html[data-theme=dark] .password-strength-bars i { background:var(--border) }
+html[data-theme=dark] :is(.auth-confirm-card,.auth-confirm-symbol) {
+  background:var(--mint); border-color:var(--positive); color:var(--positive);
+}
+html[data-theme=dark] .auth-confirm-card :is(strong,b,p) { color:var(--positive) }
+
+/* Santa. Keep the four semantic accents on games and progress, including
+   the per-person completion state. The inline accent belongs to light mode. */
+html[data-theme=dark] :is(.dashboard-santa-card,.santa-list-card,.santa-list-card:nth-child(even)) {
+  background:var(--lilac); border-color:var(--border);
+}
+html[data-theme=dark] :is(.dashboard-santa-card,.santa-list-card).santa-tone-apricot { background:var(--peach); --symbol:var(--action) }
+html[data-theme=dark] :is(.dashboard-santa-card,.santa-list-card).santa-tone-lilac { background:var(--lilac); --symbol:var(--link) }
+html[data-theme=dark] :is(.dashboard-santa-card,.santa-list-card).santa-tone-mint { background:var(--mint); --symbol:var(--positive) }
+html[data-theme=dark] :is(.dashboard-santa-card,.santa-list-card).santa-tone-butter { background:var(--yellow); --symbol:var(--caution) }
+html[data-theme=dark] .dashboard-santa-card .dashboard-santa-symbol { color:var(--symbol,var(--link)) }
+html[data-theme=dark] .santa-list-card .sparkle-deco { color:rgba(221,199,213,.13) }
+html[data-theme=dark] .santa-game-hero { background:var(--lilac); color:var(--ink); border-color:var(--border) }
+html[data-theme=dark] .santa-hero-landscape svg { opacity:.1 }
+html[data-theme=dark] .santa-game-hero .santa-status-glass {
+  background:var(--paper2); color:var(--ink); border-color:var(--border);
+  box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none;
+}
+html[data-theme=dark] .santa-status-dot { background:var(--positive) }
+html[data-theme=dark] .santa-status-glass[data-status=drawn] .santa-status-dot { background:var(--caution) }
+html[data-theme=dark] .santa-status-glass[data-status=finished] .santa-status-dot { background:var(--subtle) }
+html[data-theme=dark] :is(.santa-game-menu summary,.santa-game-popover button,.santa-memory-menu button) { color:var(--ink) }
+html[data-theme=dark] :is(.santa-game-menu summary,.santa-game-popover button,.santa-memory-menu button,
+  .santa-detail-layout .person-actions .btn):hover { background:var(--surface-hover) }
+html[data-theme=dark] :is(.santa-detail-layout .person-list .person-row,.person-row[data-santa-profile],
+  .santa-preferences-display button.santa-pref-row):is(:hover,:focus-visible) { background:var(--surface-hover) }
+html[data-theme=dark] :is(.santa-inline-field,.santa-event-details .santa-inline-value):hover {
+  color:var(--action); text-decoration-color:currentColor;
+}
+html[data-theme=dark] .santa-inline-value { text-decoration-color:var(--control-line) }
+html[data-theme=dark] .secret-card { background:var(--lilac); border-color:var(--border) }
+html[data-theme=dark] .secret-card.revealed { background:var(--mint); border-color:var(--border) }
+html[data-theme=dark] .secret-card.revealed .recipient-summary>.icon { background:var(--paper2); color:var(--positive) }
+html[data-theme=dark] .secret-card.revealed :is(.recipient-eyebrow,.recipient-empty) { color:var(--muted) }
+html[data-theme=dark] :is(.secret-card.revealed .recipient-wishes,.recipient-wishes,.game-chat-messages) {
+  background:var(--surface-inset);
+}
+html[data-theme=dark] .chat-message { background:var(--surface-raised) }
+html[data-theme=dark] .chat-message.chat-mine { background:var(--lilac); border-color:var(--border) }
+html[data-theme=dark] .santa-progress .sp-step { --progress-ink:var(--caution) }
+html[data-theme=dark] .sp-step[data-render-key=progress-revealed] { --progress-ink:var(--link) }
+html[data-theme=dark] .sp-step[data-render-key=progress-sent] { --progress-ink:var(--action) }
+html[data-theme=dark] .sp-step[data-render-key=progress-received] { --progress-ink:var(--info) }
+html[data-theme=dark] .santa-progress[data-layout=grid] .sp-step { background:var(--surface-inset); border-color:var(--border) }
+html[data-theme=dark] .santa-progress .sp-step-icon { background:var(--surface-raised); color:var(--progress-ink) }
+html[data-theme=dark] .santa-progress .sp-track { background:var(--border) }
+html[data-theme=dark] .santa-progress .sp-track span { background:var(--progress-ink) }
+html[data-theme=dark] .santa-progress[data-layout=grid] .sp-done { background:var(--mint) }
+html[data-theme=dark] .santa-progress .sp-done .sp-step-icon { background:var(--positive); color:var(--on-action) }
+html[data-theme=dark] .santa-progress .sp-done .sp-count b { color:var(--positive) }
+html[data-theme=dark] .santa-progress .sp-done .sp-track { background:var(--surface-inset) }
+html[data-theme=dark] .santa-progress .sp-done .sp-track span { background:var(--positive) }
+html[data-theme=dark] .santa-my-progress .btn[aria-pressed=true] {
+  background:var(--mint); color:var(--positive); border-color:var(--positive);
+}
+
+/* Customisation: use the same visual grammar for all chooser tiles. */
+html[data-theme=dark] :is(.mobile-nav-choice,.theme-choices .theme-choice,.santa-layout-choices .santa-layout-choice) {
+  color:var(--ink); background:var(--surface-inset); border-color:var(--control-line);
+}
+html[data-theme=dark] :is(.theme-choices .theme-choice[aria-pressed=true],
+  .mobile-nav-choice[aria-pressed=true],.mobile-nav-position [aria-pressed=true],
+  .profile-tabs [aria-selected=true],.profile-hat-options [aria-pressed=true],.hat-enable-toggle[aria-pressed=true],
+  .santa-layout-choices .santa-layout-choice:has(input:checked),.emoji-choice.selected,.emoji-choice[aria-pressed=true]) {
+  color:var(--ink); background:var(--lilac); border-color:var(--link);
+  box-shadow:inset 0 0 0 1px var(--link);
+}
+html[data-theme=dark] :is(.theme-choice[aria-pressed=true],.profile-tabs [aria-selected=true],
+  .mobile-nav-position [aria-pressed=true],.admin-audit-tabs .active) {
+  text-decoration:underline; text-underline-offset:.2em;
+}
+html[data-theme=dark] .hat-color-swatch { border-color:var(--control-line) }
+html[data-theme=dark] .mobile-nav-check { color:var(--link) }
+html[data-theme=dark] .mobile-nav-mini {
+  border-color:var(--control-line); background:linear-gradient(var(--peach) 0 28%,var(--surface-raised) 28%);
+}
+html[data-theme=dark] .mobile-nav-mini.mode-island::before { border-color:var(--control-line); background:var(--surface-inset) }
+html[data-theme=dark] .santa-layout-mini { border-color:var(--control-line); background:var(--surface-raised) }
+html[data-theme=dark] :is(.mobile-nav-mini i,.santa-layout-mini i) { background:var(--link) }
+
+/* Staff workspaces. Keep QR and user-photo pixels and their quiet zones intact. */
+html[data-theme=dark] .admin-hub-card { border-color:var(--border) }
+html[data-theme=dark] .admin-hub-users { background:var(--mint) }
+html[data-theme=dark] .admin-hub-feedback { background:var(--yellow) }
+html[data-theme=dark] .admin-hub-audit { background:var(--lilac) }
+html[data-theme=dark] .admin-hub-support { background:var(--peach) }
+html[data-theme=dark] .admin-hub-icon { background:var(--surface-inset) }
+html[data-theme=dark] .admin-hub-card:hover { border-color:var(--control-line) }
+html[data-theme=dark] .admin-users-table th { background:var(--surface-raised); color:var(--muted) }
+html[data-theme=dark] :is(.admin-users-table tbody tr:nth-child(even),.admin-audit-row,.admin-detail-row) {
+  background:var(--surface-inset); color:var(--ink);
+}
+html[data-theme=dark] :is(.admin-count-button,.admin-audit-row):is(:hover,:focus-visible) { background:var(--surface-hover) }
+html[data-theme=dark] .admin-audit-tabs button.active { background:var(--marker); color:var(--ink) }
+html[data-theme=dark] .admin-device-presence.is-online { color:var(--positive) }
+html[data-theme=dark] .admin-users-panel [data-admin-users-content][aria-busy=true] { opacity:1 }
+html[data-theme=dark] .route-loading #page-view { opacity:1 }
+html[data-theme=dark] :is(.skeleton-bar,.skeleton-card) {
+  background-image:linear-gradient(100deg,var(--surface-raised) 10%,var(--surface-hover) 45%,var(--surface-raised) 80%);
+}
+html[data-theme=dark] .route-loading .site-header::after {
+  background-image:linear-gradient(90deg,var(--action),var(--link),var(--positive));
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-theme=dark] :is(.skeleton-card,.skeleton-bar,.btn,.theme-choice),
+  html[data-theme=dark] .route-loading .site-header::after {
+    animation:none!important; transition:none!important;
+  }
+}

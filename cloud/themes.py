@@ -1,4 +1,5 @@
 """Theme access is server-owned; selection is independent of permission."""
+import hmac
 import re
 from uuid import UUID
 from server import ApiError
@@ -8,8 +9,17 @@ COLUMNS = """COALESCE(t.available_themes,ARRAY[]::text[]) AS available_themes,
  COALESCE(t.selected_theme,'base') AS selected_theme,COALESCE(t.revision,0) AS theme_revision"""
 JOIN = " LEFT JOIN user_theme_preferences t ON t.user_id=p.id "
 
+STANDARD_THEMES=('base','dark')
+
+# Only tint the first paint. Never use a cookie for theme grants or identity.
+# A late response from an old session cannot tint another account's shell.
+def shell_hint(sid,dark):
+    label=b'shursh-shell-dark' if dark else b'shursh-shell-light'
+    return hmac.digest(sid.encode(),label,'sha256').hex()[:32]
+
+
 def from_join(row):
-    return {'available':['base',*row.pop('available_themes')],
+    return {'available':[*STANDARD_THEMES,*row.pop('available_themes')],
             'active':row.pop('selected_theme'),'revision':row.pop('theme_revision')}
 
 SEASONAL_THEMES=('winter','wonderland')
@@ -45,14 +55,14 @@ def write(con,uid,state,available,active):
         return state
     row=dict(con.execute("""UPDATE user_theme_preferences SET available_themes=?,selected_theme=?,
         revision=revision+1 WHERE user_id=? RETURNING available_themes,selected_theme,revision AS theme_revision""",
-        (available[1:],active,uid)).fetchone())
+        (available[len(STANDARD_THEMES):],active,uid)).fetchone())
     return from_join(row)
 
 def handle(handler,method,path,con):
     if path=='/api/profile/theme' and method=='PATCH':
         actor=handler.auth(con)
         data=handler.body()
-        if set(data)!={'theme','revision'} or data['theme'] not in ('base',*SEASONAL_THEMES):
+        if set(data)!={'theme','revision'} or data['theme'] not in (*STANDARD_THEMES,*SEASONAL_THEMES):
             raise ApiError(400,'Неизвестная тема')
         state=lock(con,actor['id'])
         if data['theme'] not in state['available']:
@@ -84,11 +94,11 @@ def handle(handler,method,path,con):
         revision(data,state)
         before={theme:theme in state['available'] for theme in SEASONAL_THEMES}
         after={**before,**changes}
-        available=['base',*(theme for theme in SEASONAL_THEMES if after[theme])]
+        available=[*STANDARD_THEMES,*(theme for theme in SEASONAL_THEMES if after[theme])]
         active=state['active'] if state['active'] in available else 'base'
         # Preserve the historical first winter grant activation. Wonderland
-        # grants never switch an account's current theme automatically.
-        if state['available']==['base'] and after['winter'] and not before['winter']:
+        # and new winter grants must never replace an explicit dark selection.
+        if state['active']=='base' and state['available']==list(STANDARD_THEMES) and after['winter']:
             active='winter'
         state=write(con,uid,state,available,active)
         for theme in SEASONAL_THEMES:

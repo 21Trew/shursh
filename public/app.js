@@ -304,7 +304,7 @@ function resetOwnerSession(){
  // explicit logout finish its route transition instead of reopening login
  // on the protected route and invalidating the pending POST's epoch.
  if(ownerLogoutPending){ownerLogoutPending.resetRequested=true;return;}
- clearOwnerDataCache();currentUser=null;renderStarted=false;closeModal({immediate:true});loading();void render();
+ clearOwnerDataCache();currentUser=null;renderStarted=false;closeModal({immediate:true});syncAccountTheme(true);loading();void render();
 }
 async function logoutOwner(){
  if(ownerLogoutPending)return;
@@ -1517,13 +1517,23 @@ else winterMotion.addListener(syncWinterSnow);
 window.addEventListener('pagehide',()=>{winterPageActive=false;stopWinterSnow()});
 window.addEventListener('pageshow',()=>{winterPageActive=true;syncWinterSnow()});
 
-// Theme permission and selection come from the authenticated account, never localStorage.
-function syncAccountTheme(){
+// Guest preview is a separate, explicit browser choice. It never writes
+// an account preference and never wins over an authenticated response.
+let guestDark=false;
+try{guestDark=!isPreview&&document.cookie.split('; ').includes('__Host-shursh_guest_dark=1');}catch{}
+const themeColor=document.querySelector('meta[name="theme-color"]');
+function syncAccountTheme(pending=false){
  const state=!isPreview&&currentUser?.theme;
  const available=Array.isArray(state?.available)?state.available:['base'];
  const active=available.includes(state?.active)?state.active:'base';
- const granted=available.includes('winter')||available.includes('wonderland');
+ const granted=available.length>1;
  const seasonal=active==='winter'||active==='wonderland';
+ const dark=!pending&&(currentUser?active==='dark':guestDark);
+ const root=document.documentElement;
+ root.toggleAttribute('data-theme-pending',pending);
+ if(dark)setAttrIfChanged(root,'data-theme','dark');
+ else root.removeAttribute('data-theme');
+ if(themeColor)setAttrIfChanged(themeColor,'content',dark||pending?'#201c26':'#f9f7ef');
  document.documentElement.toggleAttribute('data-christmas',seasonal);
  document.documentElement.toggleAttribute('data-wonderland',active==='wonderland');
  syncWinterSnow();
@@ -1539,10 +1549,10 @@ function syncAccountTheme(){
 }
 function applyAccountThemeHeader(response,identity){
  if(!identity||String(currentUser?.id)!==String(identity)||response.headers.get('X-Shursh-Viewer')!==String(identity))return;
- const match=/^(\d+):(base|winter|wonderland):([0-3])$/.exec(response.headers.get('X-Shursh-Theme')||'');
+ const match=/^(\d+):(base|dark|winter|wonderland):([0-3])$/.exec(response.headers.get('X-Shursh-Theme')||'');
  if(!match)return;
  const revision=Number(match[1]),mask=Number(match[3]);
- const available=['base',...(mask&1?['winter']:[]),...(mask&2?['wonderland']:[])];
+ const available=['base','dark',...(mask&1?['winter']:[]),...(mask&2?['wonderland']:[])];
  if(!Number.isSafeInteger(revision)||revision<(currentUser.theme?.revision??0)||!available.includes(match[2]))return;
  const next={available,active:match[2],revision};
  if(currentUser.theme?.revision===revision)return;
@@ -1550,16 +1560,27 @@ function applyAccountThemeHeader(response,identity){
 }
 function themeSettingsMarkup(){
  const state=currentUser?.theme,available=Array.isArray(state?.available)?state.available:['base'];
- const granted=available.includes('winter')||available.includes('wonderland');
+ const granted=available.length>1;
  const active=available.includes(state?.active)?state.active:'base';
  return '<section class="panel profile-theme" data-theme-settings data-render-key="profile-theme"'+(granted?'':' hidden')+'><h2>Оформление</h2><p class="note">Выбери тему Шурш!</p>'+
   '<div class="theme-choices" role="group" aria-label="Тема оформления">'+
-  [['base','☀','Базовая'],['winter','❄','Зимнее волшебство'],['wonderland','✦','Christmas Wonderland']].map(([key,icon,label])=>
+  [['base','☀','Базовая'],['dark','☾','Тёмная'],['winter','❄','Зимнее волшебство'],['wonderland','✦','Christmas Wonderland']].map(([key,icon,label])=>
    '<button class="btn btn-soft theme-choice" type="button" data-theme-choice="'+key+'" aria-pressed="'+(active===key)+'"'+(available.includes(key)?'':' hidden')+'><span aria-hidden="true">'+icon+'</span> '+label+'</button>').join('')+
   '</div></section>';
 }
+function guestThemeToggle(){
+ if(isPreview)return '';
+ return '<button type="button" class="btn btn-ghost" data-guest-dark aria-label="Тёмная тема" title="Тёмная тема" aria-pressed="'+guestDark+'">'+
+  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 14.3A9.1 9.1 0 0 1 9.7 3.2a9.1 9.1 0 1 0 11.1 11.1Z"/></svg></button>';
+}
 let themeChoicePending=null;
 document.addEventListener('click',async event=>{
+ const guest=event.target.closest('[data-guest-dark]');
+ if(guest&&!currentUser&&!isPreview&&renderStarted){
+  guestDark=!guestDark;
+  try{document.cookie='__Host-shursh_guest_dark=1; Path=/; Secure; SameSite=Lax; Max-Age='+(guestDark?31536000:0);}catch{}
+  guest.setAttribute('aria-pressed',String(guestDark));syncAccountTheme();return;
+ }
  const button=event.target.closest('[data-theme-choice]');
  if(!button||button.hidden||!currentUser?.theme?.available?.includes(button.dataset.themeChoice)||button.dataset.themeChoice===currentUser.theme.active)return;
  const epoch=ownerSessionEpoch,identity=currentUser.id;
@@ -1576,7 +1597,7 @@ document.addEventListener('click',async event=>{
  }finally{if(themeChoicePending===pending)themeChoicePending=null;}
 });
 
-function header(){const path=currentPath();return `<header class="site-header"><div class="container topbar"><a class="logo" href="/" data-nav="/" aria-label="Шурш! Главная">шурш<span>!</span></a>${currentUser?`<nav class="nav" aria-label="Главная навигация"><a href="/" data-nav="/" class="${navigationSection(path)==='/'?'active':''}"${navigationSection(path)==='/'?' aria-current="'+(path==='/'?'page':'location')+'"':''}>${currentUser?'Кабинет':'Главная'}</a><a href="/lists" data-nav="/lists" class="${navigationSection(path)==='/lists'?'active':''}"${navigationSection(path)==='/lists'?' aria-current="'+(path==='/lists'?'page':'location')+'"':''}>Вишлисты</a><a href="/santas" data-nav="/santas" class="${navigationSection(path)==='/santas'?'active':''}"${navigationSection(path)==='/santas'?' aria-current="'+(path==='/santas'?'page':'location')+'"':''}>Тайный Санта</a>${!isPreview?`<a href="/friends" data-nav="/friends" class="${navigationSection(path)==='/friends'?'active':''}"${navigationSection(path)==='/friends'?' aria-current="'+(path==='/friends'?'page':'location')+'"':''}>Друзья</a><a href="/profile" data-nav="/profile" class="${navigationSection(path)==='/profile'?'active':''}"${navigationSection(path)==='/profile'?' aria-current="'+(path==='/profile'?'page':'location')+'"':''}>Профиль</a>${currentUser.is_admin?`<a href="/admin" data-nav="/admin" class="${navigationSection(path)==='/admin'?'active':''}"${navigationSection(path)==='/admin'?' aria-current="'+(path==='/admin'?'page':'location')+'"':''}>Админка</a>`:''}`:''}</nav>`:""}<div class="header-actions">${currentUser?`${winterSnowToggleMarkup()}<button class="header-bell ${path==='/notifications'?'active':''}" type="button" data-social-action="open-notifications" aria-haspopup="dialog" aria-expanded="false" title="Уведомления" aria-label="Уведомления">${ico('bell',21)}<span class="nav-unread" data-notification-count hidden></span></button><button class="header-avatar winter-avatar"${avatarHatAttrs(currentUser)} type="button" data-nav="/profile" aria-label="Открыть профиль" title="Открыть профиль">${esc(currentUser.avatar_emoji||"🎁")}</button><button class="btn btn-ghost" data-action="logout" title="Выйти">${ico('logout')} Выйти</button>`:`<button class="btn btn-ghost" data-open="login">Войти</button>`}</div></div></header>${isPreview?`<div class="preview-ribbon"><div class="container">Интерактивное демо · данные хранятся только в этом браузере · ссылки не работают на других устройствах <button type="button" data-action="reset-preview">Сбросить демо</button></div></div>`:''}`;}
+function header(){const path=currentPath();return `<header class="site-header"><div class="container topbar"><a class="logo" href="/" data-nav="/" aria-label="Шурш! Главная">шурш<span>!</span></a>${currentUser?`<nav class="nav" aria-label="Главная навигация"><a href="/" data-nav="/" class="${navigationSection(path)==='/'?'active':''}"${navigationSection(path)==='/'?' aria-current="'+(path==='/'?'page':'location')+'"':''}>${currentUser?'Кабинет':'Главная'}</a><a href="/lists" data-nav="/lists" class="${navigationSection(path)==='/lists'?'active':''}"${navigationSection(path)==='/lists'?' aria-current="'+(path==='/lists'?'page':'location')+'"':''}>Вишлисты</a><a href="/santas" data-nav="/santas" class="${navigationSection(path)==='/santas'?'active':''}"${navigationSection(path)==='/santas'?' aria-current="'+(path==='/santas'?'page':'location')+'"':''}>Тайный Санта</a>${!isPreview?`<a href="/friends" data-nav="/friends" class="${navigationSection(path)==='/friends'?'active':''}"${navigationSection(path)==='/friends'?' aria-current="'+(path==='/friends'?'page':'location')+'"':''}>Друзья</a><a href="/profile" data-nav="/profile" class="${navigationSection(path)==='/profile'?'active':''}"${navigationSection(path)==='/profile'?' aria-current="'+(path==='/profile'?'page':'location')+'"':''}>Профиль</a>${currentUser.is_admin?`<a href="/admin" data-nav="/admin" class="${navigationSection(path)==='/admin'?'active':''}"${navigationSection(path)==='/admin'?' aria-current="'+(path==='/admin'?'page':'location')+'"':''}>Админка</a>`:''}`:''}</nav>`:""}<div class="header-actions">${currentUser?`${winterSnowToggleMarkup()}<button class="header-bell ${path==='/notifications'?'active':''}" type="button" data-social-action="open-notifications" aria-haspopup="dialog" aria-expanded="false" title="Уведомления" aria-label="Уведомления">${ico('bell',21)}<span class="nav-unread" data-notification-count hidden></span></button><button class="header-avatar winter-avatar"${avatarHatAttrs(currentUser)} type="button" data-nav="/profile" aria-label="Открыть профиль" title="Открыть профиль">${esc(currentUser.avatar_emoji||"🎁")}</button><button class="btn btn-ghost" data-action="logout" title="Выйти">${ico('logout')} Выйти</button>`:`${guestThemeToggle()}<button class="btn btn-ghost" data-open="login">Войти</button>`}</div></div></header>${isPreview?`<div class="preview-ribbon"><div class="container">Интерактивное демо · данные хранятся только в этом браузере · ссылки не работают на других устройствах <button type="button" data-action="reset-preview">Сбросить демо</button></div></div>`:''}`;}
 function footer(){return `<footer class="container footer"><div><a class="logo" data-nav="/" href="/">шурш<span>!</span></a><small>Место для хотелок и сюрпризов</small><button type="button" class="pwa-install" data-pwa-install>Установить Шурш!</button>${(supportConfig||supportManaged)?`<button type="button" class="footer-support" data-action="support-project"${supportConfig?'':' hidden'}>${ico('heart',16)} Поддержать проект</button>`:''}</div><p class="footer-credit">Сделано с заботой о сюрпризах <span aria-hidden="true">·</span> <button class="footer-developer" type="button" data-action="contact-developer">L-code</button></p></footer>`;}
 let shellUserSignature='';
 function syncHeaderAvatar(){
@@ -2892,8 +2913,8 @@ function installAuthCharacterHighlights(input,register){
    const x=origin+width(input.value.slice(0,from));
    const end=origin+width(input.value.slice(0,to));
    const span=Math.max(2,end-x);
-   ctx.fillStyle='rgba(173,48,43,.15)';ctx.fillRect(x,top,span,bottom-top);
-   ctx.fillStyle='#9f302b';ctx.fillRect(x,bottom-1,span,2);
+   ctx.fillStyle=style.getPropertyValue('--error-mark').trim()||'rgba(173,48,43,.15)';ctx.fillRect(x,top,span,bottom-top);
+   ctx.fillStyle=style.getPropertyValue('--error').trim()||'#9f302b';ctx.fillRect(x,bottom-1,span,2);
   }
   canvas.hidden=false;
  };

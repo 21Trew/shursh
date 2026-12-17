@@ -4063,6 +4063,62 @@ def test_profile_feedback_and_inline_santa_polish(browser_https,application,engi
 
 @pytest.mark.browser
 @pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_dark_theme_account_and_guest(browser_https,application,engine):
+    """Use the actual controls, HTTPS cookies and server-backed selection."""
+    from test_cloud import IDS
+    from cloud import db
+    uid=IDS['other@example.test']
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+    try:
+        with sync_playwright() as play:
+            with getattr(play,engine).launch(headless=True) as browser:
+                phone=engine=='webkit'
+                # Isolate normal document navigation from WebKit's pre-existing
+                # worker-mediated 404 JSON response (Sec-Fetch-Dest: empty).
+                with browser.new_context(ignore_https_errors=True,has_touch=phone,service_workers='block',
+                        viewport={'width':390 if phone else 1440,'height':844}) as ctx:
+                    page=ctx.new_page()
+                    root=page.locator('html')
+                    toggle=page.locator('[data-guest-dark]')
+                    page.goto(browser_https+'/')
+                    expect(toggle).to_have_attribute('aria-pressed','false')
+                    page.locator('.cookie-notice button').click()
+                    toggle.click()
+                    expect(root).to_have_attribute('data-theme','dark')
+                    assert 'data-theme="dark"' in page.goto(browser_https+'/missing').text()
+                    page.goto(browser_https+'/')
+                    expect(toggle).to_have_attribute('aria-pressed','true')
+                    browser_login(page,'other@example.test')
+                    expect(root).not_to_have_attribute('data-theme','dark')
+                    page.locator('.header-avatar').click()
+                    page.locator('[data-profile-tab-choice=customization]').click()
+                    dark=page.locator('[data-theme-choice=dark]')
+                    expect(dark).to_be_visible()
+                    dark.focus()
+                    dark.press('Enter')
+                    expect(dark).to_have_attribute('aria-pressed','true')
+                    expect(dark).to_be_focused()
+                    expect(root).to_have_css('color-scheme','dark')
+                    assert 'data-theme="dark"' in page.reload().text()
+                    expect(page.locator('.header-avatar')).to_be_visible()
+                    expect(root).to_have_attribute('data-theme','dark')
+                    page.locator('header [data-action=logout]').click()
+                    expect(toggle).to_have_attribute('aria-pressed','true')
+                    toggle.click()
+                    browser_login(page,'owner@example.test')
+                    expect(root).not_to_have_attribute('data-theme','dark')
+                    page.locator('header [data-action=logout]').click()
+                    expect(toggle).to_have_attribute('aria-pressed','false')
+                    browser_login(page,'other@example.test')
+                    expect(root).to_have_attribute('data-theme','dark')
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('engine',['chromium','webkit'])
 def test_branded_document_404_and_diagnostic(browser_https,application,monkeypatch,engine):
     from test_cloud import login,call
     monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
@@ -4982,7 +5038,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                 browser_login(manager)
                 manager.evaluate("nav('/admin/users')")
                 grant=manager.locator('[data-user-theme="'+uid+'"]')
-                expect(grant).to_have_text('Базовая')
+                expect(grant).to_have_text('Базовые')
                 grant.click()
                 expect(manager.locator('.modal')).to_be_visible()
                 manager.locator('label.shursh-checkbox').filter(has=manager.locator('[name='+permission_field+']')).click()
@@ -5453,9 +5509,9 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             return
                         if season=='wonderland':
                             state=call(owner,'GET',path).json['theme']
-                            assert state['available']==['base','wonderland'] and state['active']=='base'
+                            assert state['available']==['base','dark','wonderland'] and state['active']=='base'
                             state=call(owner,'PATCH',path,{'theme':'winter','enabled':True,'revision':state['revision']}).json['theme']
-                            assert state['available']==['base','winter','wonderland'] and state['active']=='base'
+                            assert state['available']==['base','dark','winter','wonderland'] and state['active']=='base'
                             page.evaluate("()=>api('/api/me',{timeoutMs:9000})")
                             legacy=panel.locator('[data-theme-choice=winter]')
                             expect(legacy).to_be_visible()
@@ -5484,7 +5540,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             assert not page.evaluate("document.documentElement.hasAttribute('data-wonderland')")
                             state=call(owner,'GET',path).json['theme']
                             state=call(owner,'PATCH',path,{'theme':'winter','enabled':False,'revision':state['revision']}).json['theme']
-                            assert state['available']==['base','wonderland'] and state['active']=='base'
+                            assert state['available']==['base','dark','wonderland'] and state['active']=='base'
                             page.evaluate("()=>api('/api/me',{timeoutMs:9000})")
                             expect(legacy).to_be_hidden()
                         page.evaluate("p=>nav(p)",'/santa/'+str(eid))
@@ -5554,9 +5610,12 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             page.evaluate("nav('/profile')")
                             expect(page.locator('[data-profile-tab-choice=customization]')).to_be_visible()
                             page.locator('[data-profile-tab-choice=customization]').click()
-                            expect(panel).to_be_hidden()
+                            expect(panel).to_be_visible()
+                            expect(panel.locator('[data-theme-choice]:visible')).to_have_count(2)
+                            expect(panel.locator('[data-theme-choice=dark]')).to_be_visible()
+                            expect(panel.locator('[data-theme-choice=base]')).to_have_attribute('aria-pressed','true')
                             expect(page.locator('#winter-snow')).to_have_count(0)
-                            assert page.evaluate("currentUser.theme.available.length===1 && currentUser.theme.active==='base'")
+                            assert page.evaluate("currentUser.theme.available.join(',')==='base,dark' && currentUser.theme.active==='base'")
                             # A foreign viewer header and the previous identity
                             # must both be ignored, even with a larger revision.
                             page.evaluate("""old=>{
@@ -5568,7 +5627,10 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             assert page.evaluate("!document.documentElement.hasAttribute('data-christmas') && currentUser.theme.active==='base'")
                             expect(page.locator('[data-profile-tab-choice=customization]')).to_be_visible()
                             page.locator('[data-profile-tab-choice=customization]').click()
-                            expect(panel).to_be_hidden()
+                            expect(panel).to_be_visible()
+                            expect(panel.locator('[data-theme-choice]:visible')).to_have_count(2)
+                            expect(panel.locator('[data-theme-choice=dark]')).to_be_visible()
+                            expect(panel.locator('[data-theme-choice=base]')).to_have_attribute('aria-pressed','true')
                             expect(page.locator('#winter-snow')).to_have_count(0)
                             # Exercise the actual race deterministically: the server has
                             # revoked the session, while the browser has not yet delivered
@@ -5610,7 +5672,7 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             expect(manager.locator('.modal')).to_be_visible()
                             manager.locator('label.shursh-checkbox').filter(has=manager.locator('[name='+permission_field+']')).click()
                             manager.locator('.modal button[type=submit]').click()
-                            expect(grant).to_have_text('Базовая')
+                            expect(grant).to_have_text('Базовые')
                             page.evaluate("()=>api('/api/me',{timeoutMs:9000})")
                             assert not page.evaluate("document.documentElement.hasAttribute('data-christmas')")
                             # A late response cannot restore a revoked theme.
@@ -5620,7 +5682,10 @@ def run_christmas_mode_preference_and_layout(browser_https,application,engine,mo
                             page.evaluate("nav('/profile')")
                             expect(page.locator('[data-profile-tab-choice=customization]')).to_be_visible()
                             page.locator('[data-profile-tab-choice=customization]').click()
-                            expect(panel).to_be_hidden()
+                            expect(panel).to_be_visible()
+                            expect(panel.locator('[data-theme-choice]:visible')).to_have_count(2)
+                            expect(panel.locator('[data-theme-choice=dark]')).to_be_visible()
+                            expect(panel.locator('[data-theme-choice=base]')).to_have_attribute('aria-pressed','true')
                             expect(page.locator('#winter-snow')).to_have_count(0)
                         records.append({'width':width,'composition_palettes':len(set(composition.values())),
                                         'old_decor_absent':True,'modal_decor_absent':True,'snow_layers':7,**result})

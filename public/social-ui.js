@@ -152,7 +152,7 @@ function profileCustomizationMarkup(p){
  choices.map(([value,label])=>'<button type="button" class="btn btn-soft" data-hat-field="'+field+'" data-hat-choice="'+value+'" aria-pressed="'+(value===selected)+'">'+
  (field==='hat_color'?'<span class="hat-color-swatch" data-swatch="'+value+'" aria-hidden="true"></span>':'')+label+'</button>').join('')+'</div>';
  return '<div id="profile-pane-customization" role="tabpanel" aria-labelledby="profile-tab-customization"'+(profileCustomizationTab==='customization'?'':' hidden')+'>'+
- themeSettingsMarkup()+'<section class="panel" data-theme-unavailable'+(currentUser?.theme?.available?.some(key=>key==='winter'||key==='wonderland')?' hidden':'')+'><h2>Оформление</h2><p class="note">Сейчас доступна базовая тема.</p></section>'+'<section class="panel profile-hat-settings"><h2>Шапка на аватарке</h2><p class="note">Шапка видна в зимней теме только после твоего выбора. Положение сохраняется в аккаунте.</p>'+
+ themeSettingsMarkup()+'<section class="panel" data-theme-unavailable'+(currentUser?.theme?.available?.length>1?' hidden':'')+'><h2>Оформление</h2><p class="note">Сейчас доступна базовая тема.</p></section>'+'<section class="panel profile-hat-settings"><h2>Шапка на аватарке</h2><p class="note">Шапка видна в зимней теме только после твоего выбора. Положение сохраняется в аккаунте.</p>'+
  '<button type="button" class="btn btn-soft hat-enable-toggle" data-hat-enable aria-pressed="'+h.enabled+'">'+(h.enabled?'Снять шапку':'Надеть шапку')+'</button>'+
  '<div class="profile-hat-preview"><div class="profile-hat-stage" data-hat-stage'+avatarHatAttrs(p)+'>'+socialAvatar(p,'customization-preview')+
  '<button type="button" class="hat-editor-drag" data-hat-gesture="move" aria-label="Переместить шапку стрелками или перетаскиванием"'+(!h.enabled?' hidden':'')+'></button>'+
@@ -589,7 +589,7 @@ async function socialAdminThemeModal(uid,source){
  if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||!source.isConnected||!currentUser?.is_admin||modalRoot.querySelector('.modal')!==prior||modalExit)return;
  modal({title:'Темы оформления',subtitle:data.name,
   content:shurshCheckbox('theme_enabled','Зимнее волшебство',data.theme.available.includes('winter'))+shurshCheckbox('wonderland_enabled','Christmas Wonderland',data.theme.available.includes('wonderland'))+
-   '<p class="note">Доступ к каждой теме независим. Первое включение зимней темы сохраняет прежнее поведение; Christmas Wonderland пользователь выбирает сам. При отзыве активной темы восстановится базовая.</p>',
+   '<p class="note">Базовая и тёмная доступны всем. Доступ к праздничным темам настраивается отдельно. Если убрать активную праздничную тему, включится базовая.</p>',
   submitLabel:'Сохранить',onSubmit:async form=>{
    await api('/api/admin/users/'+encodeURIComponent(uid)+'/themes',{method:'PATCH',body:{themes:{winter:form.elements.theme_enabled.checked,wonderland:form.elements.wonderland_enabled.checked},revision:data.theme.revision}});
    if(epoch!==ownerSessionEpoch)return;
@@ -607,7 +607,7 @@ function socialAdminUsersMarkup(page){
    '<td>'+(u.handle?'@'+esc(u.handle):'<span class="muted">—</span>')+'</td>'+
    '<td><time datetime="'+attr(u.created_at)+'">'+esc(new Date(u.created_at).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'}))+'</time></td>'+
    '<td data-admin-visit-user="'+attr(u.id)+'">'+socialAdminVisitMarkup(u)+'</td>'+adminCountCell(u,'wishlists',Number(u.wishlists_count||0))+adminCountCell(u,'gifts',Number(u.gifts_count||0))+adminCountCell(u,'referrals',Number(u.referral_count||0))+adminCountCell(u,'organized',Number(u.organized_games||0))+adminCountCell(u,'joined',Number(u.joined_games||0))+adminCountCell(u,'discoverable',u.discoverable?'Виден':'Скрыт')+
-   '<td><button type="button" class="admin-count-button" data-social-action="admin-theme" data-user-id="'+attr(u.id)+'" data-user-theme="'+attr(u.id)+'" aria-label="'+attr('Темы оформления: '+u.name)+'">'+(u.theme_granted&&u.wonderland_granted?'2 темы доступны':u.theme_granted?'Зимняя доступна':u.wonderland_granted?'Wonderland доступна':'Базовая')+'</button></td></tr>').join('');
+   '<td><button type="button" class="admin-count-button" data-social-action="admin-theme" data-user-id="'+attr(u.id)+'" data-user-theme="'+attr(u.id)+'" aria-label="'+attr('Темы оформления: '+u.name)+'">'+(u.theme_granted&&u.wonderland_granted?'2 темы доступны':u.theme_granted?'Зимняя доступна':u.wonderland_granted?'Wonderland доступна':'Базовые')+'</button></td></tr>').join('');
  const from=page.total?Number(page.offset)+1:0;
  const to=Math.min(Number(page.offset)+Number(page.limit),Number(page.total));
  return '<div class="admin-users-table-scroll"><table class="admin-users-table"><thead><tr>'+

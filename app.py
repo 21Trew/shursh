@@ -14,13 +14,13 @@ from flask import Flask, Response, request, send_from_directory, redirect, rende
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from cloud import db, auth, password_policy, activity, audit, themes, support, support_settings
-from cloud.backend import CloudRequest, serialize, valid_auth_email, consume_committed_rate_limit
+from cloud.backend import CloudRequest, REMEMBER_SESSION_SECONDS, serialize, valid_auth_email, consume_committed_rate_limit
 from server import ApiError, LIMIT_BYTES
 
 ROOT = Path(__file__).resolve().parent
 # One fingerprint for the HTML and every first-party UI module. A new release
 # cannot reuse a cached app.js under the previous HTML's unversioned URL.
-UI_ASSETS=('app.js','santa-ui.js','social-ui.js','styles.css','polish.css','fonts.css','favicon.svg','favicon.ico','pwa.js','pwa-navigation.js')
+UI_ASSETS=('app.js','santa-ui.js','social-ui.js','styles.css','polish.css','dark.css','fonts.css','favicon.svg','favicon.ico','pwa.js','pwa-navigation.js')
 PWA_ASSETS=('manifest.webmanifest','service-worker.js','pwa-180.png','pwa-192.png','pwa-512.png')
 ERROR_ASSETS=('error-page.js',)
 LANDING_ART_ASSETS=tuple('art/crayon/'+name+'.webp' for name in (
@@ -80,6 +80,27 @@ def response(data, status=200, cookie=None):
     return result
 
 
+def theme_shell(html,*,loading=False):
+    sid=request.cookies.get('shursh_sid','')
+    if re.fullmatch(r'[A-Za-z0-9_-]{43}',sid):
+        hint=request.cookies.get('__Host-shursh_shell')
+        if hint==themes.shell_hint(sid,False):
+            return html
+        if hint==themes.shell_hint(sid,True):
+            attr='data-theme="dark"'
+        elif loading:
+            # Unknown selection (e.g. first login on another device).
+            attr='data-theme-pending'
+        else:
+            return html
+    elif request.cookies.get('__Host-shursh_guest_dark')=='1':
+        attr='data-theme="dark"'
+    else:
+        return html
+    return html.replace('<html lang="ru">',f'<html lang="ru" {attr}>',1).replace(
+        'name="theme-color" content="#f9f7ef"','name="theme-color" content="#201c26"',1)
+
+
 @app.before_request
 def timer_start():
     g.request_started = time.perf_counter()
@@ -121,7 +142,7 @@ def document_not_found(result):
     }
     heading,art,route=messages.get(group,('Страница не найдена','step-gift','other'))
     # Never reflect raw paths, query strings or capability tokens.
-    return Response(render_template('404.html',heading=heading,art=art,route=route,version=UI_VERSION),
+    return Response(theme_shell(render_template('404.html',heading=heading,art=art,route=route,version=UI_VERSION)),
                     status=404,mimetype='text/html')
 
 
@@ -129,6 +150,11 @@ def document_not_found(result):
 def security_headers(result):
     result=document_not_found(result)
     if request.path.startswith('/api/'):
+        if 'shursh_shell_hint' in g and (result.status_code==200 or (result.status_code==303 and 'Set-Cookie' in result.headers)):
+            marker=g.shursh_shell_hint
+            if request.cookies.get('__Host-shursh_shell')!=marker:
+                result.set_cookie('__Host-shursh_shell',marker or '',secure=True,httponly=True,
+                                  samesite='Lax',max_age=REMEMBER_SESSION_SECONDS if marker else 0,path='/')
         elapsed = (time.perf_counter() - g.request_started) * 1000
         db_ms=getattr(g,'db_connect_ms',0.0)
         db_count=getattr(g,'db_connect_count',0)
@@ -150,7 +176,7 @@ def security_headers(result):
     # avoids repeated downloads on reload; HTML, APIs and capability URLs
     # must always remain private and uncached.
     versioned_asset=(result.status_code in (200,304) and request.path.startswith('/ui/'+UI_VERSION+'/') and request.path[len('/ui/'+UI_VERSION+'/'):] in UI_ASSETS + LANDING_ART_ASSETS + GAME_ART_ASSETS + WINTER_ART_ASSETS + WONDERLAND_ART_ASSETS + SUPPORT_ART_ASSETS + ERROR_ASSETS)
-    if result.status_code in (200,304) and (versioned_asset or request.path.lstrip('/') in LANDING_ART_ASSETS + GAME_ART_ASSETS + WINTER_ART_ASSETS + WONDERLAND_ART_ASSETS + SUPPORT_ART_ASSETS or request.path in ('/app.js','/santa-ui.js','/social-ui.js','/styles.css','/polish.css','/fonts.css','/favicon.svg','/favicon.ico') or request.path.startswith('/fonts/')):
+    if result.status_code in (200,304) and (versioned_asset or request.path.lstrip('/') in LANDING_ART_ASSETS + GAME_ART_ASSETS + WINTER_ART_ASSETS + WONDERLAND_ART_ASSETS + SUPPORT_ART_ASSETS or request.path in ('/app.js','/santa-ui.js','/social-ui.js','/styles.css','/polish.css','/dark.css','/fonts.css','/favicon.svg','/favicon.ico') or request.path.startswith('/fonts/')):
         result.headers['Cache-Control'] = 'public, max-age=300, must-revalidate'
     else:
         result.headers['Cache-Control'] = 'no-store'
@@ -424,7 +450,10 @@ def api(route):
         if handler._user_loaded and handler._user:
             reply.headers['X-Shursh-Viewer'] = str(handler._user['id'])
             if 'theme' in handler._user:
-                reply.headers['X-Shursh-Theme'] = themes.header(handler._user['theme'])
+                theme=handler._user['theme']
+                reply.headers['X-Shursh-Theme'] = themes.header(theme)
+                if path in ('/api/me','/api/dashboard','/api/profile/theme','/api/logout'):
+                    g.shursh_shell_hint=None if path=='/api/logout' else themes.shell_hint(request.cookies['shursh_sid'],theme['active']=='dark')
         return reply
     except ApiError as exc:
         if native_login:
@@ -531,7 +560,7 @@ def frontend(route=''):
             html=html.replace('</head>',
                 f'<meta name="shursh-support-url" content="{support_url.replace(chr(38), chr(38)+"amp;")}">'
                 f'<meta name="shursh-support-qr" content="/api/support/qr/{support.qr_key(support_url)}"></head>',1)
-        reply=Response(html,mimetype='text/html')
+        reply=Response(theme_shell(html,loading=True),mimetype='text/html')
         if fresh:
             reply.set_cookie('__Host-shursh_login_csrf',csrf,secure=True,httponly=True,samesite='Strict',path='/')
         return reply

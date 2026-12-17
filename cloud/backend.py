@@ -298,6 +298,7 @@ class CloudRequest(Handler):
         con.execute('INSERT INTO app_sessions(token_hash,user_id,email,expires_at) VALUES(?,?,?,?)',
                     (token_hash(value),uid,verified_email,now+ttl))
         invite_path=referrals.claim(con,uid) if referrals.ready(con) else None
+        g.shursh_shell_hint=themes.shell_hint(value,granted['theme']['active']=='dark')
         return 200, {'user': {**granted,'email':verified_email,
                  'is_admin':is_admin}, **({'invite_path':invite_path} if invite_path else {})}, self.send_cookie(value,ttl)
 

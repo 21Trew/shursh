@@ -4124,6 +4124,43 @@ def test_security_historical_link_retirement_is_owner_scoped(application):
     finally:
         call(owner,'DELETE',f'/api/santas/{eid}',{})
 
+def test_dark_theme_is_a_standard_choice_not_a_grant(application,monkeypatch):
+    from cloud import db
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    manager=login(application)
+    member=login(application,'other@example.test')
+    uid=IDS['other@example.test']
+    path=f'/api/admin/users/{uid}/themes'
+    with db.transaction(write=True) as con:
+        con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+    try:
+        call(manager,'PATCH',path,{'theme':'dark','enabled':False,'revision':0},400)
+        chosen=call(member,'PATCH','/api/profile/theme',{'theme':'dark','revision':0})
+        assert chosen.headers['X-Shursh-Theme']=='1:dark:0'
+        assert chosen.json['theme']=={'available':['base','dark'],'active':'dark','revision':1}
+        for url in ('/','/profile','/not-a-page'):
+            shell=member.get(url,base_url=BASE,headers={'Accept':'text/html'})
+            assert b'data-theme="dark"' in shell.data and shell.headers['Cache-Control']=='no-store'
+        # A first seasonal grant and a stale write cannot replace explicit dark.
+        state=call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':1}).json['theme']
+        assert state=={'available':['base','dark','winter'],'active':'dark','revision':2}
+        call(member,'PATCH','/api/profile/theme',{'theme':'base','revision':1},409)
+        other_device=login(application,'other@example.test')
+        assert b'data-theme="dark"' in other_device.get('/',base_url=BASE).data
+        other_device.delete_cookie('__Host-shursh_shell',domain='localhost')
+        assert b'data-theme-pending' in other_device.get('/',base_url=BASE).data
+        assert call(other_device,'GET','/api/me').json['user']['theme']==state
+        assert b'data-theme="dark"' in other_device.get('/',base_url=BASE).data
+        # A new owner session in this same browser must not inherit the tint.
+        call(member,'POST','/api/login',{'email':'owner@example.test','password':'valid-password'})
+        assert b'<html lang="ru">' in member.get('/',base_url=BASE).data
+        assert call(member,'GET','/api/me').json['user']['theme']['active']=='base'
+        assert b'<html lang="ru">' in member.get('/',base_url=BASE).data
+    finally:
+        with db.transaction(write=True) as con:
+            con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+
+
 def test_account_theme_access_and_selection(application,monkeypatch):
     from cloud import db
     monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
@@ -4135,7 +4172,7 @@ def test_account_theme_access_and_selection(application,monkeypatch):
     with db.transaction(write=True) as con:
         con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
     try:
-        base={'available':['base'],'active':'base','revision':0}
+        base={'available':['base','dark'],'active':'base','revision':0}
         assert call(member,'GET','/api/me').json['user']['theme']==base
         assert 'theme' not in call(guest,'GET','/api/me').json
         call(guest,'GET',path,status=401)
@@ -4146,19 +4183,19 @@ def test_account_theme_access_and_selection(application,monkeypatch):
         call(manager,'PATCH',path,{'theme':'winter','enabled':'true','revision':0},400)
         assert call(manager,'GET',path).json['theme']==base
         grant=call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':0}).json['theme']
-        assert grant=={'available':['base','winter'],'active':'winter','revision':1}
+        assert grant=={'available':['base','dark','winter'],'active':'winter','revision':1}
         assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='1:winter:1'
         assert call(member,'GET','/api/dashboard').json['user']['theme']==grant
         assert login(application,'other@example.test').get('/api/me',base_url=BASE).json['user']['theme']==grant
         selected=call(member,'PATCH','/api/profile/theme',{'theme':'base','revision':1})
-        assert selected.json['theme']=={'available':['base','winter'],'active':'base','revision':2}
+        assert selected.json['theme']=={'available':['base','dark','winter'],'active':'base','revision':2}
         assert selected.headers['X-Shursh-Theme']=='2:base:1'
         call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':1},409)
         assert call(manager,'PATCH',path,{'theme':'winter','enabled':True,'revision':2}).json['theme']==selected.json['theme']
         active=call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':2}).json['theme']
         assert active['revision']==3 and active['active']=='winter'
         revoked=call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':3}).json['theme']
-        assert revoked=={'available':['base'],'active':'base','revision':4}
+        assert revoked=={'available':['base','dark'],'active':'base','revision':4}
         assert call(member,'GET','/api/notifications/unread').headers['X-Shursh-Theme']=='4:base:0'
         call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':3},403)
         assert call(manager,'PATCH',path,{'theme':'winter','enabled':False,'revision':4}).json['theme']==revoked
@@ -4902,36 +4939,36 @@ def test_wonderland_independent_permissions_and_selection(application,monkeypatc
         def select(theme,revision):
             return call(member,'PATCH','/api/profile/theme',{'theme':theme,'revision':revision}).json['theme']
         state=grant('winter',True,0)
-        assert state=={'available':['base','winter'],'active':'winter','revision':1}
+        assert state=={'available':['base','dark','winter'],'active':'winter','revision':1}
         state=grant('wonderland',True,1)
-        assert state=={'available':['base','winter','wonderland'],'active':'winter','revision':2}
+        assert state=={'available':['base','dark','winter','wonderland'],'active':'winter','revision':2}
         assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='2:winter:3'
         row=next(u for u in call(manager,'GET','/api/admin/users').json['users'] if u['id']==str(uid))
         assert row['theme_granted'] and row['wonderland_granted']
         assert select('wonderland',2)['active']=='wonderland'
-        assert login(application,'other@example.test').get('/api/me',base_url=BASE).json['user']['theme']=={'available':['base','winter','wonderland'],'active':'wonderland','revision':3}
+        assert login(application,'other@example.test').get('/api/me',base_url=BASE).json['user']['theme']=={'available':['base','dark','winter','wonderland'],'active':'wonderland','revision':3}
         call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':False},'revision':2},409)
-        assert grant('winter',False,3)=={'available':['base','wonderland'],'active':'wonderland','revision':4}
+        assert grant('winter',False,3)=={'available':['base','dark','wonderland'],'active':'wonderland','revision':4}
         assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='4:wonderland:2'
         call(member,'PATCH','/api/profile/theme',{'theme':'winter','revision':4},403)
-        assert grant('winter',True,4)=={'available':['base','winter','wonderland'],'active':'wonderland','revision':5}
-        assert grant('wonderland',False,5)=={'available':['base','winter'],'active':'base','revision':6}
+        assert grant('winter',True,4)=={'available':['base','dark','winter','wonderland'],'active':'wonderland','revision':5}
+        assert grant('wonderland',False,5)=={'available':['base','dark','winter'],'active':'base','revision':6}
         assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='6:base:1'
         state=call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':True},'revision':6}).json['theme']
-        assert state=={'available':['base','wonderland'],'active':'base','revision':7}
+        assert state=={'available':['base','dark','wonderland'],'active':'base','revision':7}
         assert call(manager,'PATCH',path,{'themes':{'winter':False,'wonderland':True},'revision':7}).json['theme']==state
         assert select('wonderland',7)['active']=='wonderland'
-        assert grant('wonderland',False,8)=={'available':['base'],'active':'base','revision':9}
+        assert grant('wonderland',False,8)=={'available':['base','dark'],'active':'base','revision':9}
         call(manager,'PATCH',path,{'themes':{'winter':True,'wonderland':'yes'},'revision':9},400)
         call(manager,'PATCH',path,{'themes':{'winter':True},'revision':9},400)
-        assert call(manager,'GET',path).json['theme']=={'available':['base'],'active':'base','revision':9}
+        assert call(manager,'GET',path).json['theme']=={'available':['base','dark'],'active':'base','revision':9}
         assert call(member,'GET','/api/me').headers['X-Shursh-Theme']=='9:base:0'
         row=next(u for u in call(manager,'GET','/api/admin/users').json['users'] if u['id']==str(uid))
         assert not row['theme_granted'] and not row['wonderland_granted']
         # Actual PostgreSQL check constraints, not just application validation.
         # The fixture provisions only the disposable shursh_ci database.
         with psycopg.connect(os.environ['SHURSH_DATABASE_URL']) as con:
-            for available,active in ((['unknown'],'base'),(['winter','winter'],'base'),
+            for available,active in ((['unknown'],'base'),(['dark'],'base'),([], 'unknown'),(['winter','winter'],'base'),
                                      (['wonderland','winter'],'base'),([], 'wonderland'),
                                      (['winter'],'wonderland')):
                 with pytest.raises(psycopg.errors.CheckViolation):

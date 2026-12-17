@@ -23,7 +23,7 @@
   "framework": "flask",
   "functions": {
     "app.py": {
-      "includeFiles": "{templates/*.html,public/{{styles,fonts}.css,fonts/*.woff2,art/{crayon,wonderland}/*.webp,app.js,error-page.js,social-ui.js,santa-ui.js,password-strength-worker.js,zxcvbn-4.4.2.js,polish.css,favicon.{svg,ico},manifest.webmanifest,service-worker.js,pwa*}}",
+      "includeFiles": "{templates/*.html,public/{{styles,fonts,dark,polish}.css,fonts/*.woff2,art/{crayon,wonderland}/*.webp,app.js,error-page.js,social-ui.js,santa-ui.js,password-strength-worker.js,zxcvbn-4.4.2.js,favicon.{svg,ico},manifest.webmanifest,service-worker.js,pwa*}}",
       "excludeFiles": "{screenshots/**,tests/**,data/**,uploads/**,public/shursh-preview.html,public/preview-store.js}"
     }
   },

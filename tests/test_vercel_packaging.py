@@ -11,7 +11,7 @@ MAX_PATTERN_LENGTH = 256
 # resource families (templates, fonts and illustrations) use directory globs.
 REQUIRED_FILES = {
     'templates/index.html', 'templates/404.html',
-    'public/styles.css', 'public/fonts.css', 'public/polish.css',
+    'public/styles.css', 'public/fonts.css', 'public/polish.css', 'public/dark.css',
     'public/app.js', 'public/error-page.js', 'public/social-ui.js',
     'public/santa-ui.js', 'public/password-strength-worker.js',
     'public/zxcvbn-4.4.2.js', 'public/favicon.svg', 'public/favicon.ico',
