@@ -66,6 +66,8 @@ _ui_digest=hashlib.sha256()
 _ui_digest.update(b'index.html\0'+(ROOT/'templates'/'index.html').read_bytes())
 _ui_digest.update(b'404.html\0'+(ROOT/'templates'/'404.html').read_bytes())
 _ui_digest.update(b'public-home.html\0'+(ROOT/'templates'/'public-home.html').read_bytes())
+for _template in ('public-guide.html','guide-wishlist.html','guide-secret-santa.html'):
+    _ui_digest.update(_template.encode('ascii')+b'\0'+(ROOT/'templates'/_template).read_bytes())
 for _asset in UI_ASSETS + LANDING_ART_ASSETS + GAME_ART_ASSETS + WINTER_ART_ASSETS + WONDERLAND_ART_ASSETS + SUPPORT_ART_ASSETS + ERROR_ASSETS + PWA_ASSETS:
     _ui_digest.update(_asset.encode('ascii')+b'\0'+(ROOT/'public'/_asset).read_bytes())
 UI_VERSION=_ui_digest.hexdigest()[:20]
@@ -193,7 +195,7 @@ def security_headers(result):
     result.headers['X-Content-Type-Options'] = 'nosniff'
     result.headers['Referrer-Policy'] = 'no-referrer'
     result.headers['X-Frame-Options'] = 'DENY'
-    result.headers['X-Robots-Tag'] = ('index, follow' if result.status_code==200 and getattr(g,'public_landing_rendered',False) else 'noindex, nofollow')
+    result.headers['X-Robots-Tag'] = ('index, follow' if result.status_code==200 and getattr(g,'public_marketing_rendered',False) else 'noindex, nofollow')
     result.headers['Content-Security-Policy'] = ("default-src 'self'; img-src 'self' data:; "
         "style-src 'self' 'unsafe-inline'; font-src 'self'; "
         "script-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'")
@@ -529,12 +531,24 @@ def support_qr(key):
 
 
 PUBLIC_HOME_URL='https://shursh.fun/'
+PUBLIC_GUIDES={
+    '/guide/wishlist': {
+        'template':'guide-wishlist.html',
+        'title':'Как создать вишлист онлайн и поделиться им — Шурш!',
+        'description':'Как составить список желаний, открыть доступ по ссылке и забронировать подарок, сохранив сюрприз.',
+    },
+    '/guide/secret-santa': {
+        'template':'guide-secret-santa.html',
+        'title':'Как организовать Тайного Санту онлайн — Шурш!',
+        'description':'Как пригласить участников, установить бюджет, добавить исключения и провести жеребьёвку, сохраняя получателей в секрете.',
+    },
+}
 
 
-def public_landing_request():
+def public_marketing_request():
     # Index only the canonical, anonymous marketing document. Capability and
     # recovery URLs, aliases, authenticated shells and errors keep noindex.
-    return (request.method in ('GET','HEAD') and request.path=='/' and
+    return (request.method in ('GET','HEAD') and request.path in ('/', *PUBLIC_GUIDES) and
             request.host=='shursh.fun' and request.is_secure and
             not request.query_string and 'shursh_sid' not in request.cookies and
             'Authorization' not in request.headers)
@@ -548,9 +562,21 @@ def robots_txt():
 @app.get('/sitemap.xml')
 def sitemap_xml():
     return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
-                    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-                    '<url><loc>'+PUBLIC_HOME_URL+'</loc></url></urlset>\n',
+                    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
+                    ''.join('<url><loc>'+PUBLIC_HOME_URL+path.lstrip('/')+'</loc></url>'
+                            for path in ('/', *PUBLIC_GUIDES))+'</urlset>\n',
                     mimetype='application/xml')
+
+
+@app.get('/guide/wishlist')
+@app.get('/guide/secret-santa')
+def public_guide():
+    guide=PUBLIC_GUIDES[request.path]
+    canonical=PUBLIC_HOME_URL+request.path.lstrip('/') if public_marketing_request() else None
+    html=render_template('public-guide.html',guide=guide,canonical=canonical,version=UI_VERSION)
+    if canonical:
+        g.public_marketing_rendered=True
+    return Response(theme_shell(html),mimetype='text/html')
 
 
 @app.get('/')
@@ -586,7 +612,7 @@ def frontend(route=''):
             html=html.replace('</head>',
                 f'<meta name="shursh-support-url" content="{support_url.replace(chr(38), chr(38)+"amp;")}">'
                 f'<meta name="shursh-support-qr" content="/api/support/qr/{support.qr_key(support_url)}"></head>',1)
-        if public_landing_request():
+        if public_marketing_request() and request.path=='/':
             landing=(ROOT/'templates'/'public-home.html').read_text(encoding='utf-8')
             landing=landing.replace('src="/art/crayon/',f'src="/ui/{UI_VERSION}/art/crayon/')
             if request.cookies.get('__Host-shursh_guest_dark')=='1':
@@ -601,7 +627,7 @@ def frontend(route=''):
                       '<script type="application/ld+json">{"@context":"https://schema.org",'
                       '"@type":"WebSite","name":"Шурш!","url":"https://shursh.fun/"}</script>')
             html=html.replace('</head>',metadata+'</head>',1)
-            g.public_landing_rendered=True
+            g.public_marketing_rendered=True
         reply=Response(theme_shell(html,loading=True),mimetype='text/html')
         if fresh:
             reply.set_cookie('__Host-shursh_login_csrf',csrf,secure=True,httponly=True,samesite='Strict',path='/')

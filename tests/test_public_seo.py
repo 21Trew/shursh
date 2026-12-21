@@ -74,8 +74,49 @@ def test_sitemap_and_robots(client):
     sitemap=client.get('/sitemap.xml',base_url=CANONICAL)
     assert sitemap.status_code==200 and sitemap.mimetype=='application/xml'
     ns={'s':'http://www.sitemaps.org/schemas/sitemap/0.9'}
-    assert [loc.text for loc in ElementTree.fromstring(sitemap.data).findall('s:url/s:loc',ns)]==[CANONICAL+'/']
+    assert [loc.text for loc in ElementTree.fromstring(sitemap.data).findall('s:url/s:loc',ns)]==[CANONICAL+'/',CANONICAL+'/guide/wishlist',CANONICAL+'/guide/secret-santa']
 
 
 def test_generated_home_current():
     subprocess.run(['node','tools/render-public-home.mjs','--check'],cwd=ROOT,check=True)
+
+
+@pytest.mark.parametrize('path,headline,other',[
+    ('/guide/wishlist','Как создать вишлист онлайн и поделиться им','/guide/secret-santa'),
+    ('/guide/secret-santa','Как организовать Тайного Санту онлайн','/guide/wishlist'),
+])
+def test_public_guides(client,path,headline,other):
+    root=client.get('/',base_url=CANONICAL).get_data(as_text=True)
+    assert 'href="'+path+'"' in root
+    response=client.get(path,base_url=CANONICAL)
+    html=response.get_data(as_text=True)
+    assert response.status_code==200
+    assert response.headers['X-Robots-Tag']=='index, follow'
+    assert response.headers['Cache-Control']=='no-store'
+    assert '<h1>'+headline+'</h1>' in html and html.count('<h1>')==1
+    assert '<link rel="canonical" href="'+CANONICAL+path+'">' in html
+    assert 'href="'+other+'"' in html
+    assert '<script' not in html and 'href="/"' in html
+    assert client.head(path,base_url=CANONICAL).headers['X-Robots-Tag']=='index, follow'
+    for variant,host in [(path+'?ref=example',CANONICAL),(path,'https://shursh.vercel.app'),
+                         (path,'https://shursh-preview-example.vercel.app'),(path,'http://shursh.fun'),
+                         (path+'/',CANONICAL),(path+'/unknown',CANONICAL),(path.upper(),CANONICAL)]:
+        other_response=client.get(variant,base_url=host)
+        assert other_response.headers['X-Robots-Tag']=='noindex, nofollow'
+        assert other_response.headers['Cache-Control']=='no-store'
+        assert '<link rel="canonical"' not in other_response.get_data(as_text=True)
+    client.set_cookie('shursh_sid','x'*43,domain='shursh.fun')
+    assert client.get(path,base_url=CANONICAL).headers['X-Robots-Tag']=='noindex, nofollow'
+    client.delete_cookie('shursh_sid',domain='shursh.fun')
+    assert client.get(path,base_url=CANONICAL,headers={'Authorization':'test'}).headers['X-Robots-Tag']=='noindex, nofollow'
+
+
+def test_vercel_noindex_excludes_only_marketing_routes():
+    import json
+    config=json.loads((ROOT/'vercel.json').read_text())
+    rule=next(r for r in config['headers'] if any(h['key']=='X-Robots-Tag' for h in r['headers']))
+    for path in ('/','/guide/wishlist','/guide/secret-santa'):
+        assert re.fullmatch(rule['source'],path) is None
+    for path in ('/profile','/w/example','/admin/users','/api/me','/guide/wishlist/',
+                 '/guide/wishlist-other','/guide/secret-santa/test','/guide/WISHLIST','/guide'):
+        assert re.fullmatch(rule['source'],path) is not None

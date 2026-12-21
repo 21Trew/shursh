@@ -62,7 +62,7 @@
       ]
     },
     {
-      "source": "/(.+)",
+      "source": "/((?!guide/wishlist$|guide/secret-santa$).+)",
       "headers": [
         {
           "key": "X-Robots-Tag",
