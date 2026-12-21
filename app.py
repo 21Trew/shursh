@@ -65,6 +65,7 @@ WONDERLAND_ART_ASSETS=(
 _ui_digest=hashlib.sha256()
 _ui_digest.update(b'index.html\0'+(ROOT/'templates'/'index.html').read_bytes())
 _ui_digest.update(b'404.html\0'+(ROOT/'templates'/'404.html').read_bytes())
+_ui_digest.update(b'public-home.html\0'+(ROOT/'templates'/'public-home.html').read_bytes())
 for _asset in UI_ASSETS + LANDING_ART_ASSETS + GAME_ART_ASSETS + WINTER_ART_ASSETS + WONDERLAND_ART_ASSETS + SUPPORT_ART_ASSETS + ERROR_ASSETS + PWA_ASSETS:
     _ui_digest.update(_asset.encode('ascii')+b'\0'+(ROOT/'public'/_asset).read_bytes())
 UI_VERSION=_ui_digest.hexdigest()[:20]
@@ -192,7 +193,7 @@ def security_headers(result):
     result.headers['X-Content-Type-Options'] = 'nosniff'
     result.headers['Referrer-Policy'] = 'no-referrer'
     result.headers['X-Frame-Options'] = 'DENY'
-    result.headers['X-Robots-Tag'] = 'noindex, nofollow'
+    result.headers['X-Robots-Tag'] = ('index, follow' if result.status_code==200 and getattr(g,'public_landing_rendered',False) else 'noindex, nofollow')
     result.headers['Content-Security-Policy'] = ("default-src 'self'; img-src 'self' data:; "
         "style-src 'self' 'unsafe-inline'; font-src 'self'; "
         "script-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'")
@@ -527,6 +528,31 @@ def support_qr(key):
         return response({'error':'Поддержка недоступна'},503)
 
 
+PUBLIC_HOME_URL='https://shursh.fun/'
+
+
+def public_landing_request():
+    # Index only the canonical, anonymous marketing document. Capability and
+    # recovery URLs, aliases, authenticated shells and errors keep noindex.
+    return (request.method in ('GET','HEAD') and request.path=='/' and
+            request.host=='shursh.fun' and request.is_secure and
+            not request.query_string and 'shursh_sid' not in request.cookies and
+            'Authorization' not in request.headers)
+
+
+@app.get('/robots.txt')
+def robots_txt():
+    return Response('User-agent: *\nAllow: /\nSitemap: '+PUBLIC_HOME_URL+'sitemap.xml\n',mimetype='text/plain')
+
+
+@app.get('/sitemap.xml')
+def sitemap_xml():
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                    '<url><loc>'+PUBLIC_HOME_URL+'</loc></url></urlset>\n',
+                    mimetype='application/xml')
+
+
 @app.get('/')
 @app.get('/<path:route>')
 def frontend(route=''):
@@ -560,6 +586,22 @@ def frontend(route=''):
             html=html.replace('</head>',
                 f'<meta name="shursh-support-url" content="{support_url.replace(chr(38), chr(38)+"amp;")}">'
                 f'<meta name="shursh-support-qr" content="/api/support/qr/{support.qr_key(support_url)}"></head>',1)
+        if public_landing_request():
+            landing=(ROOT/'templates'/'public-home.html').read_text(encoding='utf-8')
+            landing=landing.replace('src="/art/crayon/',f'src="/ui/{UI_VERSION}/art/crayon/')
+            if request.cookies.get('__Host-shursh_guest_dark')=='1':
+                landing=landing.replace('aria-pressed="false"','aria-pressed="true"',1)
+            start=html.index('<div id="app">')+len('<div id="app">')
+            end=html.index('\n<div id="modal-root">',start)
+            html=html[:start]+landing+'</div>'+html[end:]
+            metadata=('<link rel="canonical" href="'+PUBLIC_HOME_URL+'">'
+                      '<meta property="og:image" content="'+PUBLIC_HOME_URL+'pwa-512.png">'
+                      '<meta property="og:image:alt" content="Логотип Шурш!">'
+                      '<meta name="twitter:image" content="'+PUBLIC_HOME_URL+'pwa-512.png">'
+                      '<script type="application/ld+json">{"@context":"https://schema.org",'
+                      '"@type":"WebSite","name":"Шурш!","url":"https://shursh.fun/"}</script>')
+            html=html.replace('</head>',metadata+'</head>',1)
+            g.public_landing_rendered=True
         reply=Response(theme_shell(html,loading=True),mimetype='text/html')
         if fresh:
             reply.set_cookie('__Host-shursh_login_csrf',csrf,secure=True,httponly=True,samesite='Strict',path='/')

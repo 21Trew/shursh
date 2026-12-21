@@ -10,7 +10,7 @@ MAX_PATTERN_LENGTH = 256
 # Independent packaging contract: enumerate individual required files; only
 # resource families (templates, fonts and illustrations) use directory globs.
 REQUIRED_FILES = {
-    'templates/index.html', 'templates/404.html',
+    'templates/index.html', 'templates/404.html', 'templates/public-home.html',
     'public/styles.css', 'public/fonts.css', 'public/polish.css', 'public/dark.css',
     'public/app.js', 'public/error-page.js', 'public/social-ui.js',
     'public/santa-ui.js', 'public/password-strength-worker.js',
