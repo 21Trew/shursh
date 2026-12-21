@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent
 # cannot reuse a cached app.js under the previous HTML's unversioned URL.
 UI_ASSETS=('app.js','santa-ui.js','social-ui.js','styles.css','polish.css','dark.css','fonts.css','favicon.svg','favicon.ico','pwa.js','pwa-navigation.js')
 PWA_ASSETS=('manifest.webmanifest','service-worker.js','pwa-180.png','pwa-192.png','pwa-512.png')
+SOCIAL_PREVIEW_ASSET='pwa-social-preview.jpg'
 ERROR_ASSETS=('error-page.js',)
 LANDING_ART_ASSETS=tuple('art/crayon/'+name+'.webp' for name in (
     'hero-accents', 'hero-mail', 'hero-gift', 'hero-mascot', 'step-list', 'step-share', 'step-gift', 'camera', 'cup', 'ticket', 'santa', 'privacy'
@@ -68,7 +69,7 @@ _ui_digest.update(b'404.html\0'+(ROOT/'templates'/'404.html').read_bytes())
 _ui_digest.update(b'public-home.html\0'+(ROOT/'templates'/'public-home.html').read_bytes())
 for _template in ('public-guide.html','guide-wishlist.html','guide-secret-santa.html'):
     _ui_digest.update(_template.encode('ascii')+b'\0'+(ROOT/'templates'/_template).read_bytes())
-for _asset in UI_ASSETS + LANDING_ART_ASSETS + GAME_ART_ASSETS + WINTER_ART_ASSETS + WONDERLAND_ART_ASSETS + SUPPORT_ART_ASSETS + ERROR_ASSETS + PWA_ASSETS:
+for _asset in UI_ASSETS + LANDING_ART_ASSETS + GAME_ART_ASSETS + WINTER_ART_ASSETS + WONDERLAND_ART_ASSETS + SUPPORT_ART_ASSETS + ERROR_ASSETS + PWA_ASSETS + (SOCIAL_PREVIEW_ASSET,):
     _ui_digest.update(_asset.encode('ascii')+b'\0'+(ROOT/'public'/_asset).read_bytes())
 UI_VERSION=_ui_digest.hexdigest()[:20]
 app = Flask(__name__, static_folder=None)
@@ -584,6 +585,8 @@ def public_guide():
 def frontend(route=''):
     if route == 'manifest.webmanifest':
         return send_from_directory(ROOT/'public',route,mimetype='application/manifest+json')
+    if route == SOCIAL_PREVIEW_ASSET:
+        return send_from_directory(ROOT/'public',route,mimetype='image/jpeg')
     if route in UI_ASSETS + PWA_ASSETS + ('password-strength-worker.js','zxcvbn-4.4.2.js'):
         return send_from_directory(ROOT/'public',route)
     if re.fullmatch(r'fonts/(?:onest|unbounded)-(?:cyrillic|cyrillic-ext|latin)-wght-normal\.woff2',route):
@@ -620,10 +623,15 @@ def frontend(route=''):
             start=html.index('<div id="app">')+len('<div id="app">')
             end=html.index('\n<div id="modal-root">',start)
             html=html[:start]+landing+'</div>'+html[end:]
+            html=html.replace('<meta name="twitter:card" content="summary">','<meta name="twitter:card" content="summary_large_image">',1)
             metadata=('<link rel="canonical" href="'+PUBLIC_HOME_URL+'">'
-                      '<meta property="og:image" content="'+PUBLIC_HOME_URL+'pwa-512.png">'
-                      '<meta property="og:image:alt" content="Логотип Шурш!">'
-                      '<meta name="twitter:image" content="'+PUBLIC_HOME_URL+'pwa-512.png">'
+                      '<meta property="og:image" content="'+PUBLIC_HOME_URL+SOCIAL_PREVIEW_ASSET+'">'
+                      '<meta property="og:image:type" content="image/jpeg">'
+                      '<meta property="og:image:width" content="1200">'
+                      '<meta property="og:image:height" content="630">'
+                      '<meta property="og:image:alt" content="Шурш! Вишлисты и Тайный Санта">'
+                      '<meta name="twitter:image" content="'+PUBLIC_HOME_URL+SOCIAL_PREVIEW_ASSET+'">'
+                      '<meta name="twitter:image:alt" content="Шурш! Вишлисты и Тайный Санта">'
                       '<script type="application/ld+json">{"@context":"https://schema.org",'
                       '"@type":"WebSite","name":"Шурш!","url":"https://shursh.fun/"}</script>')
             html=html.replace('</head>',metadata+'</head>',1)

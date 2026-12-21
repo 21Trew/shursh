@@ -30,7 +30,7 @@ def test_clean_anonymous_home(client):
     assert html.count('<h1>')==1 and 'Частые вопросы' in html
     assert '<link rel="canonical" href="https://shursh.fun/">' in html
     assert 'application/ld+json' in html
-    assert 'https://shursh.fun/pwa-512.png' in html
+    assert 'https://shursh.fun/pwa-social-preview.jpg' in html
     token=re.search(r'name="shursh-login-csrf" content="([A-Za-z0-9_-]{43})"',html)[1]
     assert '__Host-shursh_login_csrf='+token in response.headers['Set-Cookie']
     assert all(value in response.headers['Set-Cookie'] for value in ('Secure','HttpOnly','SameSite=Strict','Path=/'))
@@ -120,3 +120,19 @@ def test_vercel_noindex_excludes_only_marketing_routes():
     for path in ('/profile','/w/example','/admin/users','/api/me','/guide/wishlist/',
                  '/guide/wishlist-other','/guide/secret-santa/test','/guide/WISHLIST','/guide'):
         assert re.fullmatch(rule['source'],path) is not None
+
+
+@pytest.mark.parametrize('path',['/','/guide/wishlist','/guide/secret-santa'])
+def test_public_social_preview(client,path):
+    html=client.get(path,base_url=CANONICAL).get_data(as_text=True)
+    assert '<meta property="og:image" content="https://shursh.fun/pwa-social-preview.jpg">' in html
+    assert '<meta property="og:image:width" content="1200">' in html
+    assert '<meta property="og:image:height" content="630">' in html
+    assert '<meta property="og:image:type" content="image/jpeg">' in html
+    assert '<meta name="twitter:card" content="summary_large_image">' in html
+    assert '<meta name="twitter:image" content="https://shursh.fun/pwa-social-preview.jpg">' in html
+    result=client.get('/pwa-social-preview.jpg',base_url=CANONICAL)
+    assert result.status_code==200 and result.mimetype=='image/jpeg'
+    assert result.data==(ROOT/'public'/'pwa-social-preview.jpg').read_bytes()
+    assert result.headers['Cache-Control']=='no-store' and 'Set-Cookie' not in result.headers
+    assert result.headers['X-Robots-Tag']=='noindex, nofollow'
