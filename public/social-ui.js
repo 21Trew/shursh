@@ -690,8 +690,21 @@ async function socialAdminPage(marker=lastRenderToken){
   '<div class="admin-hub-card-top"><span class="admin-hub-icon">'+ico('mail',25)+'</span><span class="admin-hub-arrow">'+ico('arrow')+'</span></div>'+
   '<strong>Обращения</strong><p>Вопросы, ошибки и предложения пользователей</p><span class="admin-hub-metric">'+Number(stats.new_feedback||0)+' новых</span></a>'+
   '<a class="panel admin-hub-card admin-hub-audit" href="/admin/audit" data-nav="/admin/audit"><div class="admin-hub-card-top"><span class="admin-hub-icon">'+ico('info',25)+'</span><span class="admin-hub-arrow">'+ico('arrow')+'</span></div><strong>Журнал событий</strong><p>Действия администраторов и пользователей</p></a>'+
+  '<a class="panel admin-hub-card admin-hub-audit" href="/admin/security" data-nav="/admin/security"><div class="admin-hub-card-top"><span class="admin-hub-icon">'+ico('info',25)+'</span><span class="admin-hub-arrow">'+ico('arrow')+'</span></div><strong>Безопасность</strong><p>Наблюдения за запросами и отклонениями</p></a>'+
   (supportManaged?'<a class="panel admin-hub-card admin-hub-support" href="/admin/support" data-nav="/admin/support"><div class="admin-hub-card-top"><span class="admin-hub-icon">'+ico('heart',25)+'</span><span class="admin-hub-arrow">'+ico('arrow')+'</span></div><strong>Поддержка проекта</strong><p>Банк, ссылка, QR и доступность переводов</p></a>':'')+
   '</div></main>');
+}
+async function socialAdminSecurityPage(marker=lastRenderToken){
+ if(!currentUser?.is_admin){errorView(new Error('Доступ только администратору'));return;}
+ const epoch=ownerSessionEpoch;
+ const data=await api('/api/admin/security');
+ if(marker!==lastRenderToken||epoch!==ownerSessionEpoch||!currentUser?.is_admin)return;
+ const kinds={ordinary:'Без выявленных сигналов',rate_block:'Ограничение частоты (429)',auth_denied:'Отказ во входе / авторизации',denied:'Другой отказ в доступе',not_found:'Ресурс не найден (404)'};
+ const routes={auth:'Вход и восстановление',admin:'Управление',invitation:'Приглашения',images:'Изображения',api:'Остальной API'};
+ const cards=Object.keys(kinds).map(key=>'<div class="admin-detail-row"><small>'+esc(kinds[key])+'</small><strong>'+Number(data.counts?.[key]||0).toLocaleString('ru-RU')+'</strong></div>').join('');
+ const rows=(data.items||[]).map(x=>'<div class="admin-detail-row"><strong>'+esc(kinds[x.kind]||'Другое')+' · '+esc(routes[x.route_class]||'Другое')+'</strong><small>'+esc(new Date(Number(x.hour)*3600000).toLocaleString('ru-RU'))+' · '+Number(x.hits)+' наблюдений за час</small></div>').join('');
+ shell('<main class="container page social-page admin-page"><div class="admin-section-back"><a href="/admin" data-nav="/admin" class="text-link">'+ico('back',18)+' Все разделы</a></div><div class="page-hero"><div><h1>Безопасность</h1><p>Выборочные наблюдения за последние 7 дней</p></div></div><section class="panel"><p>Считаем только записанные запросы приложения с уже открытым соединением к базе: не чаще одного обычного наблюдения в минуту и одного сигнала за 10 секунд на рабочий процесс. Данные WAF, CDN, статики и запросов без соединения не учитываются. Это не число людей или ИИ-агентов; часть событий может отсутствовать.</p>'+
+ (data.available?(data.latest_hour==null?'<p class="note">Пока нет записанных наблюдений. Это не означает, что запросов или атак не было.</p>':'<p class="note">Последняя почасовая группа: '+esc(new Date(Number(data.latest_hour)*3600000).toLocaleString('ru-RU'))+'</p><div class="admin-hub-grid">'+cards+'</div><h2>Последние сигналы</h2><p class="note">429 и 401/403 означают реальные отказы приложения, 404 — только наблюдение, а не подтверждённое нарушение. Новые правила пока никого не блокируют. Отображается до 100 почасовых групп.</p><div class="admin-audit-list">'+(rows||'<p class="note">Записанных сигналов пока нет.</p>')+'</div>'):'<p class="note">Сбор наблюдений пока недоступен. Отсутствие записей не означает отсутствие атак.</p>')+'</section></main>');
 }
 async function socialAdminSupportPage(marker=lastRenderToken){
  if(!currentUser?.is_admin||!supportManaged){errorView(new Error('Управление поддержкой недоступно'));return;}

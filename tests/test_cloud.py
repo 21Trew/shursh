@@ -4984,3 +4984,100 @@ def test_wonderland_independent_permissions_and_selection(application,monkeypatc
     finally:
         with db.transaction(write=True) as con:
             con.execute('DELETE FROM user_theme_preferences WHERE user_id=?',(uid,))
+
+
+def test_security_observations_admin_real_postgres(application,monkeypatch):
+    from cloud import security_analytics as telemetry
+    from cloud.backend import CloudRequest
+    from server import ApiError
+    import time
+    dsn=os.environ['SHURSH_DATABASE_URL']
+    monkeypatch.setattr(telemetry,'_sample',lambda kind:True)
+    manager=login(application)
+    member=login(application,'other@example.test')
+    with psycopg.connect(dsn) as con:
+        con.execute('INSERT INTO public.site_admins(user_id) VALUES(%s) ON CONFLICT DO NOTHING',(IDS['owner@example.test'],))
+        con.execute('DELETE FROM public.site_admins WHERE user_id=%s',(IDS['other@example.test'],))
+        con.execute('DELETE FROM public.security_observations')
+        old=int(time.time())//3600-400
+        con.execute("INSERT INTO public.security_observations VALUES(%s,%s,'auth','ordinary',1)",(old%168,old))
+    try:
+        # Real Flask route, actual server-side role resolution, not UI-only.
+        call(application.test_client(),'GET','/api/admin/security',status=401)
+        call(member,'GET','/api/admin/security',status=403)
+        actual_throttle=CloudRequest.throttled
+        monkeypatch.setattr(CloudRequest,'throttled',lambda self,*a,**kw: None)
+        # Repeated successful non-admin reads are sampled, actual auth-denial
+        # and not-found outcomes remain their own status classifications.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            def worker(_):
+                browser=application.test_client()
+                browser.set_cookie('shursh_sid',member.get_cookie('shursh_sid',domain='localhost').value,domain='localhost')
+                return call(browser,'GET','/api/me').status_code
+            assert list(pool.map(worker,range(16)))==[200]*16
+        data=call(manager,'GET','/api/admin/security')
+        assert data.headers['Cache-Control']=='no-store'
+        assert data.headers['X-Robots-Tag']=='noindex, nofollow'
+        assert data.json['available'] and data.json['latest_hour'] is not None
+        assert data.json['counts']['ordinary']>=16
+        # An actual rejected generic quota (not a synthetic HTTP status).
+        monkeypatch.setattr(CloudRequest,'throttled',actual_throttle)
+        import hashlib, hmac
+        key=hmac.new(os.environ['SHURSH_RATE_SECRET'].encode(),b'127.0.0.1:api',hashlib.sha256).hexdigest()
+        with psycopg.connect(dsn) as con:
+            con.execute('INSERT INTO public.app_rate_limits VALUES(%s,%s,180) ON CONFLICT(key_hash) DO UPDATE SET hits=excluded.hits,bucket=excluded.bucket',(key,int(time.time())//60))
+        call(member,'GET','/api/lists',status=429)
+        with psycopg.connect(dsn) as con:
+            assert con.execute("SELECT sum(hits) FROM public.security_observations WHERE kind='rate_block'").fetchone()[0]>=1
+            con.execute('DELETE FROM public.app_rate_limits WHERE key_hash=%s',(key,))
+        assert set(data.json['counts'])==set(telemetry.KINDS)
+        assert all(set(r)=={'hour','route_class','kind','hits'} for r in data.json['items'])
+        with psycopg.connect(dsn) as con:
+            assert con.execute('SELECT count(*) FROM public.security_observations WHERE hour=%s',(old,)).fetchone()[0]==0
+            for role in ('anon','authenticated'):
+                assert not con.execute("SELECT has_table_privilege(%s,'public.security_observations','SELECT')",(role,)).fetchone()[0]
+            assert con.execute("SELECT has_table_privilege('shursh_backend','public.security_observations','SELECT,INSERT,UPDATE,DELETE')").fetchone()[0]
+    finally:
+        with psycopg.connect(dsn) as con:
+            con.execute('DELETE FROM public.site_admins WHERE user_id=%s',(IDS['owner@example.test'],))
+            con.execute('DELETE FROM public.security_observations')
+
+
+@pytest.mark.browser
+def test_browser_security_observations_admin(browser_http,monkeypatch):
+    from playwright.sync_api import sync_playwright,expect
+    monkeypatch.setenv('SHURSH_ADMIN_EMAILS','owner@example.test')
+    with sync_playwright() as play:
+        options={'headless':True,'args':['--no-sandbox']}
+        browser_path=os.environ.get('SHURSH_TEST_CHROMIUM_PATH')
+        if browser_path: options['executable_path']=browser_path
+        browser=play.chromium.launch(**options)
+        try:
+            page=browser.new_page(viewport={'width':1366,'height':900})
+            page.goto(browser_http+'/')
+            browser_login(page)
+            page.goto(browser_http+'/admin')
+            card=page.locator('a[data-nav="/admin/security"]')
+            expect(card).to_be_visible(timeout=15000)
+            card.click()
+            expect(page.locator('main h1')).to_have_text('Безопасность')
+            expect(page.locator('main')).to_contain_text('Выборочные наблюдения')
+            expect(page.locator('main')).to_contain_text('Данные WAF, CDN')
+            screenshot=os.environ.get('SHURSH_TEST_SCREENSHOT')
+            if screenshot: page.screenshot(path=screenshot,full_page=True)
+            page.set_viewport_size({'width':390,'height':844})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2')
+            if screenshot: page.screenshot(path=screenshot.replace('.png','-mobile.png'),full_page=True)
+            outsider=browser.new_page()
+            outsider.goto(browser_http+'/')
+            browser_login(outsider,'other@example.test')
+            outsider.goto(browser_http+'/admin/security')
+            expect(outsider.locator('main')).not_to_contain_text('Выборочные наблюдения')
+            result=outsider.request.get(browser_http+'/api/admin/security')
+            assert result.status==403
+            anonymous=browser.new_page()
+            anonymous.goto(browser_http+'/admin/security')
+            expect(anonymous.locator('main')).not_to_contain_text('Выборочные наблюдения')
+            assert anonymous.request.get(browser_http+'/api/admin/security').status==401
+        finally:
+            browser.close()
