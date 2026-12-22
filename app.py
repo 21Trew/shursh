@@ -629,9 +629,9 @@ def frontend(route=''):
                       '<meta property="og:image:type" content="image/jpeg">'
                       '<meta property="og:image:width" content="1200">'
                       '<meta property="og:image:height" content="630">'
-                      '<meta property="og:image:alt" content="Шурш! Вишлисты и Тайный Санта">'
+                      '<meta property="og:image:alt" content="Шуршик с сердцем. С заботой о сюрпризах.">'
                       '<meta name="twitter:image" content="'+PUBLIC_HOME_URL+SOCIAL_PREVIEW_ASSET+'">'
-                      '<meta name="twitter:image:alt" content="Шурш! Вишлисты и Тайный Санта">'
+                      '<meta name="twitter:image:alt" content="Шуршик с сердцем. С заботой о сюрпризах.">'
                       '<script type="application/ld+json">{"@context":"https://schema.org",'
                       '"@type":"WebSite","name":"Шурш!","url":"https://shursh.fun/"}</script>')
             html=html.replace('</head>',metadata+'</head>',1)
