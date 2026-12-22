@@ -155,6 +155,7 @@ html[data-theme=dark] :is(.text-link,.footer p a,.footer-developer,.pwa-install,
   .shared-santa-grid .dashboard-santa-card .text-link,.dashboard-santa-card .dashboard-card-footer .text-link) {
   color:var(--link); text-decoration-color:currentColor;
 }
+html[data-theme=dark] .footer-heart { color:#ff7373 }
 html[data-theme=dark] :is(.footer p a,.footer-developer,.pwa-install,.text-link):hover {
   color:var(--ink); background:var(--lilac); text-decoration:underline;
 }

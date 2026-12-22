@@ -209,6 +209,7 @@ input[type="file"]::file-selector-button:hover{background:#f2e9dc}
 .ui-select-menu [role="option"][aria-selected="true"].is-highlighted{background:#ebdcef}
 .ui-select-menu [role="option"]:disabled{opacity:.45;cursor:not-allowed}
 .footer-credit{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.footer-heart{color:#c62828;line-height:1}
 .footer-developer{border:0;border-radius:6px;background:transparent;padding:2px 4px;color:#655681;font-weight:850;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#cab9e1}
 .footer-developer:hover{background:#eee5fa;color:#3e3159}
 .developer-contact{border-radius:18px;border:1px solid #eadfce;background:#f8f2e9;padding:20px;display:grid;gap:13px}
