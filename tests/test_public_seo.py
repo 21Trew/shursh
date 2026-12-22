@@ -44,7 +44,9 @@ def test_clean_anonymous_home(client):
 
 
 @pytest.mark.parametrize('path,base',[
-    ('/?ref=sample',CANONICAL), ('/?type=recovery',CANONICAL),
+    ('/?type=recovery',CANONICAL), ('/?ref=sample',CANONICAL), ('/?ref=sample&token=secret',CANONICAL),
+    ('/?ref=sample&shursh_login=ok',CANONICAL), ('/?utm_source=sample&ref=bad&ref=duplicate',CANONICAL),
+    ('/?utm_source=',CANONICAL), ('/?utm_source=%0a',CANONICAL), ('/?ref=sample&',CANONICAL),
     ('/index.html',CANONICAL), ('/profile',CANONICAL), ('/admin/users',CANONICAL),
     ('/w/example',CANONICAL),('/join/example',CANONICAL),('/r/example',CANONICAL),
     ('/missing-page',CANONICAL), ('/','https://shursh.vercel.app'),
@@ -98,9 +100,9 @@ def test_public_guides(client,path,headline,other):
     assert 'href="'+other+'"' in html
     assert '<script' not in html and 'href="/"' in html
     assert client.head(path,base_url=CANONICAL).headers['X-Robots-Tag']=='index, follow'
-    for variant,host in [(path+'?ref=example',CANONICAL),(path,'https://shursh.vercel.app'),
+    for variant,host in [(path+'?ref=example',CANONICAL),(path+'?type=recovery',CANONICAL),(path+'?ref=example&token=secret','https://shursh.vercel.app'),
                          (path,'https://shursh-preview-example.vercel.app'),(path,'http://shursh.fun'),
-                         (path+'/',CANONICAL),(path+'/unknown',CANONICAL),(path.upper(),CANONICAL)]:
+                         (path+'/?token=secret',CANONICAL),(path+'/unknown',CANONICAL),(path.upper(),CANONICAL)]:
         other_response=client.get(variant,base_url=host)
         assert other_response.headers['X-Robots-Tag']=='noindex, nofollow'
         assert other_response.headers['Cache-Control']=='no-store'
@@ -136,3 +138,69 @@ def test_public_social_preview(client,path):
     assert result.data==(ROOT/'public'/'pwa-social-preview.jpg').read_bytes()
     assert result.headers['Cache-Control']=='no-store' and 'Set-Cookie' not in result.headers
     assert result.headers['X-Robots-Tag']=='noindex, nofollow'
+
+
+@pytest.mark.parametrize('path',['/','/guide/wishlist','/guide/secret-santa'])
+@pytest.mark.parametrize('query',['utm_source=sample','utm_source=sample&utm_campaign=holidays'])
+def test_public_marketing_query_canonical(client,path,query):
+    result=client.get(path+'?'+query,base_url=CANONICAL)
+    assert result.status_code==200
+    assert result.headers['X-Robots-Tag']=='index, follow'
+    assert result.headers['Cache-Control']=='no-store'
+    assert '<link rel="canonical" href="'+CANONICAL+path+'">' in result.get_data(as_text=True)
+
+
+@pytest.mark.parametrize('path',['/guide/wishlist','/guide/secret-santa'])
+@pytest.mark.parametrize('variant,host',[(False,'https://shursh.vercel.app'),(True,CANONICAL)])
+def test_public_guide_redirect(client,path,variant,host):
+    result=client.get(path+('/' if variant else '')+'?utm_source=sample',base_url=host)
+    assert result.status_code==308
+    assert result.location==CANONICAL+path+'?utm_source=sample'
+    assert result.headers['Cache-Control']=='no-store'
+    assert 'Set-Cookie' not in result.headers
+    target=client.get(result.location)
+    assert target.status_code==200
+    assert target.headers['X-Robots-Tag']=='index, follow'
+
+
+@pytest.mark.parametrize('path',['/','/guide/wishlist/','/w/example','/join/example','/r/example','/profile'])
+def test_private_or_recovery_query_not_redirected(client,path):
+    result=client.get(path+'?utm_source=x&access_token=secret',base_url=CANONICAL)
+    assert result.status_code not in (301,302,303,307,308)
+    assert result.headers['X-Robots-Tag']=='noindex, nofollow'
+    assert '<link rel="canonical"' not in result.get_data(as_text=True)
+
+
+def test_alias_root_fragment_compatible(client):
+    for query in ('','?ref=sample','?type=recovery'):
+        response=client.get('/'+query,base_url='https://shursh.vercel.app')
+        assert response.status_code==200
+        assert response.headers['X-Robots-Tag']=='noindex, nofollow'
+        assert 'Location' not in response.headers
+
+
+def test_query_and_redirect_excluded_for_session(client):
+    client.set_cookie('shursh_sid','x'*43,domain='shursh.fun')
+    for path in ('/?utm_source=sample','/guide/wishlist/?utm_source=sample'):
+        response=client.get(path,base_url=CANONICAL)
+        assert response.status_code not in (301,302,303,307,308)
+        assert response.headers['X-Robots-Tag']=='noindex, nofollow'
+    client.delete_cookie('shursh_sid',domain='shursh.fun')
+    assert client.get('/guide/wishlist/?utm_source=sample',base_url=CANONICAL,
+                      headers={'Authorization':'test'}).status_code==404
+
+
+def test_public_support_and_product_information(client):
+    html=client.get('/',base_url=CANONICAL).get_data(as_text=True)
+    for wording in ('Что такое Шурш?', 'Нужен ли аккаунт?', 'Как связаться с разработчиком?',
+                    'Вишлист с доступом по ссылке можно посмотреть без регистрации',
+                    'Можно оставить почту для ответа или отправить обращение без неё.'):
+        assert wording in html
+    assert '<button type="button" class="btn btn-soft" data-action="contact-developer">Написать разработчику</button>' in html
+
+
+def test_public_reservation_cancellation_matches_authenticated_flow(client):
+    for path in ('/','/guide/wishlist'):
+        html=client.get(path,base_url=CANONICAL).get_data(as_text=True)
+        assert 'отдельную ссылку для отмены' not in html
+        assert 'вишлист из своего аккаунта и нажми «Отменить бронь»' in html

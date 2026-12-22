@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 from flask import g
 from pathlib import Path
+from urllib.parse import urlencode
 from flask import Flask, Response, request, send_from_directory, redirect, render_template
 from werkzeug.exceptions import RequestEntityTooLarge
 
@@ -546,13 +547,45 @@ PUBLIC_GUIDES={
 }
 
 
+# Only known acquisition parameters are treated as marketing; arbitrary
+# queries may carry authentication results or private capabilities.
+PUBLIC_MARKETING_PARAMS=frozenset(('utm_source','utm_medium',
+    'utm_campaign','utm_id','utm_term','utm_content'))
+
+
+def anonymous_marketing_request():
+    return (request.method in ('GET','HEAD') and request.is_secure and
+            'shursh_sid' not in request.cookies and
+            'Authorization' not in request.headers and
+            len(request.query_string)<=2048 and
+            (not request.query_string or
+             all(key in PUBLIC_MARKETING_PARAMS and len(values)==1 and
+                 re.fullmatch(r'[A-Za-z0-9._~+ -]{1,128}',values[0])
+                 for key,values in request.args.lists()) and
+             len(request.args)==len(request.query_string.split(b'&'))))
+
+
 def public_marketing_request():
-    # Index only the canonical, anonymous marketing document. Capability and
-    # recovery URLs, aliases, authenticated shells and errors keep noindex.
-    return (request.method in ('GET','HEAD') and request.path in ('/', *PUBLIC_GUIDES) and
-            request.host=='shursh.fun' and request.is_secure and
-            not request.query_string and 'shursh_sid' not in request.cookies and
-            'Authorization' not in request.headers)
+    # The canonical host can render marketing URLs with explicit campaign
+    # parameters and point to the query-free URL. No arbitrary query is indexed.
+    return (request.path in ('/', *PUBLIC_GUIDES) and
+            request.host=='shursh.fun' and anonymous_marketing_request())
+
+
+@app.before_request
+def normalize_public_guides():
+    # Do not redirect the alias root: a recovery/access token may be in a URL
+    # fragment (invisible to the server), and a cross-origin redirect is unsafe.
+    # Guides are static pages, never authentication callback routes.
+    if request.host not in ('shursh.fun','shursh.vercel.app') or not anonymous_marketing_request():
+        return None
+    path=request.path.removesuffix('/')
+    if path in PUBLIC_GUIDES and (request.host!='shursh.fun' or request.path!=path):
+        destination=PUBLIC_HOME_URL+path.lstrip('/')
+        if request.query_string:
+            destination+='?'+urlencode(request.args)
+        return redirect(destination,code=308)
+    return None
 
 
 @app.get('/robots.txt')
